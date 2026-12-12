@@ -167,10 +167,37 @@ struct SettingsView: View {
         }
     }
 
+    private enum WeatherPage: String, CaseIterable {
+        case capsule = "胶囊外观"
+        case details = "详情与单位"
+        case cities = "城市与定位"
+        case data = "数据来源"
+    }
+
+    private enum MusicPage: String, CaseIterable {
+        case capsule = "胶囊与频谱"
+        case playback = "连接与校准"
+        case sources = "歌词来源"
+    }
+
     private enum LyricsPage: String, CaseIterable {
         case display = "显示与内容"
         case layout = "尺寸与排版"
         case style = "颜色与光效"
+    }
+
+    private enum Destination: Hashable {
+        case general, weather(WeatherPage), music(MusicPage), lyrics(LyricsPage), about
+
+        var page: Page {
+            switch self {
+            case .general: .general
+            case .weather: .weather
+            case .music: .music
+            case .lyrics: .lyrics
+            case .about: .about
+            }
+        }
     }
 
     @Bindable var appearance: AppearanceModel
@@ -179,6 +206,8 @@ struct SettingsView: View {
     var openLyricLibrary: () -> Void = {}
     @ViewState private var page: Page = .general
     @ViewState private var lyricPlacement = LyricScreenLayout.current
+    @ViewState private var weatherSubpage: WeatherPage = .capsule
+    @ViewState private var musicSubpage: MusicPage = .capsule
     @ViewState private var lyricsSubpage: LyricsPage = .display
     @ViewState private var addingFavoriteCity = false
     @ViewState private var proxyDraft = ""
@@ -231,8 +260,8 @@ struct SettingsView: View {
                     previewStage
                     Divider().opacity(0.65)
                 }
-                if page == .lyrics {
-                    lyricsSettingsTabs
+                if page == .lyrics || page == .weather || page == .music {
+                    settingsTabs
                         .controlSize(.small)
                         .frame(maxWidth: 640, alignment: .leading)
                         .padding(.horizontal, 26).padding(.top, 10)
@@ -250,7 +279,7 @@ struct SettingsView: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .modifier(SettingsFormTopFade())
-                    .id([page.rawValue, page == .lyrics ? lyricsSubpage.rawValue : ""])
+                    .id(destination)
                     .task(id: scrollRequest) {
                         guard let request = scrollRequest else { return }
                         await Task.yield()
@@ -340,8 +369,7 @@ struct SettingsView: View {
         let id: String
         let title: String
         let aliases: String
-        let page: Page
-        var tab: LyricsPage? = nil
+        let destination: Destination
         var fallback: String? = nil
     }
 
@@ -378,7 +406,7 @@ struct SettingsView: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(result.title).font(.system(size: 12, weight: .medium))
                                                 .lineLimit(2)
-                                            Text(result.page.rawValue).font(.system(size: 10))
+                                            Text(result.destination.page.rawValue).font(.system(size: 10))
                                                 .foregroundStyle(.secondary)
                                         }
                                         .padding(.horizontal, 8).padding(.vertical, 5)
@@ -415,37 +443,43 @@ struct SettingsView: View {
         let words = settingsQuery.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else { return [] }
 
-        func entries(_ group: Page, _ tab: LyricsPage?, _ options: [(String, String, String)]) -> [SearchResult] {
-            options.map { SearchResult(id: $0.0, title: $0.1, aliases: $0.2, page: group, tab: tab) }
+        func entries(_ destination: Destination, _ options: [(String, String, String)]) -> [SearchResult] {
+            options.map { SearchResult(id: $0.0, title: $0.1, aliases: $0.2, destination: destination) }
         }
 
-        var index = entries(.general, nil, [
+        var index = entries(.general, [
             ("theme", "界面主题", "浅色 深色 跟随系统 外观 theme"),
             ("density", "玻璃密度", "透明度 磨砂 glass"),
             ("animation", "动态光效", "动画 流光 动态效果"),
             ("font.cn", "界面中文字体", "中文 苹方 font"),
             ("font.en", "界面西文字体", "西文 英文 Geist font")
         ])
-        index += entries(.weather, nil, [
+        index += entries(.weather(.capsule), [
             ("weather.visible", "显示天气胶囊", "菜单栏 隐藏"),
             ("weather.lite", "始终使用 Lite 天气胶囊", "小胶囊 紧凑"),
             ("weather.glow", "天气胶囊流光", "动画 动态光效"),
             ("weather.tint", "天气着色", "配色 染色 颜色"),
             ("weather.strength", "天气着色强度", "染色 浓度"),
-            ("weather.saturation", "天气着色饱和度", "染色 饱和度"),
+            ("weather.saturation", "天气着色饱和度", "染色 饱和度")
+        ])
+        index += entries(.weather(.cities), [
             ("weather.cities", "收藏城市", "管理收藏 添加城市 收藏"),
-            ("weather.location", "定位当前区县", "定位 当前位置 GPS"),
+            ("weather.location", "定位当前区县", "定位 当前位置 GPS")
+        ])
+        index += entries(.weather(.details), [
             ("weather.temperature", "华氏温度", "单位 摄氏 华氏 °F °C"),
             ("weather.windUnit", "风速显示", "单位 风力 风级 蒲氏 蒲福 beaufort km/h m/s"),
-            ("weather.detail", "天气详情显示", "开关 主天气详情"),
+            ("weather.detail", "天气详情显示", "开关 主天气详情")
+        ])
+        index += entries(.weather(.data), [
             ("weather.proxyEnabled", "优先使用 LumiBar 天气代理", "接口 和风 备用天气源 数据来源 open-meteo"),
             ("weather.proxyAddress", "天气代理地址", "HTTPS URL 代理 proxy 恢复默认"),
             ("weather.applyProxy", "应用并刷新天气", "保存代理 更新天气")
         ])
         index += WeatherDetailItem.allCases.map {
-            SearchResult(id: "weather.detail." + $0.rawValue, title: $0.title, aliases: "天气详情", page: .weather)
+            SearchResult(id: "weather.detail." + $0.rawValue, title: $0.title, aliases: "天气详情", destination: .weather(.details))
         }
-        index += entries(.music, nil, [
+        index += entries(.music(.capsule), [
             ("music.visible", "显示音乐胶囊", "菜单栏 隐藏"),
             ("music.glow", "音乐胶囊流光", "动画 动态光效"),
             ("music.tint", "封面着色", "专辑 取色 染色"),
@@ -453,16 +487,20 @@ struct SettingsView: View {
             ("music.saturation", "封面着色饱和度", "染色 饱和度"),
             ("music.spectrum", "实时频谱", "频谱 音频权限"),
             ("music.response", "胶囊频谱响应", "灵敏度 柱条 菜单栏"),
-            ("music.expandedResponse", "展开频谱响应", "灵敏度 柱条 Lumi 歌词"),
+            ("music.expandedResponse", "展开频谱响应", "灵敏度 柱条 Lumi 歌词")
+        ])
+        index += entries(.music(.playback), [
             ("music.connection", "播放器连接", "网易云 检查系统播放 自动化 权限"),
-            ("music.calibration", "播放时间校准", "进度 延迟 音画同步 播放偏差"),
+            ("music.calibration", "播放时间校准", "进度 延迟 音画同步 播放偏差")
+        ])
+        index += entries(.music(.sources), [
             ("music.sources", "歌词来源", "歌词源 排序 优先级 恢复默认顺序"),
             ("music.online", "在线查找同步歌词", "联网 搜词 自动查找")
         ])
         index += music.lyricSourceOrder.map {
-            SearchResult(id: "music.source." + $0.rawValue, title: $0.title, aliases: "歌词来源", page: .music)
+            SearchResult(id: "music.source." + $0.rawValue, title: $0.title, aliases: "歌词来源", destination: .music(.sources))
         }
-        index += entries(.lyrics, .display, [
+        index += entries(.lyrics(.display), [
             ("lyrics.library", "歌词管理", "歌词库 管理窗口"),
             ("lyrics.visible", lyricVisibilityTitle, "显示 隐藏 刘海"),
             ("lyrics.pause", NotchLyricsOptions.hideWhenPausedLabel, "暂停 播放停止 5秒"),
@@ -475,7 +513,7 @@ struct SettingsView: View {
             ("lyrics.intro", "收起时在前奏显示歌名和歌手", "开场 歌名 片头"),
             ("lyrics.countdown", "前奏与间奏倒计时", "三点 倒数")
         ])
-        index += entries(.lyrics, .layout, [
+        index += entries(.lyrics(.layout), [
             ("lyrics.compactWidth", "收起宽度", "紧凑 宽 尺寸"),
             ("lyrics.compactHeight", "收起基础高度", "紧凑 高 尺寸"),
             ("lyrics.expandedWidth", "展开宽度", "浮窗 宽 尺寸"),
@@ -491,7 +529,7 @@ struct SettingsView: View {
             ("lyrics.padding", "收起上下留白", "间距 内边距"),
             ("lyrics.lineSpacing", "收起行间距", "两行 间距")
         ])
-        index += entries(.lyrics, .style, [
+        index += entries(.lyrics(.style), [
             ("lyrics.theme", "歌词主题", "日间 夜间 深色 浅色"),
             ("lyrics.shadow", "文字柔影", "阴影"),
             ("lyrics.lightShadow", "浅色模式减弱文字阴影", "阴影 柔影"),
@@ -507,7 +545,7 @@ struct SettingsView: View {
             ("lyrics.expandedGlow", "展开流光速度", "光效 速度"),
             ("lyrics.hdr", "HDR 歌词高亮", "夜间 高动态范围")
         ])
-        index += entries(.about, nil, [
+        index += entries(.about, [
             ("about.repository", "LumiBar GitHub", "公开仓库 项目源码"),
             ("about.info", "应用信息", "版本 制作人 关于"),
             ("about.links", "特别鸣谢", "LyriMuse")
@@ -518,7 +556,7 @@ struct SettingsView: View {
         }
         let query = words.joined(separator: " ")
         let ranked: [(SearchResult, Int)] = index.compactMap { entry in
-            let text = "\(entry.title) \(entry.aliases) \(entry.page.rawValue)"
+            let text = "\(entry.title) \(entry.aliases) \(entry.destination.page.rawValue)"
             guard words.allSatisfy({ text.localizedStandardContains($0) }) else { return nil }
             var result = entry
             switch entry.id {
@@ -546,9 +584,14 @@ struct SettingsView: View {
     }
 
     private func reveal(_ result: SearchResult) {
-        selectPage(result.page)
+        selectPage(result.destination.page)
+        switch result.destination {
+        case .weather(let tab): weatherSubpage = tab
+        case .music(let tab): musicSubpage = tab
+        case .lyrics(let tab): lyricsSubpage = tab
+        case .general, .about: break
+        }
         searchBlurRequest += 1
-        if let tab = result.tab { lyricsSubpage = tab }
         scrollRequest = ScrollRequest(setting: result.fallback ?? result.id)
     }
 
@@ -556,15 +599,26 @@ struct SettingsView: View {
         SettingsAnchor(id: id, highlighted: highlightedSetting == id, isSection: ScrollRequest.sectionAnchors.contains(id))
     }
 
-    @ViewBuilder private var content: some View {
+    private var destination: Destination {
         switch page {
+        case .general: .general
+        case .weather: .weather(weatherSubpage)
+        case .music: .music(musicSubpage)
+        case .lyrics: .lyrics(lyricsSubpage)
+        case .about: .about
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch destination {
         case .general: generalPage
-        case .weather: weatherPage
-        case .music:
-            VStack(alignment: .leading, spacing: 20) {
-                musicCapsulePage
-                musicPage
-            }
+        case .weather(.capsule): weatherCapsulePage
+        case .weather(.details): weatherDetailsPage
+        case .weather(.cities): favoriteCities
+        case .weather(.data): weatherDataPage
+        case .music(.capsule): musicCapsulePage
+        case .music(.playback): playbackPage
+        case .music(.sources): lyricSources
         case .lyrics: lyricsPage
         case .about: aboutPage
         }
@@ -618,12 +672,22 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var lyricsSettingsTabs: some View {
-        LibraryGlassSegments(selection: Binding(get: { lyricsSubpage }, set: { tab in
-            selectPage(.lyrics)
-            lyricsSubpage = tab
-        }), choices: LyricsPage.allCases, segmentHeight: 20) { $0.rawValue }
-            .accessibilityElement(children: .contain).accessibilityLabel("歌词设置分类")
+    @ViewBuilder private var settingsTabs: some View {
+        switch page {
+        case .weather: tabPicker("天气设置分类", $weatherSubpage)
+        case .music: tabPicker("音乐设置分类", $musicSubpage)
+        case .lyrics: tabPicker("歌词设置分类", $lyricsSubpage)
+        case .general, .about: EmptyView()
+        }
+    }
+
+    private func tabPicker<T: CaseIterable & Hashable & RawRepresentable>(_ label: String, _ tab: Binding<T>) -> some View
+        where T.RawValue == String {
+        LibraryGlassSegments(selection: Binding(get: { tab.wrappedValue }, set: { value in
+            selectPage(page)
+            tab.wrappedValue = value
+        }), choices: Array(T.allCases), segmentHeight: 20) { $0.rawValue }
+            .accessibilityElement(children: .contain).accessibilityLabel(label)
     }
 
     private var previewRow: some View {
@@ -770,7 +834,7 @@ struct SettingsView: View {
         }.padding(.horizontal, 1).padding(.vertical, 3)
     }
 
-    private var weatherPage: some View {
+    private var weatherCapsulePage: some View {
         VStack(alignment: .leading, spacing: 20) {
             settingsSection("胶囊显示") {
                 SettingsSwitch("显示天气胶囊", isOn: $weather.showWeather)
@@ -790,7 +854,11 @@ struct SettingsView: View {
                         .modifier(settingAnchor("weather.saturation"))
                 }.disabled(!weather.capsuleTint)
             }
-            favoriteCities
+        }
+    }
+
+    private var weatherDetailsPage: some View {
+        VStack(alignment: .leading, spacing: 20) {
             settingsSection("显示单位") {
                 SettingsSwitch("华氏温度", isOn: $weather.fahrenheit)
                     .modifier(settingAnchor("weather.temperature"))
@@ -811,6 +879,11 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             .modifier(settingAnchor("weather.detail"))
+        }
+    }
+
+    private var weatherDataPage: some View {
+        VStack(alignment: .leading, spacing: 20) {
             settingsSection("数据来源") {
                 let trimmedDraft = proxyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 let draftValid = !proxyEnabledDraft || WeatherAPI.proxyURL(trimmedDraft) != nil
@@ -974,7 +1047,7 @@ struct SettingsView: View {
         }
     }
 
-    private var musicPage: some View {
+    private var playbackPage: some View {
         VStack(alignment: .leading, spacing: 20) {
             settingsSection("播放器连接") {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1006,7 +1079,6 @@ struct SettingsView: View {
                     .buttonStyle(.glass)
                     .disabled(music.playbackCalibration == 0)
             }
-            lyricSources
         }
     }
 
@@ -1077,7 +1149,7 @@ struct SettingsView: View {
                             .accessibilityLabel("打开歌词管理…")
                             .modifier(settingAnchor("lyrics.library"))
                         Button("歌词来源", systemImage: "arrow.forward") {
-                            reveal(SearchResult(id: "music.sources", title: "歌词来源", aliases: "", page: .music))
+                            reveal(SearchResult(id: "music.sources", title: "歌词来源", aliases: "", destination: .music(.sources)))
                         }
                         .modifier(settingAnchor("lyrics.sourcesLink"))
                     }

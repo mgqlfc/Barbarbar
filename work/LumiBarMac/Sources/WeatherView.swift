@@ -550,8 +550,32 @@ struct WeatherView: View {
         if model.showsDetail(.precipitation) {
             WeatherNearTermChart(series: weather.shortTermPrecipitation, now: now, appearance: appearance, flyout: flyout)
         }
-        if model.showsDetail(.hourly), !weather.hours.isEmpty { section { hourly(weather) } }
-        if model.showsDetail(.daily), !weather.days.isEmpty { section { daily(weather) } }
+        let showsHours = model.showsDetail(.hourly) && !weather.hours.isEmpty
+        let dayCount = model.showsDetail(.daily) ? min(5, weather.days.count) : 0
+        // The two headings, first day and bottom edge each get 2 of the default 20 pt.
+        // Each of the four gaps between days gets 3 pt. Unused space stays in the hourly plot.
+        let freedHeight = showsHours ? hourlyTemperatureLineHeight : 0
+        let inset = freedHeight * 0.10
+        let extraGap = freedHeight * 0.15
+        if showsHours {
+            let dailySpace = dayCount > 0 ? 3 * inset + CGFloat(dayCount - 1) * extraGap : 0
+            let plotSpace = max(0, freedHeight - inset - dailySpace)
+            section(headingInset: inset) { hourly(weather, plotPadding: plotSpace / 2) }
+        }
+        if dayCount > 0 {
+            section(headingInset: inset) {
+                daily(weather, edgeInset: inset, extraRowSpacing: extraGap)
+            }
+        }
+    }
+
+    // Match the former 13 pt temperature line and 3 pt stack spacing for the selected font.
+    private var hourlyTemperatureLineHeight: CGFloat {
+        let font = appearance.fontFamily(forChinese: false).flatMap {
+            NSFontManager.shared.font(withFamily: $0, traits: [], weight: 5, size: 13)
+        } ?? NSFont.systemFont(ofSize: 13)
+        let lineHeight = ("0°" as NSString).size(withAttributes: [.font: font]).height
+        return lineHeight + 3
     }
 
     @ViewBuilder
@@ -787,8 +811,8 @@ struct WeatherView: View {
         return ""
     }
 
-    private func section<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+    private func section<Content: View>(headingInset: CGFloat = 0, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 5 + headingInset) {
             Rectangle().fill(Color.secondary.opacity(0.14)).frame(height: 1)
             content()
         }
@@ -1002,7 +1026,7 @@ struct WeatherView: View {
         return curve
     }
 
-    private func hourly(_ weather: Weather) -> some View {
+    private func hourly(_ weather: Weather, plotPadding: CGFloat) -> some View {
         let (hours, representsNow) = weather.displayedHours(at: now, cityTimeZone: model.city?.timezone)
         let count = min(8, hours.count)
         let entries = (0..<count).map { index in
@@ -1039,10 +1063,12 @@ struct WeatherView: View {
                     let center = isCurrent ? pointColor : Color(white: colorScheme == .dark ? 0.22 : 0.96)
                     context.fill(dot, with: .color(center))
                     context.stroke(dot, with: .color(pointColor), lineWidth: 1.25)
-                    context.draw(Text(degrees(hour.temperature)).font(.system(size: 10)),
+                    context.draw(Text(degrees(hour.temperature)).font(.system(size: 12, weight: .medium)),
                                  at: CGPoint(x: point.x, y: point.y - 13))
                 }
-            }.frame(height: 64).accessibilityHidden(true)
+            }.frame(height: 64)
+                .padding(.vertical, plotPadding)
+                .accessibilityHidden(true)
             HStack(spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.offset) { index, hour in
                     VStack(spacing: 3) {
@@ -1051,14 +1077,14 @@ struct WeatherView: View {
                              hour.time.count >= 16 ? String(hour.time.dropFirst(11).prefix(5)) : hour.time)
                             .font(.system(size: 11)).foregroundStyle(.secondary)
                             .offset(y: representsNow && index == 0 ? -1 : 0)
-                        appearance.styledText(degrees(hour.temperature), size: 13)
+                            .accessibilityValue(Text(degrees(hour.temperature)))
                     }.frame(maxWidth: .infinity)
                 }
             }.padding(.vertical, 3)
         }
     }
 
-    private func daily(_ weather: Weather) -> some View {
+    private func daily(_ weather: Weather, edgeInset: CGFloat, extraRowSpacing: CGFloat) -> some View {
         let minTemp = weather.days.map(\.min).min() ?? 0
         let span = max(1, (weather.days.map(\.max).max() ?? 0) - minTemp)
         let items = Array(weather.days.prefix(5))
@@ -1136,9 +1162,13 @@ struct WeatherView: View {
                         }.frame(height: 5)
                         dailyTemperature(day.max, width: temperatureWidth)
                     }
-                }.frame(minHeight: 28).font(.system(size: 14))
+                }
+                .frame(minHeight: 28)
+                .font(.system(size: 14))
+                .padding(.top, index == 0 ? edgeInset : extraRowSpacing)
             }
         }
+        .padding(.bottom, edgeInset)
     }
 
     private func dailyTemperature(_ celsius: Double, width: CGFloat) -> some View {

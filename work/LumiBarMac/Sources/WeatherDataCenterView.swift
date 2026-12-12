@@ -110,6 +110,7 @@ private struct TrendLinkedReading: Identifiable, Equatable {
     let icon: String
     let note: String?
     let help: String?
+    var usesNearestForecast = false
 }
 
 // MARK: - Shared Non-Activating Plot Pointer Tracking
@@ -324,6 +325,22 @@ struct WeatherDataCenterToggleButton: View {
     }
 }
 
+private struct WeatherSelectionButtonStyle: ButtonStyle {
+    let selected: Bool
+    @ViewState private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                if !selected && (hovered || configuration.isPressed) {
+                    Capsule().fill(Color.secondary.opacity(configuration.isPressed ? 0.14 : 0.085))
+                }
+            }
+            .onHover { hovered = $0 }
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 private struct DataCenterPressStyle: ButtonStyle {
     let drawsPressedState: Bool
 
@@ -419,34 +436,28 @@ private struct WeatherPeriodCardBounds: PreferenceKey {
     }
 }
 
-private struct DataCenterSection<Trailing: View, Content: View>: View {
+private struct DataCenterSection<Content: View>: View {
     let title: String
-    let trailing: Trailing
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var dark: Bool { colorScheme == .dark }
 
-    init(_ title: String, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content) {
+    init(_ title: String, @ViewBuilder content: () -> Content) {
         self.title = title
-        self.trailing = trailing()
         self.content = content()
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(WeatherReadability.readingInk(dark: dark))
-                    .accessibilityAddTraits(.isHeader)
-                    .lineLimit(1)
-                    .fixedSize()
-                Spacer(minLength: 4)
-                trailing
-            }
-            .padding(.horizontal, 2)
+            Text(title)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(WeatherReadability.readingInk(dark: dark))
+                .accessibilityAddTraits(.isHeader)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 2)
 
             content
                 .padding(12)
@@ -500,12 +511,6 @@ private struct DataCenterSection<Trailing: View, Content: View>: View {
 
 }
 
-private extension DataCenterSection where Trailing == EmptyView {
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.init(title, trailing: { EmptyView() }, content: content)
-    }
-}
-
 // MARK: - Meteorological Data Center View (v2 Unified Mirror Architecture)
 
 struct WeatherDataCenterView: View {
@@ -545,14 +550,6 @@ struct WeatherDataCenterView: View {
         }
     }
 
-    private enum IndexFilter: String, CaseIterable, Identifiable {
-        case all = "全部"
-        case travel = "出行交通"
-        case health = "健康防护"
-        case leisure = "居家活动"
-        var id: String { rawValue }
-    }
-
     @Bindable var model: WeatherModel
     let weather: Weather
     let appearance: AppearanceModel
@@ -565,7 +562,6 @@ struct WeatherDataCenterView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var metricTabMotion
     @Namespace private var threeDayMotion
-    @Namespace private var indexFilterMotion
     @Namespace private var tenDayMotion
 
     private struct ScrollEdges: Equatable {
@@ -588,7 +584,6 @@ struct WeatherDataCenterView: View {
     @ViewState private var hoveredAirHourIndex: Int? = nil
     @ViewState private var selectedDayIndex = 0
     @ViewState private var selectedIndexDateIndex = 0
-    @ViewState private var indexFilter: IndexFilter = .all
     @ViewState private var expandedIndexType: String? = nil
 
     nonisolated private static let topFadeHeight: CGFloat = 9
@@ -856,24 +851,9 @@ struct WeatherDataCenterView: View {
             hoveredHourIndex: hoveredHourIndex, hoveredAirHourIndex: hoveredAirHourIndex
         )
 
-        let trendContext = trendReadoutContext(entries: entries)
+        let trendContext = trendReadoutContext(entries: entries, readings: linkedReadings)
 
         return DataCenterSection("气象趋势 · 未来 24 小时") {
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(trendContext.isObservation ? accent : metricColor)
-                    .frame(width: 5, height: 5)
-                Text(trendContext.headerLabel)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(trendContext.isObservation ? Color.primary.opacity(0.84) : metricInk)
-            }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background((trendContext.isObservation ? accent : metricColor).opacity(dark ? 0.16 : 0.11), in: Capsule())
-            .monospacedDigit()
-            .lineLimit(1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hoveredAirHourIndex)
-        } content: {
             VStack(alignment: .leading, spacing: 9) {
                 // Single-row 7 natural-word tabs with smooth sliding pill (zero scroll, zero invented words).
                 HStack(spacing: 3) {
@@ -907,14 +887,12 @@ struct WeatherDataCenterView: View {
                                     Capsule()
                                         .fill(tint.opacity(dark ? 0.28 : 0.17))
                                         .matchedGeometryEffect(id: "metricTab", in: metricTabMotion)
-                                } else {
-                                    Capsule().fill(Color.secondary.opacity(0.08))
                                 }
                             }
                             .foregroundStyle(selected ? tabInk : .primary.opacity(0.80))
                             .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(WeatherSelectionButtonStyle(selected: selected))
                     }
                 }
 
@@ -932,7 +910,7 @@ struct WeatherDataCenterView: View {
                     HStack(spacing: 5) {
                         semanticTag(trendContext.badge,
                                     color: trendContext.isObservation ? accent : metricColor,
-                                    ink: trendContext.isObservation ? accent : metricInk)
+                                    ink: trendContext.isObservation ? selectedInk : metricInk)
                         Text(trendContext.stripCaption)
                             .font(.system(size: 10))
                             .foregroundStyle(readingInk)
@@ -962,64 +940,53 @@ struct WeatherDataCenterView: View {
     }
 
     private func trendReadoutContext(
-        entries: [Weather.ChartHourEntry]
-    ) -> (isObservation: Bool, badge: String, headerLabel: String, stripCaption: String) {
+        entries: [Weather.ChartHourEntry], readings: [TrendLinkedReading]
+    ) -> (isObservation: Bool, badge: String, stripCaption: String) {
         let isFreshObservation = WeatherAPI.date(weather.updated).map {
             (-300..<7200).contains(now.timeIntervalSince($0))
         } ?? false
-        let nearestForecast = entries.first { !$0.isObservation }
+        let hovered = hoveredHourIndex.flatMap { entries.indices.contains($0) ? entries[$0] : nil }
+
+        func observation(_ condition: String) -> (Bool, String, String) {
+            let timed = readings.filter { $0.usesNearestForecast && $0.value != "—" }
+            guard !timed.isEmpty, let next = entries.first(where: { !$0.isObservation }) else {
+                return (true, "当前实况", condition)
+            }
+            let time = formattedHourWithCrossDay(next)
+            let names = timed.map(\.title).joined(separator: "、")
+            return (true, "当前实况", "\(condition) · \(names)为 \(time) 预报")
+        }
 
         if hourlyMetric == .air {
             let slice = upcomingAir
-            if let airIdx = hoveredAirHourIndex, slice.indices.contains(airIdx) {
-                let t = formattedTimestamp(slice[airIdx].time)
-                return (false, "预报时段", "预报 · \(t)", "\(t) 空气质量与能见度预报")
+            if let index = hoveredAirHourIndex, slice.indices.contains(index) {
+                return (false, "预报时段", "\(formattedTimestamp(slice[index].time)) · 空气质量与能见度")
             }
-            if slice.isEmpty, let hovered = hoveredHourIndex, entries.indices.contains(hovered) {
-                let entry = entries[hovered]
-                if entry.isObservation {
-                    let cond = entry.hour.conditionText ?? Weather.appearance(entry.hour.code, day: entry.hour.isDay).name
-                    return (true, "当前实况", "实况 · \(cond)", "实况空气监测 · 能见度取近时预报")
-                }
-                let t = formattedHourWithCrossDay(entry)
-                return (false, "预报时段", "预报 · \(t)", "\(t) 逐时能见度预报")
+            if slice.isEmpty, let hovered, !hovered.isObservation {
+                let airNote = isFreshObservation ? "空气质量为实况" : "空气观测已过期，请刷新"
+                return (false, "能见度预报", "\(formattedHourWithCrossDay(hovered)) · \(airNote)")
             }
-            if isFreshObservation {
-                let cond = weather.conditionText ?? Weather.appearance(weather.code, day: weather.isDay).name
-                return (true, "当前实况", "实况 · \(cond)", "当前实时监测 · 带时刻项为近时预报参考")
+            guard isFreshObservation else {
+                return (false, "历史数据", "空气观测已过期，请点击顶部刷新")
             }
-            return (false, "历史数据", "数据已过期", "空气观测数据已超 2 小时，请点击顶部刷新")
+            return observation(weather.conditionText ?? Weather.appearance(weather.code, day: weather.isDay).name)
         }
 
-        if let hovered = hoveredHourIndex, entries.indices.contains(hovered) {
-            let entry = entries[hovered]
-            let cond = entry.hour.conditionText ?? Weather.appearance(entry.hour.code, day: entry.hour.isDay).name
-            if entry.isObservation {
-                if hourlyMetric == .precipitation, let next = nearestForecast {
-                    let nextClock = formattedHourWithCrossDay(next)
-                    return (false, "近时预报", "预报 · \(nextClock)", "降水为 \(nextClock) 逐时预报 · 悬停查看各时段")
-                }
-                return (true, "当前实况", "实况 · \(cond)", "当前实时观测 · 带时刻项为近时预报参考")
-            }
-            let clock = formattedHourWithCrossDay(entry)
-            return (false, "预报时段", "预报 · \(clock) · \(cond)", "\(clock) 逐时预报数据")
+        if let hovered, !hovered.isObservation {
+            let hour = hovered.hour
+            let condition = hour.conditionText ?? Weather.appearance(hour.code, day: hour.isDay).name
+            return (false, "预报时段", "\(formattedHourWithCrossDay(hovered)) · \(condition)")
         }
-
-        if hourlyMetric == .precipitation, let next = nearestForecast {
-            let nextClock = formattedHourWithCrossDay(next)
-            return (false, "近时预报", "预报 · \(nextClock)", "当前展示 \(nextClock) 逐时降水预报 · 悬停查看各时段")
+        if hourlyMetric == .precipitation, let next = entries.first(where: { !$0.isObservation }) {
+            return (false, "近时预报", "\(formattedHourWithCrossDay(next)) · 降水")
         }
-
         if isFreshObservation, entries.first?.isObservation == true {
-            let cond = weather.conditionText ?? Weather.appearance(weather.code, day: weather.isDay).name
-            return (true, "当前实况", "实况 · \(cond)", "当前实时观测 · 带时刻项为近时预报参考")
+            return observation(weather.conditionText ?? Weather.appearance(weather.code, day: weather.isDay).name)
         }
-
         if let first = entries.first {
-            let clock = formattedHourWithCrossDay(first)
-            return (false, "历史预报", "预报 · \(clock)", "实况数据已超过时效，请点击顶部刷新")
+            return (false, "历史预报", "\(formattedHourWithCrossDay(first)) · 实况已过期，请点击顶部刷新")
         }
-        return (false, "历史数据", "数据已过期", "实况数据已超过时效，请点击顶部刷新")
+        return (false, "历史数据", "实况已过期，请点击顶部刷新")
     }
 
     private func trendLinkedStrip(readings: [TrendLinkedReading], accentColor: Color) -> some View {
@@ -1405,10 +1372,12 @@ struct WeatherDataCenterView: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                semanticTag("实况监测", color: style.tint, ink: style.ink)
-                Text(pollutants.isEmpty ? "当前空气质量" : "当前空气质量与 \(pollutants.count) 项污染物")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                semanticTag("空气实况", color: style.tint, ink: style.ink)
+                if !pollutants.isEmpty {
+                    Text("\(pollutants.count) 项污染物")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
                 Spacer(minLength: 4)
                 if let primary = primaryPollutant?.name, !primary.isEmpty {
                     Text("首要 \(formattedPollutantName(primary))")
@@ -1768,34 +1737,23 @@ struct WeatherDataCenterView: View {
         let dayItems = activeDate.map { key in allIndices.filter { cityDayKey($0.date) == key } } ?? []
         let featured = dayItems.filter { $0.type == "3" || $0.type == "1" }
             .sorted { ($0.type == "3" ? 0 : 1) < ($1.type == "3" ? 0 : 1) }
-        let rest = dayItems.filter { item in
-            item.type != "3" && item.type != "1" && (indexFilter == .all || indexGroup(item.type) == indexFilter)
-        }
-        .sorted { indexSortOrder($0.type) < indexSortOrder($1.type) }
+        let rest = dayItems.filter { $0.type != "3" && $0.type != "1" }
+            .sorted { indexSortOrder($0.type) < indexSortOrder($1.type) }
         let pairs: [[Weather.LifeIndex]] = stride(from: 0, to: rest.count, by: 2).map {
             Array(rest[$0..<min($0 + 2, rest.count)])
         }
 
-        let selectedDateLabel = activeDate.map(cityDayLabel)
-
         return DataCenterSection("空气与生活指数 · 未来 3 天") {
-            if let lbl = selectedDateLabel {
-                Text(dayItems.isEmpty ? "\(lbl.weekday) \(lbl.date)" : "\(lbl.weekday) \(lbl.date) · \(dayItems.count) 类")
-                    .font(.system(size: 10.5))
-                    .monospacedDigit()
-                    .foregroundStyle(readingInk)
-            }
-        } content: {
             if dayItems.isEmpty && matchedAirDay == nil {
                 if model.loadingExtended {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.mini)
-                        Text("正在加载 3 天空气预报与 16 类生活指数…")
+                        Text("正在加载空气预报与生活指数…")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
                 } else if !model.canLoadExtended {
-                    Text("开启 LumiBar 天气代理可查看未来 3 天空气预报与穿衣、运动等 16 类生活指数。")
+                    Text("开启 LumiBar 天气代理可查看未来 3 天空气预报与穿衣、运动等生活指数。")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 } else {
@@ -1837,17 +1795,20 @@ struct WeatherDataCenterView: View {
                                             Capsule()
                                                 .fill(accent.opacity(dark ? 0.28 : 0.18))
                                                 .matchedGeometryEffect(id: "threeDayPill", in: threeDayMotion)
-                                        } else {
-                                            Capsule()
-                                                .fill(Color.secondary.opacity(0.085))
                                         }
                                     }
                                     .foregroundStyle(selected ? selectedInk : .primary.opacity(0.84))
                                     .contentShape(Capsule())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(WeatherSelectionButtonStyle(selected: selected))
                             }
                         }
+                    } else if let activeDate {
+                        let label = cityDayLabel(activeDate)
+                        Text("\(label.weekday) \(label.date)")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(readingInk)
                     }
 
                     if let airDay = matchedAirDay {
@@ -1882,73 +1843,8 @@ struct WeatherDataCenterView: View {
                         }
                     }
 
-                    if !featured.isEmpty {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(Array(featured.enumerated()), id: \.element.id) { idx, item in
-                                if idx > 0 { Rectangle().fill(hairline).frame(width: 0.5) }
-                                featuredIndexColumn(item)
-                            }
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        Rectangle().fill(hairline).frame(height: 0.5)
-                    }
-
                     if !dayItems.isEmpty {
-                        HStack(spacing: 5) {
-                            ForEach(IndexFilter.allCases) { filter in
-                                let selected = indexFilter == filter
-                                Button {
-                                    withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) {
-                                        indexFilter = filter
-                                        expandedIndexType = nil
-                                    }
-                                } label: {
-                                    Text(filter.rawValue)
-                                        .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
-                                        .padding(.horizontal, 8)
-                                        .frame(height: 22)
-                                        .background {
-                                            if selected {
-                                                Capsule()
-                                                    .fill(accent.opacity(dark ? 0.28 : 0.18))
-                                                    .matchedGeometryEffect(id: "indexFilter", in: indexFilterMotion)
-                                            } else {
-                                                Capsule().fill(Color.secondary.opacity(0.09))
-                                            }
-                                        }
-                                        .foregroundStyle(selected ? selectedInk : .primary.opacity(0.80))
-                                        .contentShape(Capsule())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-
-                        VStack(spacing: 0) {
-                            ForEach(Array(pairs.enumerated()), id: \.offset) { rowIdx, pair in
-                                let expandedInRow = pair.first { $0.type == expandedIndexType }
-                                if rowIdx > 0 { Rectangle().fill(hairline).frame(height: 0.5) }
-                                VStack(spacing: 0) {
-                                    HStack(spacing: 0) {
-                                        ForEach(Array(pair.enumerated()), id: \.element.id) { colIdx, item in
-                                            if colIdx > 0 { Rectangle().fill(hairline).frame(width: 0.5, height: 22) }
-                                            compactIndexRowItem(item, selected: expandedIndexType == item.type)
-                                        }
-                                        if pair.count == 1 {
-                                            Rectangle().fill(hairline).frame(width: 0.5, height: 22)
-                                            Color.clear.frame(maxWidth: .infinity)
-                                        }
-                                    }
-                                    if let detail = expandedInRow {
-                                        expandedIndexInlineDrawer(detail)
-                                            .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
-                                    }
-                                }
-                            }
-                        }
-                        .clipped()
-                        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.88), value: expandedIndexType)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: indexFilter)
-                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: selectedIndexDateIndex)
+                        lifeIndexList(featured: featured, pairs: pairs)
                     } else if model.loadingExtended {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
@@ -1962,18 +1858,89 @@ struct WeatherDataCenterView: View {
         }
     }
 
+    private static let indexRowInset: CGFloat = 7
+
+    private func lifeIndexList(featured: [Weather.LifeIndex], pairs: [[Weather.LifeIndex]]) -> some View {
+        VStack(spacing: Self.indexRowInset) {
+            if !featured.isEmpty {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Array(featured.enumerated()), id: \.element.id) { idx, item in
+                        if idx > 0 { Rectangle().fill(hairline).frame(width: 0.5) }
+                        featuredIndexColumn(item)
+                            .padding(.horizontal, 8)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !pairs.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(Array(pairs.enumerated()), id: \.offset) { rowIdx, pair in
+                        let expandedInRow = pair.first { $0.type == expandedIndexType }
+                        if rowIdx > 0 || !featured.isEmpty { Rectangle().fill(hairline).frame(height: 0.5) }
+                        VStack(spacing: 0) {
+                            HStack(spacing: 0) {
+                                ForEach(Array(pair.enumerated()), id: \.element.id) { colIdx, item in
+                                    if colIdx > 0 { Rectangle().fill(hairline).frame(width: 0.5, height: 22) }
+                                    compactIndexRowItem(item, selected: expandedIndexType == item.type)
+                                }
+                                if pair.count == 1 {
+                                    Rectangle().fill(hairline).frame(width: 0.5, height: 22)
+                                    Color.clear.frame(maxWidth: .infinity)
+                                }
+                            }
+                            if let detail = expandedInRow {
+                                expandedIndexInlineDrawer(detail)
+                                    .transition(reduceMotion ? .identity : .opacity.combined(with: .move(edge: .top)))
+                            }
+                        }
+                    }
+                }
+                .clipped()
+                .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.88), value: expandedIndexType)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: selectedIndexDateIndex)
+            }
+        }
+    }
+
+    private func indexCategoryLabel(_ item: Weather.LifeIndex) -> String {
+        guard item.type == "11" else { return item.category }
+        switch item.category.filter({ !$0.isWhitespace }) {
+        case "长时间开启", "长时开启": return "长时开启"
+        case "部分时间开启", "部分开启": return "部分开启"
+        case "较少开启": return "较少开启"
+        case "开启制暖空调", "开启制暖": return "开启制暖"
+        case "开启制冷空调", "开启制冷": return "开启制冷"
+        default: return item.category
+        }
+    }
+
+    private func indexCategoryTag(_ item: Weather.LifeIndex, tone: Color) -> some View {
+        // Reserve four Chinese characters so short values share a center and longer ones can grow.
+        Text(indexCategoryLabel(item))
+            .font(.system(size: 10.5, weight: .medium))
+            .lineLimit(1)
+            .frame(minWidth: 44)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(tone.opacity(dark ? 0.18 : 0.12), in: Capsule())
+            .foregroundStyle(dark ? tone : tone.mix(with: .black, by: 0.14))
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
     private func featuredIndexColumn(_ item: Weather.LifeIndex) -> some View {
         let tone = indexToneColor(item, dark: dark)
         return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: indexSymbol(item.type))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(tone)
+                    .frame(width: 14)
                 Text(shortIndexName(item))
                     .font(.system(size: 11.5, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 2)
-                semanticTag(item.category, color: tone)
+                indexCategoryTag(item, tone: tone)
             }
             Text(item.text)
                 .font(.system(size: 10.5))
@@ -1999,10 +1966,10 @@ struct WeatherDataCenterView: View {
                     .foregroundStyle(selected ? selectedInk : .primary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                semanticTag(item.category, color: tone)
+                indexCategoryTag(item, tone: tone)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 7)
+            .padding(.vertical, Self.indexRowInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(selected ? accent.opacity(dark ? 0.14 : 0.09) : .clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
@@ -2017,7 +1984,7 @@ struct WeatherDataCenterView: View {
                 Image(systemName: indexSymbol(item.type))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(accent)
-                Text("\(item.name) · \(item.category)")
+                Text("\(item.name) · \(indexCategoryLabel(item))")
                     .font(.system(size: 11, weight: .semibold))
                 Spacer(minLength: 4)
                 Button {
@@ -2057,16 +2024,10 @@ struct WeatherDataCenterView: View {
         if !days.isEmpty {
             let safeIdx = min(selectedDayIndex, days.count - 1)
             let day = days[safeIdx]
-            let selectedLabel = cityDayLabel(day.date)
             let overallMin = days.map(\.min).min() ?? day.min
             let overallSpan = max(1, (days.map(\.max).max() ?? day.max) - overallMin)
 
             DataCenterSection("逐日详报与天文 · 未来 \(days.count) 天") {
-                Text("\(selectedLabel.weekday) \(selectedLabel.date) · 第 \(safeIdx + 1)/\(days.count) 天")
-                    .font(.system(size: 10.5))
-                    .monospacedDigit()
-                    .foregroundStyle(readingInk)
-            } content: {
                 VStack(alignment: .leading, spacing: 11) {
                     // 5+5 capsule date selector grid (all 10 days visible at a glance)
                     daySelectorBar(days: days, selectedIndex: safeIdx)
@@ -2258,15 +2219,12 @@ struct WeatherDataCenterView: View {
                             Capsule()
                                 .fill(accent.opacity(dark ? 0.28 : 0.18))
                                 .matchedGeometryEffect(id: "tenDayPill", in: tenDayMotion)
-                        } else {
-                            Capsule()
-                                .fill(Color.secondary.opacity(0.085))
                         }
                     }
                     .foregroundStyle(selected ? selectedInk : .primary.opacity(0.84))
                     .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WeatherSelectionButtonStyle(selected: selected))
             }
         }
     }
@@ -2500,20 +2458,7 @@ struct WeatherDataCenterView: View {
         }
         let hours = entries.map(\.hour)
 
-        func shortTime(_ text: String) -> String {
-            if text.count >= 16, let idx = text.firstIndex(of: "T") {
-                let after = text.index(after: idx)
-                return String(text[after...].prefix(5))
-            }
-            return text
-        }
-        let nearestClock = nearestForecast.map { entry in
-            entry.date.map { Self.clockLabel($0, in: cityZone) } ?? shortTime(entry.hour.time)
-        }
-        func forecastTitle(_ base: String) -> String {
-            guard !isHoveringForecast, hasFreshObservation, let clock = nearestClock else { return base }
-            return "\(base) · \(clock)"
-        }
+        let usesNearest = !isHoveringForecast && nearestForecast != nil
         func fmt(_ v: Double, digits: Int = 0) -> String {
             v.formatted(.number.precision(.fractionLength(digits)).grouping(.never))
         }
@@ -2561,8 +2506,8 @@ struct WeatherDataCenterView: View {
             return [
                 .init(id: "temp", title: "气温", value: temp.map(deg) ?? "—", icon: "thermometer.medium", note: nil, help: nil),
                 .init(id: "feels", title: "体感", value: feels.map(deg) ?? "—", icon: "thermometer.sun", note: nil, help: nil),
-                .init(id: "dew", title: forecastTitle("露点"), value: dew.map(deg) ?? "—", icon: "humidity", note: nil,
-                      help: isHoveringForecast ? "空气达到饱和结露的温度" : "近时预报参考（实况接口未提供露点）")
+                .init(id: "dew", title: "露点", value: dew.map(deg) ?? "—", icon: "humidity", note: nil,
+                      help: isHoveringForecast ? "空气达到饱和结露的温度" : "近时预报参考（实况接口未提供露点）", usesNearestForecast: usesNearest)
             ]
 
         case .precipitation:
@@ -2593,8 +2538,8 @@ struct WeatherDataCenterView: View {
             if model.windUnit == .beaufort {
                 var items: [TrendLinkedReading] = [
                     .init(id: "wind-level", title: "持续风级", value: speedPair?.value ?? "—", icon: "wind", note: speedPair?.unit, help: "按蒲氏风级换算"),
-                    .init(id: "wind-gust-level", title: forecastTitle("阵风"), value: gustPair?.value ?? "—", icon: "gauge.with.needle", note: gustPair?.unit,
-                          help: isHoveringForecast ? "按蒲氏风级换算" : "近时预报阵风参考（实况接口未提供阵风）")
+                    .init(id: "wind-gust-level", title: "阵风", value: gustPair?.value ?? "—", icon: "gauge.with.needle", note: gustPair?.unit,
+                          help: isHoveringForecast ? "按蒲氏风级换算" : "近时预报阵风参考（实况接口未提供阵风）", usesNearestForecast: usesNearest)
                 ]
                 if let direction {
                     items.append(.init(id: "wind-dir", title: "风向", value: direction, icon: "safari", note: nil, help: nil))
@@ -2606,15 +2551,15 @@ struct WeatherDataCenterView: View {
                 : speedPair?.unit
             return [
                 .init(id: "wind-speed", title: "持续风速", value: speedPair?.value ?? "—", icon: "wind", note: speedNote, help: nil),
-                .init(id: "wind-gust", title: forecastTitle("阵风"), value: gustPair?.value ?? "—", icon: "wind", note: gustPair?.unit,
-                      help: isHoveringForecast ? nil : "近时预报阵风参考（实况接口未提供阵风）"),
+                .init(id: "wind-gust", title: "阵风", value: gustPair?.value ?? "—", icon: "wind", note: gustPair?.unit,
+                      help: isHoveringForecast ? nil : "近时预报阵风参考（实况接口未提供阵风）", usesNearestForecast: usesNearest),
                 .init(id: "wind-level", title: "风力等级", value: speedLevel.map { $0 > 17 ? ">17 级" : "\($0) 级" } ?? "—", icon: "gauge.with.needle", note: "蒲氏", help: "按蒲氏风级换算")
             ]
 
         case .pressure:
             let hasLivePressure = hasFreshObservation && weather.pressureHpa != nil
             let p = isHoveringForecast ? focusHour?.pressureHpa : (hasLivePressure ? weather.pressureHpa : nearestForecast?.hour.pressureHpa)
-            let pTitle = (!isHoveringForecast && hasFreshObservation && !hasLivePressure) ? forecastTitle("气压") : "海平面气压"
+            let pTitle = (!isHoveringForecast && hasFreshObservation && !hasLivePressure) ? "气压" : "海平面气压"
             let trendInfo: (value: String, note: String?) = {
                 let vals = hours.filter { $0.pressureHpa != nil }.prefix(6).compactMap(\.pressureHpa)
                 guard let firstP = vals.first, let lastP = vals.last, vals.count >= 2 else { return ("—", nil) }
@@ -2625,7 +2570,7 @@ struct WeatherDataCenterView: View {
                 return ("平稳 →", deltaText)
             }()
             return [
-                .init(id: "pressure", title: pTitle, value: p.map { fmt($0) } ?? "—", icon: "gauge.medium", note: p == nil ? nil : "hPa", help: nil),
+                .init(id: "pressure", title: pTitle, value: p.map { fmt($0) } ?? "—", icon: "gauge.medium", note: p == nil ? nil : "hPa", help: nil, usesNearestForecast: usesNearest && !hasLivePressure),
                 .init(id: "pressure-trend", title: "未来 6h 趋势", value: trendInfo.value, icon: "chart.line.uptrend.xyaxis", note: trendInfo.note, help: "未来 6 小时气压变化")
             ]
 
@@ -2634,20 +2579,20 @@ struct WeatherDataCenterView: View {
             let dew = isHoveringForecast ? focusHour?.dewPointC : nearestForecast?.hour.dewPointC
             return [
                 .init(id: "humidity", title: "相对湿度", value: hum.map { "\(fmt($0))%" } ?? "—", icon: "drop", note: hum.map(humidityNote), help: nil),
-                .init(id: "dew-point", title: forecastTitle("露点"), value: dew.map(deg) ?? "—", icon: "humidity", note: nil,
-                      help: isHoveringForecast ? "气温接近露点时易起雾结露" : "近时预报参考（实况接口未提供露点）")
+                .init(id: "dew-point", title: "露点", value: dew.map(deg) ?? "—", icon: "humidity", note: nil,
+                      help: isHoveringForecast ? "气温接近露点时易起雾结露" : "近时预报参考（实况接口未提供露点）", usesNearestForecast: usesNearest)
             ]
 
         case .uv:
             let hasLiveUV = hasFreshObservation && weather.uvIndex != nil
             let uv = isHoveringForecast ? focusHour?.uvIndex : (hasLiveUV ? weather.uvIndex : nearestForecast?.hour.uvIndex)
-            let uvTitle = (!isHoveringForecast && hasFreshObservation && !hasLiveUV) ? forecastTitle("紫外") : "紫外线"
+            let uvTitle = (!isHoveringForecast && hasFreshObservation && !hasLiveUV) ? "紫外" : "紫外线"
             let cloud = isHoveringForecast ? focusHour?.cloudCover : nearestForecast?.hour.cloudCover
             return [
-                .init(id: "uv", title: uvTitle, value: uv.map { fmt($0, digits: 1) } ?? "—", icon: "sun.max", note: uv == nil ? nil : "UVI", help: nil),
+                .init(id: "uv", title: uvTitle, value: uv.map { fmt($0, digits: 1) } ?? "—", icon: "sun.max", note: uv == nil ? nil : "UVI", help: nil, usesNearestForecast: usesNearest && !hasLiveUV),
                 .init(id: "uv-tier", title: "防护等级", value: uv.map(uvLabel) ?? "—", icon: "shield", note: nil, help: nil),
-                .init(id: "cloud", title: forecastTitle("云量"), value: cloud.map { "\(fmt($0))%" } ?? "—", icon: "cloud", note: nil,
-                      help: isHoveringForecast ? "云层遮挡直接影响紫外线强度" : "近时预报参考（实况接口未提供总云量）")
+                .init(id: "cloud", title: "云量", value: cloud.map { "\(fmt($0))%" } ?? "—", icon: "cloud", note: nil,
+                      help: isHoveringForecast ? "云层遮挡直接影响紫外线强度" : "近时预报参考（实况接口未提供总云量）", usesNearestForecast: usesNearest)
             ]
 
         case .air:
@@ -2675,8 +2620,8 @@ struct WeatherDataCenterView: View {
                 .init(id: "aqi", title: "AQI", value: aqiVal, icon: "leaf", note: air?.standard ?? weather.aqiStandard, help: nil),
                 .init(id: "aqi-cat", title: "空气等级", value: cat, icon: "aqi.medium", note: nil, help: nil),
                 .init(id: "aqi-primary", title: "首要污染物", value: primary, icon: "smoke", note: nil, help: air?.primaryPollutant?.fullName),
-                .init(id: "vis", title: forecastTitle("能见度"), value: vis.map { fmt($0, digits: 1) } ?? "—", icon: "eye", note: vis == nil ? nil : "km",
-                      help: isHoveringForecast ? nil : "近时预报参考（实况接口未提供能见度）")
+                .init(id: "vis", title: "能见度", value: vis.map { fmt($0, digits: 1) } ?? "—", icon: "eye", note: vis == nil ? nil : "km",
+                      help: isHoveringForecast ? nil : "近时预报参考（实况接口未提供能见度）", usesNearestForecast: usesNearest)
             ]
         }
     }
@@ -2981,14 +2926,6 @@ struct WeatherDataCenterView: View {
         }
     }
 
-    private func indexGroup(_ type: String) -> IndexFilter {
-        switch type {
-        case "2", "3", "6", "12", "15": .travel
-        case "5", "7", "8", "9", "10", "16": .health
-        default: .leisure
-        }
-    }
-
     /// Grouped display order: Travel (4) -> Health & Protection (6) -> Home & Activity (4)
     private func indexSortOrder(_ type: String) -> Int {
         let ordered = [
@@ -3033,17 +2970,30 @@ struct WeatherDataCenterView: View {
     }
 
     private func indexToneColor(_ item: Weather.LifeIndex, dark: Bool) -> Color {
-        let cat = item.category
-        if cat.contains("不宜") || cat.contains("极易") || cat.contains("强") || cat.contains("重") || cat.contains("冷") {
-            return Color.rgb(dark ? 0xF4A067 : 0xB65016)
+        let orange = Color.rgb(dark ? 0xF4A067 : 0xB65016)
+        let green = Color.rgb(dark ? 0x82D1A7 : 0x257956)
+        let blue = Color.rgb(dark ? 0x75B4FF : 0x0A7AE6)
+        if item.type == "11" {
+            switch indexCategoryLabel(item) {
+            case "开启制暖": return orange
+            case "较少开启": return green
+            case "长时开启", "部分开启", "开启制冷": return blue
+            default: break
+            }
+        }
+        let cat = item.category.filter { !$0.isWhitespace }
+        // Match negated descriptions before their positive substrings. “不易” remains favorable.
+        let unfavorable = ["不适", "不舒适", "不太适宜", "不太舒适", "欠舒适", "欠佳", "不利", "不宜"]
+        if unfavorable.contains(where: { cat.contains($0) }) || cat.contains("极易") || cat.contains("强") || cat.contains("重") || cat.contains("冷") {
+            return orange
         }
         if cat.contains("较易") || cat.contains("中等") || cat.contains("一般") || cat.contains("基本") {
             return Color.rgb(dark ? 0xE4C76E : 0x8C6B19)
         }
         if cat.contains("适宜") || cat.contains("舒适") || cat.contains("优") || cat.contains("良") || cat.contains("弱") || cat.contains("不易") || cat.contains("少发") {
-            return Color.rgb(dark ? 0x82D1A7 : 0x257956)
+            return green
         }
-        return Color.rgb(dark ? 0x75B4FF : 0x0A7AE6)
+        return blue
     }
 }
 
