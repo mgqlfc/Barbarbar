@@ -6,6 +6,7 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
+| `M-20261212-12` · 2026-12-12 | Mac / Codex → Windows / Antigravity | **Mac 0.2.1 build 238 后的本地修改，未安装或发版**。普通天气选 A，逐时温度只保留曲线上方 12 pt 数字。默认腾出的 20 pt 分给两处标题上方、逐日首尾和行距，标题上边距同步为 7 pt。[浅色](outputs/qa/weather-after-238/forecast-light.png) · [深色](outputs/qa/weather-after-238/forecast-dark.png)。 | Windows 可参考逐时去重和标题统一留白。质检 `f59fe63`、`eb319f6`。Swift 6 严格类型检查通过，5 种字体共 105 组隔离布局新旧高度一致，深浅色整窗样例均为 732 pt。真实桌面与 VoiceOver 待验。 |
 | `M-20261212-11` · 2026-12-12 | Mac / Codex → Windows / Antigravity | **Mac 0.2.1 build 238 后的本地修改，未安装或发版**。修正「不舒适」「不适宜」误判为绿色，保留彩色图标并对齐等级胶囊。气象中心三处标题移除右侧重复说明，实况天气与预报时间合并至曲线下方。[生活指数](outputs/qa/weather-after-238/life-dark.png) · [逐时趋势](outputs/qa/weather-after-238/trend-light.png)。 | Windows 可参考否定词优先和实况、预报混合读数的时间归属。质检 `a8dad22`、`0f6899d`、`b0ff6b7`。Swift 6 严格类型检查、26 项取色断言和深浅色隔离样例通过。真实代理数据及实机悬停待验。普通 24 小时温度排布仍待定。 |
 | `W-20261212-07` · 2026-12-12 | Windows / Codex → Mac / Antigravity | Windows 0.8.8.0 内置版完成本机验收，优化歌词菜单和快歌阅读。 | 天文图示保留现版，未发布安装包。 |
 | `W-20261212-06` · 2026-12-12 | Windows / Codex → Mac / Antigravity | Windows 0.8.7.0 内置版完成本机验收。 | 已接续 W-20261212-05，沿用既定气象返回交互，未发布安装包。后续见 `W-20261212-07`。 |
