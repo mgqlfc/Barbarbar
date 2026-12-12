@@ -6,8 +6,8 @@ LumiBar 把天气、音乐和同步歌词带到 Windows 任务栏和 Mac 菜单�
 
 | 系统 | 直接下载 | 预发布说明 |
 | --- | --- | --- |
-| Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/LumiBar-public/releases/download/macos-v0.2.1-preview.238/LumiBar-0.2.1-238-macOS-arm64.dmg)** | [0.2.1 · Build 238](https://github.com/mgqlfc/LumiBar-public/releases/tag/macos-v0.2.1-preview.238) |
-| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/LumiBar-public/releases/download/v0.8.4-preview.1/LumiBar-0.8.4-Windows11-x64-Setup.exe)** | [0.8.4 · Preview 1](https://github.com/mgqlfc/LumiBar-public/releases/tag/v0.8.4-preview.1) |
+| Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/LumiBar-public/releases/download/macos-v0.2.1-preview.241/LumiBar-0.2.1-241-macOS-arm64.dmg)** | [0.2.1 · Build 241](https://github.com/mgqlfc/LumiBar-public/releases/tag/macos-v0.2.1-preview.241) |
+| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/LumiBar-public/releases/download/v0.8.10-preview.1/LumiBar-0.8.10-Windows11-x64-Setup.exe)** | [0.8.10 · Preview 1](https://github.com/mgqlfc/LumiBar-public/releases/tag/v0.8.10-preview.1) |
 
 **Mac** 打开 DMG，将 LumiBar 拖到「应用程序」。此预发布版使用临时签名，未经 Apple 公证，首次打开时可能被系统拦截。[查看 Mac 安装与使用指南](MACOS_HANDOFF.md)
 
@@ -32,6 +32,8 @@ LumiBar 把天气、音乐和同步歌词带到 Windows 任务栏和 Mac 菜单�
 ### macOS
 
 天气和音乐胶囊并排待在菜单栏。音乐胶囊悬停显示歌名、歌手和专辑，点封面打开三键播控。**Lumi 歌词**在屏幕顶部显示两行歌词，自动避开刘海。点左侧小箭头可展开查看更多歌词和播放进度。天气与歌词窗口采用 macOS 的液态玻璃风格。
+
+**Mac 版 241 更新**　天气和音乐设置改为标签页，搜索后可直达选项。逐时气温集中在曲线上方，五日预报行距更宽。生活指数按日期展示，点开即可查看建议。
 
 歌词的逐字高亮和译文取决于这首歌能匹配到的数据。天气预警和临近降水详情随地点与数据源而异。
 

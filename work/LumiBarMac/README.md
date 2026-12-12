@@ -1,10 +1,12 @@
 # LumiBar for Mac
 
-**[下载 Mac 版 DMG](https://github.com/mgqlfc/LumiBar-public/releases/download/macos-v0.2.1-preview.238/LumiBar-0.2.1-238-macOS-arm64.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/LumiBar-public/releases/tag/macos-v0.2.1-preview.238)
+**[下载 Mac 版 DMG](https://github.com/mgqlfc/LumiBar-public/releases/download/macos-v0.2.1-preview.241/LumiBar-0.2.1-241-macOS-arm64.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/LumiBar-public/releases/tag/macos-v0.2.1-preview.241)
 
-0.2.1 · Build 238 预发布版适用于 Apple 芯片和 macOS 27 或更高版本。安装包使用临时签名，未经 Apple 公证。
+0.2.1 · Build 241 预发布版适用于 Apple 芯片和 macOS 27 或更高版本。安装包使用临时签名，未经 Apple 公证。
 
 LumiBar 的 macOS 27 客户端。音乐和天气在系统菜单栏用一组相邻的紧凑圆角胶囊。音乐显示小封面，右侧在播放时显示频谱，暂停时显示播放键。悬停时，胶囊下方的小卡显示曲目信息。天气显示彩色天气图标和温度。天气详情沿用原版彩色天气图标、局部柔光、逐时温度曲线和逐日温差条。天气与歌词浮窗采用 SwiftUI 的 Liquid Glass。原版图集和 Geist 从仓库内复用，中文默认跟随 macOS 系统字体。天气保留三列速览和完整预报，歌词页保留上下渐隐、封面柔光、底部频谱和播放进度。
+
+本次预发布优化天气详情和设置导航。天气和音乐设置按用途分成标签，支持搜索直达。逐时趋势、三日生活指数和十日详报使用一致的选择样式。
 
 [查看 macOS 更新记录](CHANGELOG.md) · [Mac ↔ Windows / Antigravity 对接表](../../CROSS_PLATFORM_HANDOFF.md)
 
