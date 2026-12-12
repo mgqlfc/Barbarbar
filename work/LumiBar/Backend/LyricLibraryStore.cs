@@ -8,8 +8,9 @@ namespace LumiBar;
 internal sealed record LyricLibraryEntry(string Key,string Title,string Artist,string Album,string Player,double Duration,
     DateTimeOffset Updated,string? Source=null,LyricLine[]? Lines=null,bool Locked=false,bool Instrumental=false,bool Deleted=false,
     bool ManualSource=false,int AutomaticMatchRevision=0,bool ConfirmedBrowserMusic=false,long MatchEpoch=0,
-    bool AutomaticMatchingRestored=false,bool TimelineVerified=false)
+    bool AutomaticMatchingRestored=false,bool TimelineVerified=false,LyricAdoption? Adoption=null,string[]? ExcludedLyrics=null,DateTimeOffset? CacheCutoff=null,DateTimeOffset? ContinuedFrom=null)
 {
+    internal DateTimeOffset LegacyCutoff=>CacheCutoff??(MatchEpoch>0?Updated:DateTimeOffset.MinValue);
     internal bool ExplicitlyManaged=>Instrumental||IsAdjusted(0);
     internal bool VisibleInLibrary=>!Deleted&&CanList;
     internal bool CanList=>ExplicitlyManaged||
@@ -17,6 +18,11 @@ internal sealed record LyricLibraryEntry(string Key,string Title,string Artist,s
             ConfirmedBrowserMusic?BrowserMediaSite.Music:BrowserMediaSites.FromMetadata(null,Artist,Album));
     internal bool HasLyrics=>Lines is {Length:>0};
     internal bool HasWords=>Lines?.Any(LyricMatchScore.HasWordTiming)==true;
+    // A committed record is immutable. Filter counts and both badges share its classification.
+    private sealed record TimingBadge(bool WordTimed);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LyricLibraryEntry,TimingBadge> Badges=new();
+    internal bool DisplayAsWordTimed=>HasLyrics&&Badges.GetValue(this,static entry=>
+        new TimingBadge(LyricMatchScore.HasWordCoverage(entry.Lines!))).WordTimed;
     internal bool HasTranslation=>Lines?.Any(line=>!string.IsNullOrWhiteSpace(line.Translation))==true;
     internal bool IsAdjusted(double offset)=>!Instrumental&&(Locked||ManualSource||offset!=0||
         !AutomaticMatchingRestored&&Source is ("手动编辑" or "本地 LRC 歌词" or "本地 TTML 歌词" or "本地文本歌词"));
@@ -112,7 +118,10 @@ internal sealed class LyricLibraryStore(string folder)
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){complete=false;}
         foreach(var entry in loaded)
             lock(WriterFor(entry.Key))
+            {
+                if(entry.Duration<=0&&!File.Exists(FilePath(entry.Key)))continue;
                 lock(_gate)_entries.TryAdd(entry.Key,entry);
+            }
         lock(_gate)
         {
             _listed|=complete;
@@ -120,8 +129,16 @@ internal sealed class LyricLibraryStore(string folder)
         }
     }
 
-    private LyricLibraryEntry[] ListedEntries(bool includeDeleted)=>_entries.Values
-        .Where(entry=>includeDeleted?entry.CanList:entry.VisibleInLibrary).ToArray();
+    private LyricLibraryEntry[] ListedEntries(bool includeDeleted)
+    {
+        var entries=_entries.Values.Where(entry=>includeDeleted?entry.CanList:entry.VisibleInLibrary);
+        if(!_entries.Values.Any(item=>item.Duration<=0))return entries.ToArray();
+        // A sharing violation may have delayed the archive. Hide exactly the
+        // snapshot already carried forward, even after a restart.
+        var continued=_entries.Values.Where(item=>item.ContinuedFrom!=null)
+            .Select(item=>(item.Player,item.Title,item.Artist,item.Album,item.ContinuedFrom!.Value)).ToHashSet();
+        return entries.Where(item=>item.Duration!=0||!continued.Contains((item.Player,item.Title,item.Artist,item.Album,item.Updated))).ToArray();
+    }
 
     internal static LyricLibraryEntry[] PreviewRecordings(LyricLibraryEntry track,IEnumerable<LyricLibraryEntry> entries)=>
         entries.Where(entry=>entry.Player==track.Player&&
@@ -137,6 +154,54 @@ internal sealed class LyricLibraryStore(string folder)
             var committed=replacement with{Updated=DateTimeOffset.UtcNow};
             Write(committed);
             return committed;
+        }
+    }
+
+    // Only promote a choice made during THIS continuous SMTC session. Never infer
+    // equivalence from a title alone, or from a preview / provisional clock.
+    internal bool PromoteChoice(LyricLibraryEntry verified,DateTimeOffset sessionStart,bool protectDestination,bool offsetOnly=false,Action<Exception>? archiveWarning=null)
+    {
+        if(protectDestination||!verified.TimelineVerified||!double.IsFinite(verified.Duration)||verified.Duration<=30||
+            string.IsNullOrWhiteSpace(verified.Artist)||string.IsNullOrWhiteSpace(verified.Title))return false;
+        var oldKey=MediaRules.TrackKey(verified.Player,verified.Title,verified.Artist,verified.Album,0);
+        if(oldKey==verified.Key||verified.Key!=MediaRules.TrackKey(verified.Player,verified.Title,verified.Artist,verified.Album,verified.Duration))return false;
+        int Bucket(string key)=>StringComparer.Ordinal.GetHashCode(key)&(_writers.Length-1);
+        var a=Bucket(oldKey);var b=Bucket(verified.Key);
+        lock(_writers[Math.Min(a,b)])
+        lock(_writers[Math.Max(a,b)])
+        {
+            var choice=FindForWrite(oldKey);
+            var destination=FindForWrite(verified.Key);
+            if(destination is {Deleted:true})return false;
+            if(choice is not {Duration:0,Deleted:false}||choice.Player!=verified.Player||choice.Title!=verified.Title||
+                choice.Artist!=verified.Artist||choice.Album!=verified.Album)return choice==null&&offsetOnly&&destination?.ExplicitlyManaged!=true;
+            var continued=destination?.ContinuedFrom==choice.Updated;
+            if(!continued)
+            {
+                if(destination is {ExplicitlyManaged:true} or {MatchEpoch:>0})return false;
+                if(choice.Updated<sessionStart)return offsetOnly;
+                var explicitVersion=choice.ExplicitlyManaged&&(choice.HasLyrics||choice.Instrumental);
+                if(!explicitVersion&&choice.ExcludedLyrics is not {Length:>0})return offsetOnly;
+                if(choice.Lines?.Any(l=>double.IsFinite(l.Seconds)&&l.Seconds>verified.Duration+2)==true||
+                    choice.Adoption is {} picked&&destination?.ExcludedLyrics?.Contains(picked.Key)==true)return false;
+                var basis=explicitVersion?choice:destination??verified;
+                var exclusions=(choice.ExcludedLyrics??[]).Union(destination?.ExcludedLyrics??[]).ToArray();
+                var merged=basis with{Key=verified.Key,Duration=verified.Duration,TimelineVerified=true,
+                    ConfirmedBrowserMusic=verified.ConfirmedBrowserMusic||destination?.ConfirmedBrowserMusic==true,
+                    Updated=DateTimeOffset.UtcNow,ContinuedFrom=choice.Updated,MatchEpoch=choice.MatchEpoch,
+                    ExcludedLyrics=exclusions.Length==0?null:exclusions};
+                Write(merged,createOnly:destination==null);
+            }
+            // Destination is durable. A file viewer holding the provisional JSON
+            // must not prevent offset handoff or turn the prior key into a deletion.
+            try
+            {
+                var path=FilePath(oldKey);
+                File.Move(path,path+"."+Guid.NewGuid().ToString("N")+".continued");
+                lock(_gate)_entries.Remove(oldKey);
+            }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){archiveWarning?.Invoke(ex);}
+            return !continued||offsetOnly;
         }
     }
 
@@ -179,8 +244,8 @@ internal sealed class LyricLibraryStore(string folder)
     {
         lock(WriterFor(expected.Key))
         {
-            var saved=Replace(expected,expected with{Lines=null,Source=null,Instrumental=false,Locked=false,
-                Deleted=deleted,ManualSource=false,AutomaticMatchRevision=0,MatchEpoch=expected.MatchEpoch+1,
+            var saved=Replace(expected,expected with{Lines=null,Source=null,Adoption=null,Instrumental=false,Locked=false,
+                CacheCutoff=DateTimeOffset.UtcNow,Deleted=deleted,ManualSource=false,AutomaticMatchRevision=0,MatchEpoch=expected.MatchEpoch+1,
                 AutomaticMatchingRestored=false});
             // Keep same-recording writes out until its old caches have been removed.
             removeCaches();

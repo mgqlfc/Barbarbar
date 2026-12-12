@@ -297,6 +297,7 @@ internal sealed partial class FrontendApi : IDisposable
         else _app.Save(persist:false);
         if(weatherChanged)_app.ReloadWeatherProvider();
         if(lyricsChanged)_=_app.LoadLyrics();
+        _app.OnExternalSettingsSaved(timing?timingKey:null);
         if(timing)_app.RefreshLyricTimingViews();
     }
     public void Dispose()

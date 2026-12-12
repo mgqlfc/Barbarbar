@@ -7,7 +7,7 @@ internal static class AtomicStore
 {
     private static readonly object[] CommitLocks=Enumerable.Range(0,64).Select(_=>new object()).ToArray();
 
-    public static void Write(string path, string text, bool backup = false, bool createOnly = false)
+    public static void Write(string path, string text, bool backup = false, bool createOnly = false,bool retrySharing=true)
     {
         path = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(path)!;
@@ -24,13 +24,13 @@ internal static class AtomicStore
             lock(CommitLocks[StringComparer.OrdinalIgnoreCase.GetHashCode(path)&(CommitLocks.Length-1)])
             {
                 if(createOnly)File.Move(temporary,path);
-                else Commit(temporary,path,backup?path+".bak":null);
+                else Commit(temporary,path,backup?path+".bak":null,retrySharing);
             }
         }
         finally { RemoveTemporary(temporary); }
     }
 
-    private static void Commit(string temporary,string path,string? backup)
+    private static void Commit(string temporary,string path,string? backup,bool retrySharing)
     {
         for(var retry=0;;retry++)
         {
@@ -41,7 +41,7 @@ internal static class AtomicStore
             }
             try{File.Replace(temporary,path,backup,true);return;}
             catch(FileNotFoundException) when(retry<4){}
-            catch(IOException ex) when(retry<4&&(ex.HResult&0xffff) is 32 or 33){Thread.Sleep(15*(retry+1));}
+            catch(IOException ex) when(retrySharing&&retry<4&&(ex.HResult&0xffff) is 32 or 33){Thread.Sleep(15*(retry+1));}
         }
     }
 

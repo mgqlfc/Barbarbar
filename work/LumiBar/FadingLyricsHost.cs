@@ -10,7 +10,7 @@ namespace LumiBar;
 internal sealed class FadingLyricsHost:Grid
 {
     private const int FadeSamples=6;
-    private const double FadeEdgeOpacity=.60;
+    private const double FadeEdgeOpacity=.48;
     private const double EdgeSoftening=.12;
     private const double FadeEdgeWidth=7;
     private readonly ScrollViewer _scroll;

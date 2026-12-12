@@ -16,7 +16,7 @@ internal readonly record struct CapsuleLyricPage(int Start,string Text)
     }
 }
 
-internal static class CapsuleLyricPages
+internal static partial class CapsuleLyricPages
 {
     private const string ClausePunctuation=",.;:!?，。；：！？…、";
     private const string Opening="([{‘“「『（［｛《〈【〔〖\"";

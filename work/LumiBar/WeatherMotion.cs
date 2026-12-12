@@ -280,13 +280,13 @@ internal static class WeatherAstronomyVisuals
 
     internal static FrameworkElement SolarArc(DateTimeOffset? sunrise,DateTimeOffset? sunset,DateTimeOffset? currentIfToday,bool dark)
     {
-        var canvas=new Canvas{Height=38,HorizontalAlignment=HorizontalAlignment.Stretch,IsHitTestVisible=false};
+        var canvas=new Canvas{Height=50,HorizontalAlignment=HorizontalAlignment.Stretch,IsHitTestVisible=false};
         void Render()
         {
             canvas.Children.Clear();
             var width=canvas.ActualWidth;
             if(width<40)return;
-            const double padX=10,horizonY=30,arcTop=7;
+            const double padX=8,horizonY=43,arcTop=11;
             var left=padX;
             var right=width-padX;
             var span=right-left;
@@ -298,36 +298,28 @@ internal static class WeatherAstronomyVisuals
                 Stroke=Ui.Brush(horizonColor),StrokeThickness=1,StrokeDashArray=[2.5,2.5]
             });
 
-            const int samples=24;
-            var arcPoints=new Point[samples+1];
-            for(var i=0;i<=samples;i++)
+            var position=currentIfToday is {} at&&sunrise is {} start&&sunset is {} finish&&finish>start
+                ?Math.Clamp((at-start).TotalSeconds/(finish-start).TotalSeconds,0,1):0;
+            PathGeometry Arc()
             {
-                var p=i/(double)samples;
-                var x=left+span*p;
-                var y=horizonY-(horizonY-arcTop)*Math.Sin(p*Math.PI);
-                arcPoints[i]=new(x,y);
+                var curve=new PathFigure{StartPoint=new(left,horizonY),IsFilled=true};
+                curve.Segments.Add(new QuadraticBezierSegment{Point1=new(width/2,2*arcTop-horizonY),Point2=new(right,horizonY)});
+                return new PathGeometry{Figures={curve}};
             }
-
-            var fillFig=new PathFigure{StartPoint=new(left,horizonY),IsClosed=true,IsFilled=true};
-            foreach(var pt in arcPoints)fillFig.Segments.Add(new LineSegment{Point=pt});
-            fillFig.Segments.Add(new LineSegment{Point=new(right,horizonY)});
-            var fillGeo=new PathGeometry();fillGeo.Figures.Add(fillFig);
-            var sunColor=dark?ColorHelper.FromArgb(255,251,191,36):ColorHelper.FromArgb(255,217,119,6);
             var fillBrush=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(0,1)};
-            fillBrush.GradientStops.Add(new GradientStop{Color=ColorHelper.FromArgb(dark?(byte)58:(byte)44,sunColor.R,sunColor.G,sunColor.B),Offset=0});
-            fillBrush.GradientStops.Add(new GradientStop{Color=ColorHelper.FromArgb(0,sunColor.R,sunColor.G,sunColor.B),Offset=1});
-            canvas.Children.Add(new Path{Data=fillGeo,Fill=fillBrush});
-
-            var strokeFig=new PathFigure{StartPoint=arcPoints[0],IsClosed=false,IsFilled=false};
-            for(var i=1;i<arcPoints.Length;i++)strokeFig.Segments.Add(new LineSegment{Point=arcPoints[i]});
-            var strokeGeo=new PathGeometry();strokeGeo.Figures.Add(strokeFig);
+            fillBrush.GradientStops.Add(new GradientStop{Color=ColorHelper.FromArgb(dark?(byte)55:(byte)47,255,187,51),Offset=0});
+            fillBrush.GradientStops.Add(new GradientStop{Color=ColorHelper.FromArgb(0,255,187,51),Offset=1});
+            var riseColor=ColorHelper.FromArgb(255,255,174,39);
+            var setColor=ColorHelper.FromArgb(255,255,126,62);
             var arcGradient=new LinearGradientBrush{StartPoint=new(0,0),EndPoint=new(1,0)};
-            var riseColor=dark?ColorHelper.FromArgb(255,253,224,71):ColorHelper.FromArgb(255,234,179,8);
-            var setColor=dark?ColorHelper.FromArgb(255,251,146,60):ColorHelper.FromArgb(255,234,88,12);
             arcGradient.GradientStops.Add(new GradientStop{Color=riseColor,Offset=0});
-            arcGradient.GradientStops.Add(new GradientStop{Color=sunColor,Offset=0.5});
+            arcGradient.GradientStops.Add(new GradientStop{Color=ColorHelper.FromArgb(255,255,213,108),Offset=.5});
             arcGradient.GradientStops.Add(new GradientStop{Color=setColor,Offset=1});
-            canvas.Children.Add(new Path{Data=strokeGeo,Stroke=arcGradient,StrokeThickness=2,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round});
+            canvas.Children.Add(new Path{Data=Arc(),Fill=fillBrush});
+            canvas.Children.Add(new Path{Data=Arc(),Stroke=arcGradient,StrokeThickness=1.4,Opacity=.68});
+            if(position>0)
+                canvas.Children.Add(new Path{Data=Arc(),Stroke=arcGradient,StrokeThickness=2,
+                    Clip=new RectangleGeometry{Rect=new Rect(0,0,left+span*position,canvas.Height)}});
 
             void Dot(double x,double y,double d,Color color)
             {
@@ -339,9 +331,9 @@ internal static class WeatherAstronomyVisuals
 
             if(currentIfToday is {} now&&sunrise is {} rise&&sunset is {} set&&set>rise&&now>=rise&&now<=set)
             {
-                var p=Math.Clamp((now-rise).TotalSeconds/(set-rise).TotalSeconds,0,1);
+                var p=position;
                 var sx=left+span*p;
-                var sy=horizonY-(horizonY-arcTop)*Math.Sin(p*Math.PI);
+                var sy=horizonY-4*(horizonY-arcTop)*p*(1-p);
                 var corona=new RadialGradientBrush{GradientStops=
                 {
                     new GradientStop{Color=ColorHelper.FromArgb(dark?(byte)160:(byte)135,255,181,53),Offset=0},
@@ -365,40 +357,33 @@ internal static class WeatherAstronomyVisuals
         return canvas;
     }
 
-    internal static FrameworkElement MoonPhaseDisc(string? label,bool dark,double diameter=30)
+    internal static FrameworkElement MoonPhaseDisc(DailyMoon info,bool dark,double diameter=44)
     {
-        var info=WeatherCenterModel.ResolveMoonPhase(label);
-        var canvas=new Canvas{Width=diameter,Height=diameter,IsHitTestVisible=false};
+        var canvas=new Canvas{Width=diameter,Height=diameter,IsHitTestVisible=false,Tag="daily-moon"};
         var cx=diameter/2;
-        var cy=diameter/2;
-        var r=diameter/2-2;
-
-        var shadowFill=dark?ColorHelper.FromArgb(52,148,163,184):ColorHelper.FromArgb(32,71,85,105);
-        var rimColor=dark?ColorHelper.FromArgb(72,203,213,225):ColorHelper.FromArgb(56,100,116,139);
-        var litColor=dark?ColorHelper.FromArgb(255,248,236,194):ColorHelper.FromArgb(255,217,155,38);
-
-        var disc=new Ellipse{Width=r*2,Height=r*2,Fill=Ui.Brush(shadowFill),Stroke=Ui.Brush(rimColor),StrokeThickness=1};
-        Canvas.SetLeft(disc,cx-r);Canvas.SetTop(disc,cy-r);
-        canvas.Children.Add(disc);
-
-        if(!info.IsKnown)
+        var cy=cx;
+        var r=cx-1;
+        var rimColor=dark?ColorHelper.FromArgb(118,178,207,255):ColorHelper.FromArgb(145,77,106,151);
+        var shadow=new RadialGradientBrush{Center=new(.4,.28),GradientOrigin=new(.4,.28),RadiusX=.78,RadiusY=.78};
+        shadow.GradientStops.Add(new(){Offset=0,Color=ColorHelper.FromArgb(255,82,102,139)});
+        shadow.GradientStops.Add(new(){Offset=1,Color=ColorHelper.FromArgb(255,31,47,77)});
+        var lit=new RadialGradientBrush{Center=new(.62,.30),GradientOrigin=new(.62,.30),RadiusX=.73,RadiusY=.73};
+        lit.GradientStops.Add(new(){Offset=0,Color=ColorHelper.FromArgb(255,255,253,243)});
+        lit.GradientStops.Add(new(){Offset=.57,Color=ColorHelper.FromArgb(255,231,238,249)});
+        lit.GradientStops.Add(new(){Offset=1,Color=ColorHelper.FromArgb(255,149,170,204)});
+        void Circle(double x,double y,double size,Brush brush)
         {
-            // Neutral crescent emblem when moon phase text is missing/unrecognized instead of implying 50% First Quarter.
-            var neutral=MiniIcon("M19,12 A7,7 0 1 1 12,5 A5.5,5.5 0 0 0 19,12",
-                dark?ColorHelper.FromArgb(200,203,213,225):ColorHelper.FromArgb(190,100,116,139),diameter*0.64);
-            Canvas.SetLeft(neutral,(diameter-diameter*0.64)/2);
-            Canvas.SetTop(neutral,(diameter-diameter*0.64)/2);
-            canvas.Children.Add(neutral);
-            return canvas;
+            var circle=new Ellipse{Width=size,Height=size,Fill=brush};
+            Canvas.SetLeft(circle,x-size/2);Canvas.SetTop(circle,y-size/2);
+            canvas.Children.Add(circle);
         }
+        Circle(cx,cy,2*r,shadow);
 
-        if(info.Illumination>=0.98)
+        if(info.Illumination>=.99999)
         {
-            var full=new Ellipse{Width=r*2,Height=r*2,Fill=Ui.Brush(litColor)};
-            Canvas.SetLeft(full,cx-r);Canvas.SetTop(full,cy-r);
-            canvas.Children.Add(full);
+            Circle(cx,cy,2*r,lit);
         }
-        else if(info.Illumination>0.02)
+        else if(info.Illumination>.00001)
         {
             var top=new Point(cx,cy-r);
             var bottom=new Point(cx,cy+r);
@@ -411,7 +396,7 @@ internal static class WeatherAstronomyVisuals
                 SweepDirection=info.Waxing?SweepDirection.Clockwise:SweepDirection.Counterclockwise
             });
             var rx=r*Math.Abs(1-2*info.Illumination);
-            if(rx<0.35)
+            if(rx<.01)
             {
                 fig.Segments.Add(new LineSegment{Point=top});
             }
@@ -428,9 +413,15 @@ internal static class WeatherAstronomyVisuals
                 });
             }
             var geo=new PathGeometry();geo.Figures.Add(fig);
-            canvas.Children.Add(new Path{Data=geo,Fill=Ui.Brush(litColor)});
+            canvas.Children.Add(new Path{Data=geo,Fill=lit});
         }
 
+        var texture=Ui.Brush(ColorHelper.FromArgb(29,80,98,128));
+        foreach(var (x,y,d) in new[]{(.32,.47,.17),(.48,.22,.09),(.67,.31,.16),(.78,.49,.07),
+            (.61,.63,.12),(.41,.76,.18),(.27,.61,.07),(.37,.34,.06)})
+            Circle(x*diameter,y*diameter,d*diameter,texture);
+        var rim=new Ellipse{Width=r*2,Height=r*2,Stroke=Ui.Brush(rimColor),StrokeThickness=.75};
+        Canvas.SetLeft(rim,cx-r);Canvas.SetTop(rim,cy-r);canvas.Children.Add(rim);
         return canvas;
     }
 }

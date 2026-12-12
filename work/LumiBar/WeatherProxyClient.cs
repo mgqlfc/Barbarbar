@@ -14,6 +14,7 @@ internal static class WeatherProxyClient
     {
         var root=await Read(city,address,"alerts",ct);
         var alerts=root.GetProperty("alerts").Deserialize<List<WeatherAlert>>(FrontendPipeServer.Json);
+        if(!WeatherAlerts.ValidSnapshot(alerts))throw new InvalidDataException("天气服务未返回完整预警。");
         return WeatherAlerts.Current(alerts,DateTimeOffset.UtcNow).ToList();
     }
     private static async Task<JsonElement> Read(City city,string address,string path,CancellationToken ct,string query="")

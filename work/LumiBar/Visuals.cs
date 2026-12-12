@@ -177,6 +177,7 @@ internal static class Ui
         };
     }
 
+    internal const string WaterDropGeometry="M12,2.5 C8.5,7.5 5,11 5,14.5 A7,7 0 0 0 19,14.5 C19,11 15.5,7.5 12,2.5 Z";
     private static readonly Dictionary<string,DataTemplate> SymbolTemplates=new(StringComparer.Ordinal);
     internal static Microsoft.UI.Xaml.Shapes.Path SymbolPath(string data)
     {

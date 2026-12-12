@@ -21,15 +21,15 @@ internal sealed class LyricCountdownView : StackPanel
         for(var i=0;i<_clips.Length;i++)
         {
             var dot=new Grid{Width=Size,Height=Size,VerticalAlignment=VerticalAlignment.Center};
-            dot.Children.Add(new Ellipse{Fill=Ui.Brush(ColorHelper.FromArgb(72,128,128,142))});
+            dot.Children.Add(new Ellipse{Fill=Ui.Brush(ColorHelper.FromArgb(72,128,128,fill==null?(byte)128:(byte)142))});
             _clips[i]=new RectangleGeometry();
-            circles[i]=new Ellipse{Fill=fill??AccentTheme.ReadableInk(ActualTheme==ElementTheme.Dark),Clip=_clips[i]};
+            circles[i]=new Ellipse{Fill=fill??Ui.Brush(ActualTheme==ElementTheme.Dark?Colors.White:Colors.Black),Clip=_clips[i]};
             dot.Children.Add(circles[i]);
             Children.Add(dot);
         }
         if(fill==null)ActualThemeChanged+=(_,_)=>
         {
-            var ink=AccentTheme.ReadableInk(ActualTheme==ElementTheme.Dark);
+            var ink=Ui.Brush(ActualTheme==ElementTheme.Dark?Colors.White:Colors.Black);
             foreach(var dot in circles)dot.Fill=ink;
         };
     }

@@ -15,12 +15,17 @@ internal readonly record struct LyricSearchTerms(string? Title,string? Artist,st
 }
 
 internal sealed record LyricCandidate(string Title,string Artist,string Album,double? Duration,string Source,LyricLine[] Lines,
-    string? CatalogId=null,IReadOnlyList<string>? TitleAliases=null,IReadOnlyList<string>? ArtistAliases=null);
+    string? CatalogId=null,IReadOnlyList<string>? TitleAliases=null,IReadOnlyList<string>? ArtistAliases=null,string? SavedKey=null,LyricLine[]? OriginalLines=null);
 internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
 {
     private static readonly Regex LiveVersion=new(@"^\s*live\s*$|现场|現場|演唱会|演唱會|[\(\[（【]\s*live(?:\b|[\s\-·:：0-9])|(?:\s+-\s+|\s+)live\s*$|\blive (?:at|from|in|album|version)\b|\bin concert\b|\bunplugged\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     private static readonly Regex InstrumentalVersion=new(@"伴奏|纯音乐|純音樂|\b(?:instrumental|karaoke)\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
-    private static readonly Regex AlternateVersion=new(@"\b(?:radio edit|extended mix|sped up|slowed|acoustic version|demo version|remix|tv\s*size)\b",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    private static readonly Regex[] AlternateVersions=new[]
+    {
+        @"\bradio[ -]+edit\b|电台剪辑版|電台剪輯版", @"\bextended[ -]+(?:mix|version|edit)\b|加长版|加長版",
+        @"\bsped[ -]+up\b|加速版", @"\bslowed\b|慢速版|降速版", @"\bacoustic(?:[ -]+version)?\b|原声吉他版",
+        @"\bdemo(?:[ -]+version)?\b|样带版", @"\bremix(?:es)?\b|混音版", @"\btv[ -]*size\b|电视短版"
+    }.Select(pattern=>new Regex(pattern,RegexOptions.IgnoreCase|RegexOptions.CultureInvariant)).ToArray();
     private static readonly Regex BenignSuffix=new(@"\s*[\(\[（【]\s*(?:feat\.?|ft\.?|explicit|clean|remastered?(?:\s+\d{4})?|single\s+version)\b[^\)\]）】]*[\)\]）】]\s*$",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     private static readonly Regex ExplicitGuest=new(@"\s+\b(?:feat|ft)\.?\s+",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     private static readonly Regex CollabSeparator=new(@"\s*(?:/|,|、|;|；|\bfeat\.?\b|\bft\.?\b)\s*",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
@@ -109,8 +114,56 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
         return timed.Distinct().Count()>=3&&last-first>=requiredSpan;
     }
 
-    private static int Version(string value)=>
-        (LiveVersion.IsMatch(value)?1:0)|(InstrumentalVersion.IsMatch(value)?2:0)|(AlternateVersion.IsMatch(value)?4:0);
+    private static int Version(string value)
+    {
+        var flags=(LiveVersion.IsMatch(value)?1:0)|(InstrumentalVersion.IsMatch(value)?2:0);
+        for(int i=0;i<AlternateVersions.Length;i++)
+            if(AlternateVersions[i].IsMatch(value))flags|=4<<i;
+        return flags;
+    }
+
+    private static readonly Regex SignatureLabel=new(@"^\s*\[?(?:歌手|专辑|專輯|所属专辑|演唱|演唱者|艺人|藝人|artist|album|ar|al)\s*[:：]",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    internal static bool IsHeader(LyricLine line)=>!HasWordTiming(line)&&SignatureLabel.IsMatch(line.Text);
+
+    // Only unambiguous, comparable performer AND album credits may veto an automatic match.
+    internal static bool CreditConflict(LyricLibraryEntry track,LyricCandidate candidate)
+    {
+        string? artist=null,album=null;
+        var opening=candidate.Lines.Take(10).Where(line=>(line.Seconds<=45||!double.IsFinite(line.Seconds))&&!HasWordTiming(line))
+            .Select(line=>line.Text).Prepend(candidate.Lines.FirstOrDefault()?.OpeningCredits)
+            .Where(value=>!string.IsNullOrWhiteSpace(value)).SelectMany(value=>value!.Split('\n',10)).Take(10);
+        foreach(var raw in opening)
+        {
+            var text=raw.Trim().Trim('[',']');
+            int colon=text.IndexOfAny([':', '：']);
+            if(colon is <1 or >12)continue;
+            var value=text[(colon+1)..].Trim();
+            if(value.Length is 0 or >128)continue;
+            switch(text[..colon].Trim().ToLowerInvariant())
+            {
+                case "artist":case "ar":case "歌手":case "演唱":case "演唱者":case "艺人":case "藝人":
+                    if(artist!=null&&!Same(artist,value))return false;
+                    artist=value;break;
+                case "album":case "al":case "专辑":case "專輯":case "所属专辑":
+                    if(album!=null&&!Same(album,value))return false;
+                    album=value;break;
+            }
+        }
+        if(artist==null||album==null||!Different(track.Album,album))return false;
+        var names=new[]{track.Artist,candidate.Artist}.Concat(candidate.ArtistAliases??[]);
+        return !string.IsNullOrWhiteSpace(track.Artist)&&
+            names.Where(n=>!string.IsNullOrWhiteSpace(n)).All(n=>Different(n,artist)&&
+                ArtistTokens(n).All(person=>ArtistTokens(artist).All(other=>Different(person,other))));
+
+        static bool Different(string lhs,string rhs)
+        {
+            string a=Identity(lhs),b=Identity(rhs);
+            static bool Unknown(string name)=>name.Length<2||name is "unknown" or "unknownartist" or "unknownalbum" or "variousartists" or "群星" or "未知" or "未知歌手" or "未知专辑";
+            if(Unknown(a)||Unknown(b)||a.Contains(b,StringComparison.Ordinal)||b.Contains(a,StringComparison.Ordinal))return false;
+            static bool Han(string s)=>s.Any(c=>c is >= '一' and <= '鿿');
+            return Han(a)&&Han(b)||!Han(a)&&!Han(b)&&a.Any(char.IsAsciiLetter)&&b.Any(char.IsAsciiLetter);
+        }
+    }
 
     internal static bool SameVersion(LyricLibraryEntry track,LyricCandidate candidate)
     {
@@ -130,9 +183,9 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
 
     internal static LyricCandidate? PickTextPreview(LyricLibraryEntry track,IEnumerable<LyricCandidate> candidates)
     {
-        var exact=candidates.Where(candidate=>candidate.Lines.Length>0&&candidate.Duration is >0&&
+        var exact=candidates.Where(candidate=>!track.Excludes(candidate)&&candidate.Lines.Length>0&&candidate.Duration is >0&&
             double.IsFinite(candidate.Duration.Value)&&SamePreviewMetadata(track,candidate.Title,candidate.Artist,candidate.Album)&&
-            SameVersion(track,candidate)).ToArray();
+            SameVersion(track,candidate)&&!CreditConflict(track,candidate)).ToArray();
         if(exact.Length==0||exact.Max(candidate=>candidate.Duration!.Value)-exact.Min(candidate=>candidate.Duration!.Value)>3)
             return null;
         return exact.OrderByDescending(candidate=>candidate.Lines.Count(line=>!string.IsNullOrWhiteSpace(line.Translation)))
@@ -148,7 +201,7 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
         if(!SameVersion(track,candidate))return score.Percent-40;
         if(!score.Automatic)return score.Percent;
         var vocals=candidate.Lines.Where(line=>double.IsFinite(line.Seconds)&&
-            !string.IsNullOrWhiteSpace(line.Text)&&!TimedLyrics.IsCredit(line.Text)).ToArray();
+            !string.IsNullOrWhiteSpace(line.Text)&&!IsHeader(line)&&!TimedLyrics.IsCredit(line.Text)).ToArray();
         var hasWords=allowWordTiming&&HasWordCoverage(vocals);
         var clockPrecision=hasWords?vocals.Count(HasWordTiming)*10/Math.Max(1,vocals.Length):
             vocals.Select(line=>line.Seconds).Distinct().Count()*10/Math.Max(1,vocals.Length);
@@ -168,7 +221,9 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
         var hasTrackDuration=double.IsFinite(track.Duration)&&track.Duration>0;
         var difference=hasTrackDuration&&candidate.Duration is {} duration&&duration>0&&double.IsFinite(duration)?Math.Abs(duration-track.Duration):(double?)null;
         var synced=candidate.Lines.Any(line=>double.IsFinite(line.Seconds));
-        var hasWords=candidate.Lines.Any(HasWordTiming);
+        var conflict=CreditConflict(track,candidate);
+        var hasWords=HasWordCoverage(candidate.Lines);
+        var wordCount=candidate.Lines.Count(IsWordVocal);
         var fitsDuration=synced&&LinesFitDuration(candidate.Lines,track.Duration,requireCoverage:difference==null);
         var durationScore=difference is <=1?20:difference is <=3?17:difference is <=8?6:difference==null&&fitsDuration?14:0;
         var albumScore=album?15:string.IsNullOrWhiteSpace(track.Album)||string.IsNullOrWhiteSpace(candidate.Album)?10:0;
@@ -179,9 +234,10 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
             artist?(Same(track.Artist,candidate.Artist)?"歌手一致":"歌手别称一致"):"歌手不同",
             album?"专辑一致":"专辑不同或未提供",
             difference.HasValue?$"时长相差 {difference:0.#} 秒":"缺少可核对的时长",
-            hasWords?"逐字时间轴":synced?"逐行时间轴":"纯文本"
+            hasWords?"逐字时间轴":wordCount>0?$"逐行时间轴（逐字 {wordCount}/{VocalCount(candidate.Lines)} 行）":synced?"逐行时间轴":"纯文本"
         };
         if(!version)reasons.Add("录音版本不同");
+        if(conflict)reasons.Add("歌词署名的歌手和专辑均与本曲不符，已跳过自动匹配");
         var translated=candidate.Lines.Where(line=>!string.IsNullOrWhiteSpace(line.Translation)).ToArray();
         if(translated.Length>0)
         {
@@ -189,28 +245,32 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
             reasons.Add(sources.Length==0?"有译文":$"译文来源 {string.Join("、",sources)}");
         }
         var durationOk=difference is <=3||(difference==null&&candidate.Source=="AMLL"&&fitsDuration);
-        var automatic=version&&title&&artist&&synced&&durationOk&&fitsDuration;
+        var automatic=!track.Excludes(candidate)&&!conflict&&version&&title&&artist&&synced&&durationOk&&fitsDuration;
         return new(version?Math.Min(100,score):Math.Min(score,49),automatic,string.Join(" · ",reasons));
     }
+
+    private static bool IsWordVocal(LyricLine line)=>double.IsFinite(line.Seconds)&&
+        !string.IsNullOrWhiteSpace(line.Text)&&!IsHeader(line)&&!TimedLyrics.IsCredit(line.Text)&&HasWordTiming(line);
 
     internal static bool HasWordCoverage(IReadOnlyList<LyricLine> lines)
     {
         var timed=VocalCount(lines);
-        var words=lines.Count(line=>!TimedLyrics.IsCredit(line.Text)&&HasWordTiming(line));
+        var words=lines.Count(IsWordVocal);
         return words>=2&&words>=Math.Min(3,timed)&&words*5>=timed*3;
     }
 
     private static int VocalCount(IEnumerable<LyricLine> lines)=>lines.Count(line=>
-        double.IsFinite(line.Seconds)&&!string.IsNullOrWhiteSpace(line.Text)&&!TimedLyrics.IsCredit(line.Text));
+        double.IsFinite(line.Seconds)&&!string.IsNullOrWhiteSpace(line.Text)&&!IsHeader(line)&&!TimedLyrics.IsCredit(line.Text));
 
     internal const int AutomaticMatchRevision=2;
 
     internal static bool NeedsAutomaticReview(LyricLibraryEntry entry)=>
-        entry.AutomaticMatchRevision<AutomaticMatchRevision&&LyricTranslation.Eligible(entry);
+        (entry.CurrentExcluded()||entry.AutomaticMatchRevision<AutomaticMatchRevision)&&LyricTranslation.Eligible(entry);
 
     internal static LyricCandidate? PickAutomatic(LyricLibraryEntry track,IEnumerable<LyricCandidate> candidates,bool allowWordTiming,
         LyricLine[]? previous=null)
     {
+        if(track.CurrentExcluded())previous=null;
         var currentRank=int.MinValue;
         var hasCachedTimeline=previous!=null&&VocalCount(previous)>=3;
         if(previous!=null)
@@ -218,6 +278,9 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
             var source=OnlineLyricCatalog.SourceName(track.Source??"")??"LRCLIB";
             var cached=new LyricCandidate(track.Title,track.Artist,track.Album,track.Duration,source,previous);
             currentRank=RankValue(track,cached,allowWordTiming);
+            // Preserve timing tiers and coverage, but do not grade a recording against its own metadata.
+            if(currentRank>=10000&&track.Adoption is {Percent:>=0 and <=100} receipt)
+                currentRank+=(receipt.Percent-Compare(track,cached).Percent)*100;
         }
         return candidates.Where(item=>Compare(track,item).Automatic&&
                 (previous==null||PreservesTimingQuality(previous,item.Lines,allowWordTiming)))
@@ -231,6 +294,7 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
 
     internal static LyricCandidate? PickCachedUpgrade(LyricLibraryEntry track,LyricCandidate[] candidates,bool allowWordTiming,bool review)
     {
+        if(track.CurrentExcluded())return PickAutomatic(track,candidates,allowWordTiming);
         var previous=track.Lines!;
         var wantsWords=allowWordTiming&&!HasWordCoverage(previous);
         if(wantsWords)

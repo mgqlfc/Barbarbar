@@ -4,7 +4,7 @@
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>LumiBar</RootNamespace>
-    <Version>0.8.4</Version>
+    <Version>0.8.10</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/LumiBar.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
@@ -72,4 +72,3 @@
     </ItemGroup>
   </Target>
 </Project>
-

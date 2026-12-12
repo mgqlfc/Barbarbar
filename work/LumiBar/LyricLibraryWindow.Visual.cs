@@ -165,9 +165,9 @@ internal sealed partial class LyricLibraryWindow
                 <Border Grid.Column="1" CornerRadius="10" Padding="5,4" VerticalAlignment="Center"
                     Background="{ThemeResource ControlFillColorSecondaryBrush}">
                     <StackPanel HorizontalAlignment="Center">
-                        <TextBlock Text="{Binding Score}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"
+                        <TextBlock Text="{Binding Primary}" FontSize="{Binding PrimarySize}" FontWeight="SemiBold" HorizontalAlignment="Center"
                             Tag="library-tabular" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="{Binding Grade}" FontSize="11" HorizontalAlignment="Center"
+                        <TextBlock Text="{Binding Secondary}" FontSize="11" HorizontalAlignment="Center"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     </StackPanel>
                 </Border>
@@ -388,6 +388,9 @@ internal sealed partial class LyricLibraryWindow
 
     private sealed record CandidateRow(string Score,string Grade,string Title,string Subtitle,string Format,bool HasTranslation)
     {
+        public string Primary=>Grade=="已标错"?Grade:Score;
+        public double PrimarySize=>Grade=="已标错"?12:16;
+        public string Secondary=>Grade=="已标错"?Score:Grade;
         public Brush BadgeFill=>LyricBadgeFill(Format);
         public Brush TranslationBadgeFill=>LyricBadgeFill("译文");
         public Visibility TranslationBadgeVisibility=>HasTranslation?Visibility.Visible:Visibility.Collapsed;

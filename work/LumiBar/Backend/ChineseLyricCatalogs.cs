@@ -55,6 +55,12 @@ internal static partial class OnlineLyricCatalog
             wordLines[index]=wordLine with{Translation=matches[0].Translation,TranslationSource=NeteaseName};
         }
 
+        if(wordLines.Length>0)
+        {
+            var credits=string.Join("\n",lineLyrics.Take(10).Where(row=>row.Seconds<=45&&LyricMatchScore.IsHeader(row))
+                .Select(row=>row.Text).Prepend(lineLyrics.FirstOrDefault()?.OpeningCredits)).Trim();
+            if(credits.Length>0)wordLines[0]=wordLines[0] with{OpeningCredits=credits};
+        }
         var ytlrc=Lyric("ytlrc");
         PairProviderTranslation(wordLines,ParseMillisecondLyrics(ytlrc,NeteaseWord,false),NeteaseName);
         PairProviderTranslation(wordLines,ParseLrc(ytlrc),NeteaseName);

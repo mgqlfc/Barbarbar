@@ -71,7 +71,8 @@ internal static class AccentTheme
         foreach(var dictionary in Application.Current.Resources.MergedDictionaries.Where(d=>d.Source?.OriginalString.EndsWith("GlassTokens.xaml",StringComparison.OrdinalIgnoreCase)==true))
         foreach(var item in dictionary.ThemeDictionaries)
         {
-            if(item.Value is not ResourceDictionary theme)continue;var dark=item.Key.ToString()=="Dark";
+            if(item.Key is not ("Light" or "Dark")||item.Value is not ResourceDictionary theme)continue;
+            var dark=item.Key.ToString()=="Dark";
             ResourceScopes.Add(theme);
             foreach(var key in new[]{"SliderTrackValueFill","SliderTrackValueFillPointerOver","SliderTrackValueFillPressed","SliderThumbBackground","SliderThumbBackgroundPointerOver","SliderThumbBackgroundPressed","ToggleSwitchFillOn","ToggleSwitchFillOnPointerOver","ToggleSwitchFillOnPressed","SystemControlHighlightAccentBrush","TextControlBorderBrushFocused","ComboBoxBorderBrushFocused","ProgressBarForeground","NavigationViewSelectionIndicatorForeground"})
             {var brush=Create(Current);theme[key]=brush;Track(brush);}

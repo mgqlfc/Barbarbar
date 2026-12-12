@@ -1,0 +1,61 @@
+using LumiBar;
+
+internal static class LyricViewport088
+{
+    internal static void Run(Action<bool,string> check)
+    {
+        static CapsuleLyricPage[] Parts(string text,int width,double seconds=1.9,bool translated=false,int[]? pauses=null)=>
+            CapsuleLyricPages.ForDisplay(text,width*6,seconds,translated,s=>s.Length*6,pauses);
+        static CapsuleLyricPage[] Two(string first,string last)=>[new(0,first),new(first.Length,last)];
+        var intact="And the quick brown fox jumps high";
+        check(Parts(intact,20,.2).Single().Text==intact,"unmarked words do not become arbitrary lyric fragments");
+        var longLine="We kept the lights on, until the train arrived";
+        check(Parts(longLine,24).Select(p=>p.Text).SequenceEqual(["We kept the lights on,","until the train arrived"]),
+            "keep punctuation with its clause");
+        var rapid=Parts("We watched the sun go down and we waited for the morning",28,.95);
+        check(rapid.Length==2&&rapid[1].Text.StartsWith("and we"),"an explicit connector can begin the second phrase");
+        check(Parts("Drive away it's the same,drive away it's the same",30).Length==2,"repetition never strands the last word");
+        check(Parts("We kept the lights on, forever",20,.15).Length==1,"one-word tail stays attached");
+        check(Parts("等风吹过山岗我们沿着小路回家",8,8,true).Length==2,"a long translation splits even at a slow singing pace");
+        var cn="晚霞漫过无人的海岸我们沿着熟悉的街道回家";
+        var chinese=CapsuleLyricPages.ForDisplay(cn,100,1.75,true,s=>s.Length*10);
+        check(chinese.Length==2&&chinese[1].Text.StartsWith("我们")&&string.Concat(chinese.Select(p=>p.Text))==cn,
+            "a fast unpunctuated translation splits at a complete phrase");
+        var road="远方的灯火在窗外渐渐熄灭我们沿着寂静的河岸走过熟悉的路口走向远处的星光";
+        var pages=CapsuleLyricPages.ForDisplay(road,144,2,true,s=>s.Length*12,[14]);
+        check(pages.Length is 2 or 3&&pages[0].Text=="远方的灯火在窗外渐渐熄灭"&&
+            string.Concat(pages.Select(p=>p.Text))==road,"even a timed pause must not strand a Chinese subject");
+        var stationary=CapsuleLyricPages.ForDisplay(road,172,2,true,s=>s.Length*10);
+        check(stationary.Select(p=>p.Text).SequenceEqual(["远方的灯火在窗外渐渐熄灭","我们沿着寂静的河岸","走过熟悉的路口走向远处的星光"]),
+            "prefer three complete visible phrases over two that require scrolling");
+        check(Parts("The station was empty, the carriage was crowded",29,.53).Length==1,
+            "punctuated phrases need time to read");
+        var preview=new CapsuleLyricTimeline([new(2,"Intro"),new(4,"Heading out towards the coast",
+            [new(4,5,"Heading out "),new(5.4,6,"towards the coast")],6)]);
+        var before=preview.Read(2.5,0,6);
+        var during=preview.Read(4.5,0,6);
+        check(before is {NextSeconds:2,NextPauses:[12]}&&during is {Pauses:[12]},
+            "next lyric preview and live page share the vocal break");
+        var a=Two("We left Paris,","we love London");
+        check(CapsuleLyricPages.CanPair(a,Two("离开Paris，","我们爱London")),"two ordered place names pair");
+        check(!CapsuleLyricPages.CanPair(a,Two("我们爱London，","离开Paris")),"reordered place names must not pair");
+        check(!CapsuleLyricPages.CanPair(a,Two("离开巴黎，","我们爱伦敦")),"equal number of clauses cannot prove semantic alignment");
+        check(!CapsuleLyricPages.CanPair(Two("We spoke at 10","we left at 10"),Two("10点交谈","10点离开")),"repeated timing markers do not imply order");
+        check(CapsuleLyricPages.CanPair(Two("We met in 1997","we left in 2009"),Two("1997年相遇","2009年离开")),"distinct years preserve order");
+        check(Parts("彩虹下的游乐场悄无声息渐渐消失",6,.2,true).Length==1,"no safe Chinese pivot keeps the whole line");
+        check(Parts("A complete thought then another sentence",12,.45).Length==1,"a very short span should not flash separate phrases");
+        check(LyricViewport.Travel(.24,70,4,true)==.24&&LyricViewport.Travel(1,70,4,true)==1,
+            "088 normal translations retain linear travel to the last word");
+        var gentle=new[]{30d,68,92,96}.All(d=>
+        {
+            var path=Enumerable.Range(0,101).Select(i=>d*LyricViewport.Travel(i/100d,d,2,false)).ToArray();
+            return path.Zip(path.Skip(1)).All(p=>p.Second>=p.First&&p.Second-p.First<=LyricViewport.SpeedLimit*.02+.001);
+        });
+        check(gentle,"088 easing never accelerates a normal line beyond the reading limit");
+        var timeline=new CapsuleLyricTimeline([new(1,"The first",VocalEnd:3,Translation:"相同的译文"),
+            new(3,"The second",VocalEnd:6,Translation:"相同的译文"),new(7,"End")]);
+        var first=timeline.Read(2,0,10);var next=timeline.Read(4,0,10);
+        check(first is {LineSeconds:2,TranslationSeconds:5}&&next is {LineSeconds:3,TranslationSeconds:5}&&
+            first.Value.TranslationProgress<next.Value.TranslationProgress,"088 shared translation uses both lines and does not rewind");
+    }
+}

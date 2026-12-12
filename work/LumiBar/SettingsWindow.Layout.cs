@@ -12,8 +12,11 @@ namespace LumiBar;
 internal sealed partial class SettingsWindow
 {
     private readonly StackPanel _settingsTabs=Ui.Row(17);
+    private readonly Grid _settingsTabLine=new();
     private readonly Grid _settingsPreviewHost=new(){Visibility=Visibility.Collapsed};
     private readonly StackPanel _settingsHeader=Ui.Stack(10);
+    private Grid _saveWarning=null!;
+    private Button _retrySave=null!;
     private readonly Dictionary<string,int> _lastSettingsTabs=new(StringComparer.Ordinal);
     private string? _headerPage;
     private int _activeSettingsTab;
@@ -71,9 +74,13 @@ internal sealed partial class SettingsWindow
         var content=new Grid();
         content.RowDefinitions.Add(new(){Height=GridLength.Auto});
         content.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
+        content.RowDefinitions.Add(new(){Height=GridLength.Auto});
         var header=_settingsHeader;
         header.Margin=new Thickness(16,8,16,0);
-        header.Children.Add(_settingsTabs);
+        _settingsTabLine.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+        _settingsTabLine.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        _settingsTabLine.Children.Add(_settingsTabs);
+        header.Children.Add(_settingsTabLine);
         header.Children.Add(_settingsPreviewHost);
         content.Children.Add(header);
         _pageScroll=new ScrollViewer{Content=_page,Padding=new Thickness(16,16,16,16),
@@ -81,6 +88,17 @@ internal sealed partial class SettingsWindow
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         Grid.SetRow(_pageScroll,1);
         content.Children.Add(_pageScroll);
+        var message=Ui.Text("本次已生效，尚未保存",13);
+        message.VerticalAlignment=VerticalAlignment.Center;
+        AutomationProperties.SetLiveSetting(message,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        _retrySave=SettingsButton("重试");
+        AutomationProperties.SetName(_retrySave,"重试保存设置");
+        _retrySave.Click+=(_,_)=>RetrySave();
+        _saveWarning=SettingsTwoColumnRow(message,_retrySave);
+        _saveWarning.Margin=new Thickness(16,4,16,12);
+        Grid.SetRow(_saveWarning,2);
+        content.Children.Add(_saveWarning);
+        UpdateSaveStatus();
         var right=Ui.DataCard(content,0,14);
         Grid.SetColumn(right,1);
         layout.Children.Add(right);
@@ -103,6 +121,7 @@ internal sealed partial class SettingsWindow
         {
             _headerPage=page;
             _settingsTabs.Children.Clear();
+            if(_settingsTabLine.Children.Count>1)_settingsTabLine.Children.RemoveAt(1);
             _settingsHeader.Visibility=tabs.Length>0?Visibility.Visible:Visibility.Collapsed;
             _settingsTabs.Visibility=tabs.Length>0?Visibility.Visible:Visibility.Collapsed;
             _settingsPreviewHost.Children.Clear();
@@ -205,8 +224,10 @@ internal sealed partial class SettingsWindow
             _page.Children.RemoveAt(start);
             if(content.Children.Count>0)
                 content.Children.Add(new Border{Height=1,Background=Ui.Brush(ColorHelper.FromArgb(24,128,128,128))});
-            if(item is FrameworkElement element)element.Margin=new Thickness(0,9,0,9);
-            content.Children.Add(item);
+            // Preserve the old 9 DIP spacing while giving search a rounded inset.
+            var row=new Grid{Padding=new Thickness(5),Margin=new Thickness(-5,4,-5,4),CornerRadius=new CornerRadius(8)};
+            row.Children.Add(item);
+            content.Children.Add(row);
         }
         if(content.Children.Count>0)
         {

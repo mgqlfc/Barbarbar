@@ -11,6 +11,6 @@ internal static class WeatherProxyPayload
         var result=data.Deserialize<Forecast>(JsonOptions)??throw new InvalidDataException("云端天气返回为空。");
         if(result.Hours==null||result.Days==null||result.Hours.Count>240||result.Days.Count>30||result.Humidity<0||result.Humidity>100||result.Wind<0||result.Updated.Year<2020)throw new InvalidDataException("云端天气格式有误。");
         if(result.Hours.Any(h=>h==null||!double.IsFinite(h.Temperature))||result.Days.Any(d=>d==null||!double.IsFinite(d.Min)||!double.IsFinite(d.Max)||d.Min>d.Max))throw new InvalidDataException("云端预报格式有误。");
-        return result with{Updated=result.Updated.ToLocalTime(),Alerts=WeatherAlerts.Current(result.Alerts,DateTimeOffset.UtcNow).ToList()};
+        return result with{Updated=result.Updated.ToLocalTime(),Alerts=WeatherAlerts.ValidSnapshot(result.Alerts)?WeatherAlerts.Current(result.Alerts,DateTimeOffset.UtcNow).ToList():null};
     }
 }

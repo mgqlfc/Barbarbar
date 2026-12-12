@@ -37,6 +37,8 @@ internal sealed class CapsuleLyricContent : Grid
     internal void Render(CapsuleLyricFrame frame,Track track,bool animate)
     {
         UpdatePalette(track);
+        var speed=double.IsFinite(track.PlaybackRate)&&track.PlaybackRate>0?track.PlaybackRate:1;
+        frame=frame with{LineSeconds=frame.LineSeconds/speed,TranslationSeconds=frame.TranslationSeconds/speed,NextSeconds=frame.NextSeconds/speed};
         var (page,originalPageChanged)=PageFrame(frame);
         frame=page;
         var sameTrack=string.Equals(_trackKey,track.Key,StringComparison.Ordinal);
@@ -61,44 +63,116 @@ internal sealed class CapsuleLyricContent : Grid
         _current.Render(frame,animate&&sameTrack&&originalPageChanged);
     }
 
+    private CapsuleLyricPage[]? _pairedOriginal,_pairedTranslation;
+    private bool _pairable,_inverted;
+    private CapsuleLyricPage[]? _clauses;
+
     private (CapsuleLyricFrame Page,bool OriginalChanged) PageFrame(CapsuleLyricFrame frame)
     {
-        var (original,sameOriginalPlan)=_originalPages.Get(frame.Original,_current.OriginalRow);
+        // The incoming layer can be collapsed until the next layout pass.
+        // Both layers share one stable viewport, even during a fade or a countdown.
+        var width=MarqueeTitle.UnreservedReadableWidth(ActualWidth);
+        var (original,sameOriginalPlan)=_originalPages.Get(width,frame.Original,_current.OriginalRow,frame.LineSeconds,false,frame.Pauses);
+        CapsuleLyricPage[] translated=[];
+        var clauseTiming=false;
+        var pivot=0d;
+        if(frame.IsTranslation)
+        {
+            translated=_secondaryPages.Get(width,frame.Secondary,_current.SecondaryRow,frame.TranslationSeconds,true,null).Pages;
+            if(!ReferenceEquals(_pairedOriginal,original)||!ReferenceEquals(_pairedTranslation,translated))
+            {
+                _pairedOriginal=original;_pairedTranslation=translated;
+                _pairable=CapsuleLyricPages.CanPair(original,translated);
+                _inverted=translated.Length>1&&CapsuleLyricPages.ConflictingOrder(frame.Original,frame.Secondary);
+                _clauses=_originalPages.Fits||_inverted||_pairable?null:
+                    CapsuleLyricPages.SubjectPair(frame.Original,frame.Secondary,translated);
+            }
+            if(!frame.SharedTranslation&&_clauses is {} clauses)
+            {
+                pivot=frame.ClauseProgress??clauses[1].Start/(double)frame.Original.Length;
+                if(pivot*frame.LineSeconds>=.36&&(1-pivot)*frame.LineSeconds>=.36*(translated.Length-1))
+                {
+                    original=clauses;
+                    clauseTiming=true;
+                }
+            }
+        }
         var cursor=frame.Sweep is {} word
             ?word.Start+(word.End-word.Start)*word.Fraction
             :frame.LineProgress*frame.Original.Length;
-        var index=CapsuleLyricPages.IndexAt(original,cursor);
+        // A completed word can end exactly on the next boundary before its first note.
+        var lookup=frame.Sweep is {Fraction:>=1} sung&&sung.End>sung.Start?Math.BitDecrement(cursor):cursor;
+        var index=CapsuleLyricPages.IndexAt(original,lookup);
         var page=original[index];
+        var local=original.Length==1?frame.LineProgress:Math.Clamp((cursor-page.Start)/Math.Max(1,page.Text.Length),0,1);
         var second=frame.Secondary;
+        var progress=frame.TranslationProgress;
+        var seconds=frame.TranslationSeconds;
+        var paired=false;
         if(!frame.IsTranslation)
         {
-            var (secondary,_)=_secondaryPages.Get(frame.Secondary,_current.SecondaryRow);
-            second=!frame.IsTranslation&&index+1<original.Length?original[index+1].Text:secondary[0].Text;
+            // Preview exactly the phrase that will move to the top row.
+            second=index+1<original.Length?original[index+1].Text:
+                _secondaryPages.Get(width,second,_current.OriginalRow,frame.NextSeconds,false,frame.NextPauses).Pages[0].Text;
+        }
+        else if(translated.Length>1&&!_inverted)
+        {
+            paired=(!frame.SharedTranslation&&_pairable)||clauseTiming;
+            var partIndex=index;
+            if(!paired||clauseTiming&&index>0)
+            {
+                // An extra translated phrase keeps its own reading time *inside*
+                // the current source clause, even if the singer sustains a word.
+                var start=clauseTiming?translated[1].Start:0;
+                var elapsed=clauseTiming?Math.Clamp((frame.LineProgress-pivot)/(1-pivot),0,1):progress??frame.LineProgress;
+                var head=start+elapsed*(second.Length-start);
+                partIndex=CapsuleLyricPages.IndexAt(translated,head);
+                progress=Math.Clamp((head-translated[partIndex].Start)/Math.Max(1,translated[partIndex].Text.Length),0,1);
+            }
+            else progress=local;
+            var part=translated[partIndex];
+            seconds*=part.Text.Length/(double)second.Length;
+            second=part.Text;
         }
         var changedWithinPair=frame.IsTranslation&&frame.Index==_current.Line&&!frame.Countdown.HasValue;
         return (frame with
         {
             Original=page.Text,Secondary=second,Sweep=frame.Sweep is {} sweep?page.Project(sweep):null,
-            PageIndex=frame.IsTranslation?0:index
+            LineProgress=local,TranslationProgress=progress,TranslationSeconds=seconds,
+            LineSeconds=frame.LineSeconds*page.Text.Length/Math.Max(1,frame.Original.Length),
+            PageIndex=frame.IsTranslation&&!paired?0:index
         },changedWithinPair&&sameOriginalPlan&&page.Text!=_current.Original);
     }
 
     private sealed class PagePlan
     {
-        private (string Text,double Width,string? Chinese,string? Western)? _key;
+        private (string Text,double Width,string? Chinese,string? Western,double Seconds,bool Translation,int[]? Pauses)? _key;
         private CapsuleLyricPage[] _pages=[];
+        private static Windows.Data.Text.WordsSegmenter? _words;
+        private static IReadOnlySet<int>? Boundaries(string text)
+        {
+            try
+            {
+                _words??=new Windows.Data.Text.WordsSegmenter("zh-Hans");
+                return _words.GetTokens(text).Select(t=>(int)t.SourceTextSegment.StartPosition).ToHashSet();
+            }
+            catch(Exception ex) when(ex is ArgumentException or System.Runtime.InteropServices.COMException or TypeLoadException)
+            {return null;}
+        }
 
-        internal (CapsuleLyricPage[] Pages,bool Reused) Get(string text,MarqueeTitle row)
+        internal bool Fits{get;private set;}
+        internal (CapsuleLyricPage[] Pages,bool Reused) Get(double width,string text,MarqueeTitle row,double seconds,bool translation,int[]? pauses)
         {
             var prefs=App.Instance.Prefs;
-            var width=Math.Floor(row.UnreservedReadableWidth);
-            var key=(text,width,prefs.ChineseFontFamily,prefs.WesternFontFamily);
+            if(width<=0&&_key is {} prior)width=prior.Width;
+            var key=(text,width,prefs.ChineseFontFamily,prefs.WesternFontFamily,seconds,translation,pauses);
             if(key==_key)return (_pages,true);
-            _pages=CapsuleLyricPages.Split(text,width,row.MeasureLyricPages());
+            var measure=row.MeasureLyricPages();
+            Fits=width>0&&measure(text)<=width;
+            _pages=CapsuleLyricPages.ForDisplay(text,width,seconds,translation,measure,pauses,Boundaries);
             _key=key;
             return (_pages,false);
         }
-
     }
 
     private void CrossFade(CapsuleLyricFrame frame)
@@ -241,14 +315,18 @@ internal sealed class CapsuleLyricContent : Grid
 
         internal void Render(CapsuleLyricFrame frame,bool fadeOriginal=false)
         {
+            var translateOnly=frame.IsTranslation&&Line==frame.Index&&_secondary.Text!=frame.Secondary&&
+                !frame.Countdown.HasValue&&App.Instance.Prefs.Animations&&Ui.SystemAnimationsEnabled;
             Line=frame.Index;
             PageIndex=frame.PageIndex;
             TranslationGroup=frame.TranslationGroup;
             RenderRow(_original,_originalMarquee,frame.Original,fadeOriginal);
-            RenderRow(_secondary,_secondaryMarquee,frame.Secondary,false);
+            RenderRow(_secondary,_secondaryMarquee,frame.Secondary,translateOnly);
             var secondInk=frame.IsTranslation?_owner._translated:_owner._pending;
             if(!ReferenceEquals(_secondary.Foreground,secondInk))_secondary.Foreground=secondInk;
             var waiting=frame.Countdown.HasValue;
+            _originalMarquee.LyricSeconds=frame.LineSeconds;
+            _secondaryMarquee.LyricSeconds=frame.IsTranslation?frame.TranslationSeconds:0;
             _originalMarquee.SetScrollPaused(waiting);
             _secondaryMarquee.SetScrollPaused(waiting);
             _originalMarquee.SetTimedTravel(!waiting&&frame.Sweep==null?frame.LineProgress:null);

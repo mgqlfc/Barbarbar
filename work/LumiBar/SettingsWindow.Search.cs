@@ -35,6 +35,12 @@ internal sealed partial class SettingsWindow
     private AutoSuggestBox? _settingsSearch;
     private TextBlock? _settingsSearchStatus;
     private SearchItem[] _settingsSearchMatches=[];
+    private static readonly string[] ThemeOptions=["跟随系统","浅色","深色"];
+    private static readonly string[] TemperatureOptions=["摄氏度 °C","华氏度 °F"];
+    private static readonly string[] WindOptions=["km/h","m/s","蒲氏风级"];
+    private static readonly string[] WeatherSourceOptions=["和风天气","备用来源"];
+    private static readonly string[] RefreshOptions=["10 分钟","20 分钟","30 分钟","60 分钟"];
+    private static string Options(string[] options,string aliases)=>string.Join(" ",options)+" "+aliases;
     private static readonly SearchItem[] SearchItems=
     [
         new("常规","登录后启动","自启动 开机 startup"),
@@ -42,11 +48,11 @@ internal sealed partial class SettingsWindow
         new("常规","导出诊断","日志 bug"),
         new("常规","打开数据目录","日志 文件夹 配置"),
         new("常规","退出 LumiBar","关闭程序"),
-        new("外观","主题","界面主题 浅色 深色 暗色 亮色 dark light"),
-        new("外观","强调色","配色 糖果 accent"),
+        new("外观","主题",Options(ThemeOptions,"界面主题 暗色 亮色 dark light")),
+        new("外观","强调色",Options(AccentPalettes.All.Select(palette=>palette.Name).ToArray(),"配色 糖果 accent")),
         new("外观","玻璃密度","透明度 亚克力",1),
         new("外观","封面着色","专辑 光晕",1),
-        new("外观","动态光效","动画 动效",1),
+        new("外观","界面动画","动态光效 动效 背景柔光 歌词换句 窗口开合",1),
         new("外观","着色浓度","透明 强度",1),
         new("外观","封面饱和度","颜色 饱和",1),
         new("外观","中文字体","OPPO Sans 苹方 思源 font",2),
@@ -55,18 +61,19 @@ internal sealed partial class SettingsWindow
         new("任务栏","胶囊间距","间隔"),
         new("任务栏","Windows 任务栏设置","系统 托盘"),
         new("天气","显示天气胶囊","任务栏 显示 隐藏 weather Lite"),
-        new("天气","温度单位","摄氏 华氏"),
-        new("天气","风速单位","公里 米 km/h"),
+        new("天气","温度单位",Options(TemperatureOptions,"℃ ℉")),
+        new("天气","风速单位",Options(WindOptions,"公里 米每秒 风力等级")),
         new("天气","自动定位城市","跟随系统定位 GPS Wi-Fi 当前位置",1),
         new("天气","选择城市 / 自动定位","收藏 城市搜索 已保存城市 添加城市",1),
-        new("天气","天气来源","和风 数据源 Open-Meteo",2),
-        new("天气","天气服务地址","代理 URL",2),
-        new("天气","更新间隔","刷新频率 分钟",2),
+        new("天气","天气来源",Options(WeatherSourceOptions,"数据源 Open-Meteo MET Norway"),2),
+        new("天气","天气服务地址","代理 URL 保存并连接 恢复默认",2),
+        new("天气","更新间隔",Options(RefreshOptions,"刷新频率"),2),
         new("天气","立即更新天气","手动 刷新",2),
         new("音乐与歌词","显示音乐胶囊","任务栏 显示 隐藏 music Lite"),
         new("音乐与歌词","音乐胶囊宽度","尺寸 大小 width"),
         new("音乐与歌词","背景频谱","可视化 FFT 音效"),
-        new("音乐与歌词","频谱响应","灵敏度"),
+        new("音乐与歌词","胶囊频谱响应","灵敏度"),
+        new("音乐与歌词","展开页频谱响应","歌词 灵敏度"),
         new("音乐与歌词","歌词管理","TTML LRC 导入 导出 编辑 批量 匹配",1),
         new("音乐与歌词","自动查找歌词","LRCLIB 歌词来源",1),
         new("音乐与歌词","浏览器仅信网站地址","网页 视频 browser",1),
@@ -76,6 +83,7 @@ internal sealed partial class SettingsWindow
         new("音乐与歌词","歌词字号","浮窗歌词字号 字大小 字体",1),
         new("音乐与歌词","打开音乐浮窗","详情 播放器",1),
         new("插件","恢复内置界面","Antigravity 前端"),
+        new("插件","刷新列表","重新扫描 扩展 刷新插件"),
         new("插件","打开前端扩展目录","插件目录 打开文件夹"),
         new("插件","打开旧版插件目录","旧插件目录"),
         new("关于","制作人","作者 制作团队 Ma Guanqun Codex Antigravity"),
@@ -148,7 +156,7 @@ internal sealed partial class SettingsWindow
         _settingsSearchMatches=terms.Length==0?[]:SearchItems.Concat(pluginItems).Where(item=>terms.All(term=>
             $"{item.Name} {item.Page} {item.PageLabel} {item.TabLabel} {item.Aliases}".Contains(term,StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(item=>item.Name.Equals(query.Trim(),StringComparison.OrdinalIgnoreCase))
-            .ThenByDescending(item=>item.Name.StartsWith(query.Trim(),StringComparison.OrdinalIgnoreCase)).Take(8).ToArray();
+            .ThenByDescending(item=>item.Name.StartsWith(query.Trim(),StringComparison.OrdinalIgnoreCase)).ToArray();
         box.ItemsSource=_settingsSearchMatches.Select(item=>item.Label).ToArray();
         box.IsSuggestionListOpen=_settingsSearchMatches.Length>0;
         var missing=terms.Length>0&&_settingsSearchMatches.Length==0;
@@ -260,7 +268,13 @@ internal sealed partial class SettingsWindow
             return null;
         }
         FindFocusable(named.Element??target)?.Focus(FocusState.Programmatic);
-        target.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=App.Instance.Prefs.Animations,VerticalAlignmentRatio=.3});
+        _pageScroll.UpdateLayout();
+        var group=target;
+        while(VisualTreeHelper.GetParent(group) is FrameworkElement parent&&parent!=_page)group=parent;
+        var anchor=group.ActualHeight<=_pageScroll.ViewportHeight?group:target;
+        var top=anchor.TransformToVisual(_page).TransformPoint(new Windows.Foundation.Point()).Y;
+        var offset=Math.Clamp(top-6,0,Math.Max(0,_pageScroll.ScrollableHeight));
+        _pageScroll.ChangeView(null,offset,null,true);
         _settingHighlightTimer?.Stop();
         RestoreSettingHighlight();
         if(target is Panel panel)

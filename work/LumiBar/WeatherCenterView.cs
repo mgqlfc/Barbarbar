@@ -262,6 +262,12 @@ internal sealed class WeatherCenterView : Grid
         _hourPinned=false;_hour=0;RenderTrend(animateMetricSwitch:false);return true;
     }
 
+    // Leave the chart and AQI hue intact. Only darken text on the pale pill.
+    internal static Color MetricInk(Color c)
+    {
+        static byte Ink(byte value)=>(byte)Math.Round(value*.63);
+        return ColorHelper.FromArgb(255,Ink(c.R),Ink(c.G),Ink(c.B));
+    }
     private Color MetricColor(int metric)
     {
         var dark=ActualTheme==ElementTheme.Dark;
@@ -627,8 +633,9 @@ internal sealed class WeatherCenterView : Grid
         _trendChartHost.Content=chart;
 
         var dark=ActualTheme==ElementTheme.Dark;
-        if(!dark&&_metric==6&&f.Aqi is >50 and <=100)_trendTagText.ClearValue(TextBlock.ForegroundProperty);
-        else _trendTagText.Foreground=Ui.Brush(primaryColor);
+        if(AccessibilityMode.HighContrast||!dark&&_metric==6&&f.Aqi is >50 and <=100)
+            _trendTagText.ClearValue(TextBlock.ForegroundProperty);
+        else _trendTagText.Foreground=Ui.Brush(dark?primaryColor:MetricInk(primaryColor));
         _trendTagPill.Background=Ui.Brush(ColorHelper.FromArgb(dark?(byte)42:(byte)28,primaryColor.R,primaryColor.G,primaryColor.B));
 
         var mutedDot=dark?ColorHelper.FromArgb(160,186,198,216):ColorHelper.FromArgb(150,100,116,139);
@@ -648,9 +655,8 @@ internal sealed class WeatherCenterView : Grid
                 expired?"实况过期":_metric==1?"未来 1 小时":isReference?"当前参考":"当前实况";
             var pinNote=_hourPinned&&hour!=null?" · 已锁定":"";
             _trendCaption.Text=hour!=null?$"{HourTime(hour):M/d} · {WeatherNames.Describe(hour.Code)}{pinNote}":
-                expired?"滑动曲线查看逐时预报":isReference?$"参考预报 · {conditionName}":$"实况观测 · {conditionName}";
-            _trendBadge.Text=hour!=null?$"• 预报 · {HourTime(hour):HH:mm}":
-                expired?"• 实况过期":isReference?$"• 参考 · {conditionName}":$"• 实况 · {conditionName}";
+                expired?"滑动曲线查看逐时预报":conditionName;
+            _trendBadge.Text="";
             var facts=TrendFacts(f,hour,nearHour,index==0?null:hourlyAir[index-1],readings[index],unit,expired,zone,now,uvUsesCloud);
             for(var i=0;i<_trendFields.Length;i++)
             {
@@ -858,7 +864,7 @@ internal sealed class WeatherCenterView : Grid
     {
         var label=Ui.Text(categoryText,11.5);
         label.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
-        label.Foreground=Ui.Brush(tone);
+        label.Foreground=Ui.Brush(!dark&&!AccessibilityMode.HighContrast?MetricInk(tone):tone);
         label.TextWrapping=TextWrapping.NoWrap;
         return new Border
         {
@@ -924,7 +930,7 @@ internal sealed class WeatherCenterView : Grid
             airRow.ColumnDefinitions.Add(new(){Width=GridLength.Auto,MaxWidth=170});
             airRow.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
             airRow.Children.Add(new Ellipse{Width=7,Height=7,Fill=Ui.Brush(AqiColor(curAqi,dark)),VerticalAlignment=VerticalAlignment.Center});
-            var aqiLabel=Ui.Tabular(Ui.Text($"{f.AqiStandard} {curAqi:0} {WeatherAir.Caption(f)}".TrimEnd(),12));
+            var aqiLabel=Ui.Tabular(Ui.Text($"现在 · {f.AqiStandard} {curAqi:0} {WeatherAir.Caption(f)}".TrimEnd(),12));
             aqiLabel.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
             aqiLabel.TextWrapping=TextWrapping.NoWrap;
             aqiLabel.TextTrimming=TextTrimming.CharacterEllipsis;
@@ -1043,7 +1049,7 @@ internal sealed class WeatherCenterView : Grid
         {
             var outlookRow=Ui.Row(6);
             outlookRow.Children.Add(new Ellipse{Width=6,Height=6,Fill=Ui.Brush(AqiColor(predicted,dark)),VerticalAlignment=VerticalAlignment.Center});
-            var txt=Ui.Tabular(Ui.Text($"预报 {outlook.Standard??f.AqiStandard} {predicted:0} {outlook.Category}".TrimEnd(),12,.84));
+            var txt=Ui.Tabular(Ui.Text($"{day:M/d} 预报 · {outlook.Standard??f.AqiStandard} {predicted:0} {outlook.Category}".TrimEnd(),12,.84));
             ToolTipService.SetToolTip(txt,txt.Text);
             outlookRow.Children.Add(txt);body.Children.Add(outlookRow);
         }
@@ -1057,7 +1063,8 @@ internal sealed class WeatherCenterView : Grid
         {
             var item=dayItems[i];var row=i/2;
             if(i%2==0)grid.RowDefinitions.Add(new(){Height=GridLength.Auto});
-            var tone=LifeIndexColor(WeatherCenterModel.ClassifyLifeIndex(item.Category,item.Type));
+            var level=WeatherCenterModel.ClassifyLifeIndex(item.Category,item.Type);
+            var tone=LifeIndexColor(level);
             var cell=new Grid{ColumnSpacing=5};
             cell.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
             cell.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
@@ -1066,7 +1073,8 @@ internal sealed class WeatherCenterView : Grid
             var name=Ui.Text(item.Name,12,.82);name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;
             ToolTipService.SetToolTip(name,item.Name);
             SetColumn(name,1);cell.Children.Add(name);
-            var badge=IndexCategoryBadge(item.Category,tone,dark);SetColumn(badge,2);cell.Children.Add(badge);
+            var badge=IndexCategoryBadge(item.Category,tone,dark);
+            SetColumn(badge,2);cell.Children.Add(badge);
             var button=new Button{Content=cell,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,
                 Padding=new Thickness(8,6,8,6),CornerRadius=new CornerRadius(9),BorderThickness=new Thickness(1)};
             Style(button,tone,false);
@@ -1107,9 +1115,9 @@ internal sealed class WeatherCenterView : Grid
         void Style(Button button,Color tone,bool selected)
         {
             button.Background=selected?Ui.Brush(ColorHelper.FromArgb(dark?(byte)34:(byte)22,tone.R,tone.G,tone.B)):
-                Ui.Brush(dark?ColorHelper.FromArgb(14,255,255,255):ColorHelper.FromArgb(10,0,0,0));
+                Ui.Brush(Colors.Transparent);
             button.BorderBrush=selected?Ui.Brush(ColorHelper.FromArgb(dark?(byte)110:(byte)85,tone.R,tone.G,tone.B)):
-                Ui.Brush(dark?ColorHelper.FromArgb(20,255,255,255):ColorHelper.FromArgb(16,0,0,0));
+                Ui.Brush(Colors.Transparent);
             SetSolidResource(button,"ButtonBackgroundPointerOver",ColorHelper.FromArgb(selected?(byte)48:(byte)20,tone.R,tone.G,tone.B));
             SetSolidResource(button,"ButtonBackgroundPressed",ColorHelper.FromArgb(selected?(byte)62:(byte)32,tone.R,tone.G,tone.B));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(button,selected?"已展开":"已折叠");
@@ -1314,53 +1322,76 @@ internal sealed class WeatherCenterView : Grid
         var nighttime=PeriodCard("夜间",detail.Nighttime??day.Nighttime,isDayCard:false);
         AddDetailPair(daytime,nighttime);
 
-        StackPanel? sun=null,moon=null;
-        if((detail.Astro??day.Astro) is {} astro)
+        // Local civil dates matter for events that occur after midnight.
+        DateTimeOffset? Event(string? text)
         {
-            string? Time(DateTimeOffset? value)=>value is {} instant?WeatherClock.Local(instant,zone).ToString("HH:mm",CultureInfo.InvariantCulture):null;
-            var sunrise=WeatherClock.Timestamp(astro.Sunrise,zone);
-            var sunset=WeatherClock.Timestamp(astro.Sunset,zone);
-            sun=DetailCard("太阳",WeatherAstronomyVisuals.DaylightIcon(dark));
-            if(sunrise!=null||sunset!=null)
+            if(TimeOnly.TryParseExact(text,["HH:mm","HH:mm:ss"],CultureInfo.InvariantCulture,
+                DateTimeStyles.None,out var time))text=$"{day.Date:yyyy-MM-dd}T{time:HH:mm:ss}";
+            return WeatherClock.Timestamp(text,zone);
+        }
+        string Time(DateTimeOffset? value)
+        {
+            if(value is not {} instant)return "—";
+            var local=WeatherClock.Local(instant,zone);
+            var prefix=(local.Date-day.Date.Date).Days switch {0=>"",1=>"次日 ",-1=>"前日 ",_=>$"{local:M/d} "};
+            return prefix+local.ToString("HH:mm",CultureInfo.InvariantCulture);
+        }
+        void EventTimes(StackPanel card,string leftLabel,string rightLabel,DateTimeOffset? left,DateTimeOffset? right)
+        {
+            var grid=new Grid{ColumnSpacing=4};
+            for(var i=0;i<2;i++)
             {
-                var liveNow=day.Date.Date==today?now:(DateTimeOffset?)null;
-                sun.Children.Add(WeatherAstronomyVisuals.SolarArc(sunrise,sunset,liveNow,dark));
+                grid.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
+                var column=Ui.Stack(3);
+                var label=Ui.Text(i==0?leftLabel:rightLabel,11,.74);
+                var value=Ui.Tabular(Ui.Text(Time(i==0?left:right),12.5));
+                value.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+                label.TextAlignment=value.TextAlignment=i==0?TextAlignment.Left:TextAlignment.Right;
+                column.Children.Add(label);column.Children.Add(value);
+                SetColumn(column,i);grid.Children.Add(column);
             }
-            AddFact(sun,"日出",Time(sunrise),WeatherAstronomyVisuals.SunriseIcon(dark));
-            AddFact(sun,"日落",Time(sunset),WeatherAstronomyVisuals.SunsetIcon(dark));
+            card.Children.Add(grid);
+            card.Children.Add(Ui.Hairline());
+        }
+
+        var astro=detail.Astro??day.Astro;
+        var sunrise=Event(astro?.Sunrise??day.Astro?.Sunrise);
+        var sunset=Event(astro?.Sunset??day.Astro?.Sunset);
+        StackPanel? sun=null;
+        if(sunrise!=null||sunset!=null)
+        {
+            sun=DetailCard("太阳",WeatherAstronomyVisuals.DaylightIcon(dark));
+            var liveNow=day.Date.Date==today?now:(DateTimeOffset?)null;
+            sun.Children.Add(WeatherAstronomyVisuals.SolarArc(sunrise,sunset,liveNow,dark));
+            EventTimes(sun,"日出","日落",sunrise,sunset);
+            var length="—";
             if(sunrise is {} rise&&sunset is {} set&&set>rise&&set-rise<TimeSpan.FromDays(1))
             {
                 var duration=set-rise;
-                AddFact(sun,"日照时长",$"{duration.Hours} 小时 {duration.Minutes} 分",WeatherAstronomyVisuals.DaylightIcon(dark));
+                length=$"{duration.Hours} 小时 {duration.Minutes} 分";
             }
-            if(sun.Children.Count==1)sun=null;
-
-            moon=DetailCard("月亮",WeatherAstronomyVisuals.NighttimeIcon(dark));
-            var moonrise=Time(WeatherClock.Timestamp(astro.Moonrise,zone));
-            var moonset=Time(WeatherClock.Timestamp(astro.Moonset,zone));
-            var hasPhase=!string.IsNullOrWhiteSpace(astro.MoonPhaseLabel);
-            if(hasPhase||moonrise!=null||moonset!=null)
-            {
-                var phaseRow=Ui.Row(10);
-                phaseRow.Margin=new Thickness(0,3,0,5);
-                phaseRow.Children.Add(WeatherAstronomyVisuals.MoonPhaseDisc(astro.MoonPhaseLabel,dark,32));
-                var phaseText=Ui.Stack(2);
-                var phaseTitle=Ui.Text(hasPhase?astro.MoonPhaseLabel!:"月相",12.5);
-                phaseTitle.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
-                phaseText.Children.Add(phaseTitle);
-                var phaseInfo=WeatherCenterModel.ResolveMoonPhase(astro.MoonPhaseLabel);
-                var illumText=phaseInfo.IsKnown?$"亮面约 {Math.Round(phaseInfo.Illumination*100):0}%":"夜间月行";
-                phaseText.Children.Add(Ui.Text(illumText,10.5,.65));
-                phaseRow.Children.Add(phaseText);
-                moon.Children.Add(phaseRow);
-            }
-            AddFact(moon,"月升",moonrise,WeatherAstronomyVisuals.MoonriseIcon(dark));
-            AddFact(moon,"月落",moonset,WeatherAstronomyVisuals.MoonsetIcon(dark));
-            if(moon.Children.Count==1)moon=null;
-            AddDetailPair(sun,moon);
+            AddFact(sun,"白昼时长",length);
         }
-        if(daytime==null&&nighttime==null&&sun==null&&moon==null)
-            body.Children.Add(Ui.Text("当前来源暂未提供当日昼夜与天文预报。",12,.72));
+
+        var moon=DetailCard("月亮",WeatherAstronomyVisuals.NighttimeIcon(dark));
+        var moonrise=Event(astro?.Moonrise??day.Astro?.Moonrise);
+        var moonset=Event(astro?.Moonset??day.Astro?.Moonset);
+        var phase=DailyMoon.ForDate(day.Date,zone);
+        var phaseRow=Ui.Row(10);
+        phaseRow.Height=50;
+        phaseRow.Children.Add(WeatherAstronomyVisuals.MoonPhaseDisc(phase,dark));
+        var phaseText=Ui.Stack(2);
+        phaseText.VerticalAlignment=VerticalAlignment.Center;
+        var phaseTitle=Ui.Text(phase.Name,13.5);
+        phaseTitle.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+        phaseText.Children.Add(phaseTitle);
+        phaseText.Children.Add(Ui.Tabular(Ui.Text($"亮面约 {phase.Illumination*100:0.#}%",11,.75)));
+        phaseRow.Children.Add(phaseText);
+        ToolTipService.SetToolTip(phaseRow,"按当地时间 20:00 估算月相和亮面比例");
+        moon.Children.Add(phaseRow);
+        EventTimes(moon,"月升","月落",moonrise,moonset);
+        AddFact(moon,"月相变化",phase.Trend);
+        AddDetailPair(sun,moon);
 
         // 3-column summary footer strip
         var footerItems=new (string Label,string Value)[]

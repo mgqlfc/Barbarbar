@@ -1,0 +1,188 @@
+using System.Text.RegularExpressions;
+
+namespace LumiBar;
+
+internal static partial class CapsuleLyricPages
+{
+    private static readonly HashSet<string> Links=new(StringComparer.OrdinalIgnoreCase)
+        {"and","but","or","so","because","before","after","although","until","unless","when","whenever","while","where","wherever","then","if","though","yet","as","since"};
+    private static readonly HashSet<string> PhraseStarts=new(StringComparer.OrdinalIgnoreCase)
+        {"across","along","around","behind","beneath","beyond","down","from","in","into","near","on","outside","over","through","under","with","without","towards","against"};
+    private static readonly HashSet<string> Incomplete=new(StringComparer.OrdinalIgnoreCase)
+        {"a","an","the","of","to","at","by","my","your","our","their","his","her","some","for","this","these","those","that","i","you","we","they","he","she","it","am","is","are","was","were","be","been","have","has","will","would","could","should","can","not","don't","it's","i'm","i'll","you're","so","no"};
+    private static readonly string[] ChineseLinks={"可是","但是","于是","因为","所以","如果","虽然","直到","然后","然而","而且","却又","当我","当你","而我","而你","我们","你们","他们","她们","它们","大家","我会","我想","我在","你在","你却","我却","只要","就算","哪怕","即使","曾经","再也","从此","依然","终于","仍然","走过","穿过","望着","看着","听见","看见","沿着","回到","带着","向着"};
+    private const string OpenEnd="的得地与和把被向跟将从在为于对让却就还也很或着比到只又再而没我你他她它们";
+    private const string WeakStart="的得地了着过呢啊吧吗呀哦，。？、！；：";
+    private static readonly Regex SharedToken=new(@"[0-9]+(?:[.:][0-9]+)*|[a-zA-Z]{2,}(?:['’][a-zA-Z]+)?");
+    private static bool Han(char c)=>c is >= '\u3400' and <= '\u9fff';
+
+    // Without trustworthy boundaries, keep one complete line. Never manufacture
+    // a break just because a glyph, a space or a word timestamp is available.
+    internal static CapsuleLyricPage[] ForDisplay(string text,double width,double seconds,bool translation,
+        Func<string,double> measure,int[]? pauses=null,Func<string,IReadOnlySet<int>?>? tokenize=null)
+    {
+        CapsuleLyricPage[] whole=[new(0,text)];
+        if(width<=0||!double.IsFinite(width)||text.Length is 0 or >1024)return whole;
+        var length=measure(text);
+        if(length<=width||seconds is >0 and <.72)return whole;
+        var fast=LyricViewport.TooFast(length-width,seconds);
+        if(translation)
+        {
+            // Leave a small overhang to a smooth scroll. A sustained last note
+            // must not suppress phrasing across a whole extra viewport.
+            if(text.Any(Han))
+            {
+                if(text.Length<=2||measure(text[..^2])<=width)return whole;
+            }
+            else if(length<=width*1.35)
+            {
+                var words=text.Split(' ',StringSplitOptions.RemoveEmptyEntries);
+                if(words.Length<=2||measure(string.Join(" ",words[..^2]))<=width)return whole;
+            }
+        }
+        var punctuated=Split(text,width,measure);
+        if(punctuated.Length is 2 or 3&&
+            (seconds<=0||punctuated.All(p=>seconds*p.Text.Length/text.Length>=.36)))return punctuated;
+        if(!translation&&!fast&&punctuated.Length==1)return whole;
+
+        var cuts=new SortedDictionary<int,double>();
+        foreach(var cut in ClauseBoundaries(text).Skip(1).SkipLast(1))cuts[cut]=0;
+        var tokens=text.Any(Han)?tokenize?.Invoke(text):null;
+        var quoted=new Stack<char>();
+        for(var i=1;i<text.Length;i++)
+        {
+            var c=text[i-1];
+            if(quoted.TryPeek(out var close)&&c==close&&!IsApostrophe(text,i-1)){quoted.Pop();continue;}
+            var opener=Opening.IndexOf(c);
+            if(opener>=0&&HasClosingQuote(text,i-1,Closing[opener]))quoted.Push(Closing[opener]);
+            if(quoted.Count>0||cuts.ContainsKey(i)||char.IsWhiteSpace(text[i]))continue;
+            var pause=pauses?.Contains(i)==true;
+            if(Han(text[i])&&Han(c))
+            {
+                if(tokens!=null&&!tokens.Contains(i)||OpenEnd.Contains(c)||WeakStart.Contains(text[i]))continue;
+                if(pause&&tokens!=null)cuts[i]=.08;
+                else if(i+1<text.Length&&text[i+1]=='们'&&"我你他她它".Contains(text[i]))cuts[i]=.06;
+                else if(ChineseLinks.Any(link=>text.AsSpan(i).StartsWith(link,StringComparison.Ordinal)))cuts[i]=.17;
+            }
+            else if(char.IsWhiteSpace(c))
+            {
+                var previous=text[..i].TrimEnd().Split(' ')[^1];
+                var word=text[i..].Split(' ',2)[0];
+                if(Incomplete.Contains(previous)||Links.Contains(previous)||PhraseStarts.Contains(previous)&&!Links.Contains(word)||
+                    Abbreviations.Contains(previous.TrimEnd('.'))||!char.IsLetterOrDigit(text[i]))continue;
+                if(pause)cuts[i]=.08;
+                else if(Links.Contains(word))cuts[i]=.10;
+                else if(PhraseStarts.Contains(word))
+                {
+                    var following=text[(i+word.Length)..].TrimStart().Split(' ',2)[0];
+                    if(!Links.Contains(following))cuts[i]=.27;
+                }
+                else if(Han(text[i])&&previous.Length>0&&!OpenEnd.Contains(previous[^1])&&!WeakStart.Contains(text[i]))cuts[i]=.18;
+            }
+        }
+        if(cuts.Count is 0 or >36)return whole;
+        var points=cuts.Keys.ToArray();
+        var scaled=new Dictionary<int,double>{{0,0},{text.Length,length}};
+        foreach(var point in points)scaled[point]=measure(text[..point].TrimEnd());
+        var best=double.PositiveInfinity;
+        var bestFits=false;
+        int[]? choice=null;
+        void Evaluate(int[] boundaries)
+        {
+            var n=boundaries.Length-1;
+            var score=(n-2)*.48;
+            var fits=true;
+            for(var j=0;j<n;j++)
+            {
+                var a=boundaries[j];var b=boundaries[j+1];
+                var w=scaled[b]-scaled[a];
+                if(w>width)fits=false;
+                if(w<length/n*.52||!CanReadAlone(text[a..b].Trim()))return;
+                if(seconds>0&&seconds*(b-a)/text.Length<.36)return;
+                if(a!=0)score+=cuts[a];
+                score+=Math.Pow(w*n/length-1,2)*1.8+Math.Pow(Math.Max(0,w/width-1),2)*5;
+            }
+            // Prefer three legible, stationary phrases to two that still have to scroll.
+            if(choice==null||fits&&!bestFits||fits==bestFits&&score<best)
+            {bestFits=fits;best=score;choice=boundaries;}
+        }
+        for(var i=0;i<points.Length;i++)
+        {
+            Evaluate([0,points[i],text.Length]);
+            for(var j=i+1;j<points.Length;j++)Evaluate([0,points[i],points[j],text.Length]);
+        }
+        if(choice==null)return whole;
+        return choice.Zip(choice.Skip(1),(a,b)=>new CapsuleLyricPage(a,text[a..b].TrimEnd())).ToArray();
+    }
+
+    // A bilingual clause can be longer in one language. Keep the same subject
+    // on both sides of a single explicit break, then page inside that clause.
+    internal static int ClauseBreak(string text)
+    {
+        if(text.Length is 0 or >1024)return 0;
+        var edges=ClauseBoundaries(text);
+        return edges.Count==3?edges[1]:0;
+    }
+
+    internal static CapsuleLyricPage[]? SubjectPair(string text,string meaning,CapsuleLyricPage[] parts)
+    {
+        if(parts.Length is <2 or >3||ClauseBreak(meaning)!=parts[1].Start)return null;
+        var cut=ClauseBreak(text);
+        if(cut==0||cut<text.Length*.20||cut>text.Length*.8)return null;
+        var last=text[cut..].Trim();
+        var first=text[..cut].TrimEnd();
+        if(!CanReadAlone(first)||!CanReadAlone(last))return null;
+        var subject=last.Split(' ',2)[0].ToLowerInvariant() switch
+        {
+            "i" or "i'm" or "i'll"=>"我","you"=>"你","we"=>"我们",
+            "they"=>"他们","he"=>"他","she"=>"她",_=>""
+        };
+        if(subject==""||!parts[1].Text.StartsWith(subject,StringComparison.Ordinal))return null;
+        if(subject.Length==1&&parts[1].Text.StartsWith(subject+"们",StringComparison.Ordinal))return null;
+        if(parts[0].Text.StartsWith(subject,StringComparison.Ordinal)||
+            first.StartsWith(last.Split(' ',2)[0]+" ",StringComparison.OrdinalIgnoreCase))return null;
+        return [new(0,first),new(cut,last)];
+    }
+
+    internal static bool ConflictingOrder(string original,string meaning)
+    {
+        if(original.Length>1024||meaning.Length>1024)return false;
+        static Dictionary<string,int> Positions(string line)
+        {
+            var positions=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+            foreach(Match token in SharedToken.Matches(line))
+            {
+                var key=token.Value;
+                if(Incomplete.Contains(key)||Links.Contains(key)||PhraseStarts.Contains(key))continue;
+                if(!positions.TryAdd(key,token.Index))positions[key]=-1;
+            }
+            return positions;
+        }
+        var target=Positions(meaning);
+        var seen=-1;
+        foreach(var (key,index) in Positions(original).OrderBy(pair=>pair.Value))
+        {
+            if(index<0||!target.TryGetValue(key,out var at)||at<0)continue;
+            if(at<seen)return true;
+            seen=at;
+        }
+        return false;
+    }
+
+    // Accept only distinct, ordered anchors shared by both languages. Commas
+    // alone say nothing about the order of clauses in the translated sentence.
+    internal static bool CanPair(CapsuleLyricPage[] original,CapsuleLyricPage[] translation)
+    {
+        if(original.Length<2||original.Length!=translation.Length)return false;
+        static HashSet<string> Tokens(CapsuleLyricPage page)=>SharedToken.Matches(page.Text).Select(m=>m.Value)
+            .Where(s=>!Incomplete.Contains(s)&&!Links.Contains(s)&&!PhraseStarts.Contains(s)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var a=original.Select(Tokens).ToArray();
+        var b=translation.Select(Tokens).ToArray();
+        for(var i=0;i<a.Length;i++)
+        {
+            if(!a[i].Overlaps(b[i]))return false;
+            for(var j=0;j<a.Length;j++)if(i!=j&&a[i].Overlaps(b[j]))return false;
+        }
+        return true;
+    }
+}

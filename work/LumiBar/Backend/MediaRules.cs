@@ -25,6 +25,17 @@ internal static class MediaRules
         return 0;
     }
 
+    internal static bool PreserveMusic(string priorSource,PlaybackKind priorKind,BrowserMediaSite priorSite,
+        PlaybackKind incomingKind,BrowserMediaSite incomingSite,bool strict)
+    {
+        if(priorKind==PlaybackKind.Video||priorSite==BrowserMediaSite.Video)return false;
+        if(incomingKind!=PlaybackKind.Video&&(incomingSite==BrowserMediaSite.Music||
+            !strict&&incomingSite==BrowserMediaSite.MusicServiceLabel))return false;
+        if(IsBrowser(priorSource))return priorSite==BrowserMediaSite.Music;
+        return priorKind==PlaybackKind.Music||MediaLabels.Player(priorSource) is
+            "网易云音乐" or "QQ 音乐" or "Spotify" or "Apple Music" or "iTunes" or "foobar2000" or "MusicBee" or "AIMP";
+    }
+
     public static string TrackKey(string source, string title, string artist, string album, double duration)
     {
         // Length-prefixed metadata avoids delimiter collisions; duration separates studio/live recordings.

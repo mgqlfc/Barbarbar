@@ -26,38 +26,51 @@ internal static partial class OnlineLyricCatalog
     internal static async Task<(LyricCandidate[] Items,bool PartialFailure)> Search(
         LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token,bool includeLrclib=true)
     {
+        var requested=includeLrclib?LyricSource.Catalog:LyricSource.Catalog&~LyricSource.Lrclib;
+        var batch=await Query(track,terms,requested,token);
+        if(batch.Failed==requested&&batch.Items.Length==0)throw new HttpRequestException("暂时连不上在线歌词来源。");
+        return(batch.Items,batch.PartialFailure);
+    }
+
+    internal static async Task<LyricSourceBatch> Query(LyricLibraryEntry track,LyricSearchTerms terms,LyricSource requested,
+        CancellationToken token,Action<LyricCandidate>? preview=null,string? retryAlias=null,bool allowWordTiming=true)
+    {
         using var budget=CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(TimeSpan.FromSeconds(9));
         var ct=budget.Token;
-        var calls=new List<Task<LyricCandidate[]?>>
+        async Task<LyricSourceBatch> ReadSource(LyricSource source,LyricSearchTerms search)
         {
-            Try(()=>Amll(track,terms,ct),token),
-            Try(()=>Netease(track,terms,ct),token),
-            Try(()=>Qq(track,terms,ct),token),
-            Try(()=>Kugou(track,terms,ct),token),
-            Try(()=>Kuwo(track,terms,ct),token),
-            Try(()=>Migu(track,terms,ct),token),
-            Try(()=>Soda(track,terms,ct),token),
-            Try(()=>Megalobiz(track,terms,ct),token)
-        };
-        if(includeLrclib)calls.Insert(0,Try(()=>Lrclib(track,terms,ct),token));
-        var results=await Task.WhenAll(calls);
-        token.ThrowIfCancellationRequested();
-        if(results.All(items=>items==null))throw new HttpRequestException("暂时连不上在线歌词来源。");
-        var candidates=results.OfType<LyricCandidate[]>().SelectMany(items=>items).ToArray();
-        var partial=results.Any(items=>items==null);
-        if(terms.HasFields||terms.Query.Length>0||ct.IsCancellationRequested||
-           LyricMatchScore.VerifiedSearchArtist(track,candidates) is not {} artist)
-            return (candidates,partial);
+            if(source==LyricSource.Exact)
+            {
+                var exact=await FindLrclib(track,ct);
+                return new(exact.Candidate==null?[]:[exact.Candidate],source,0,exact.Instrumental,exact.Mismatch);
+            }
+            var items=await (source switch
+            {
+                LyricSource.Lrclib=>Lrclib(track,search,ct),
+                LyricSource.Amll=>Amll(track,search,ct),
+                LyricSource.Netease=>Netease(track,search,ct),
+                LyricSource.Qq=>Qq(track,search,ct),
+                LyricSource.Kugou=>Kugou(track,search,ct),
+                LyricSource.Kuwo=>Kuwo(track,search,ct),
+                LyricSource.Migu=>Migu(track,search,ct),
+                LyricSource.Soda=>Soda(track,search,ct),
+                LyricSource.Megalobiz=>Megalobiz(track,search,ct),
+                _=>throw new ArgumentOutOfRangeException(nameof(source))
+            });
+            return new(items,source,0);
+        }
+        var batch=await LyricSourceSearch.Gather(track,requested,source=>ReadSource(source,terms),token,preview,allowWordTiming);
+        var aliasSources=requested&(LyricSource.Netease|LyricSource.Qq|LyricSource.Lrclib);
+        if(terms.HasFields||terms.Query.Length>0||aliasSources==0||
+            (retryAlias??LyricMatchScore.VerifiedSearchArtist(track,batch.Items)) is not {} artist)return batch;
+        if(ct.IsCancellationRequested)return batch with{Failed=batch.Failed|aliasSources,Alias=artist};
 
         var alias=new LyricSearchTerms(null,artist);
-        var extra=new List<Task<LyricCandidate[]?>>{Try(()=>Netease(track,alias,ct),token),Try(()=>Qq(track,alias,ct),token)};
-        if(includeLrclib)extra.Add(Try(()=>Lrclib(track,alias,ct),token));
-        var alternatives=await Task.WhenAll(extra);
-        token.ThrowIfCancellationRequested();
-        var verified=alternatives.OfType<LyricCandidate[]>().SelectMany(items=>items)
-            .Select(item=>LyricMatchScore.VerifyAliasResult(track,artist,item)).OfType<LyricCandidate>();
-        return (verified.Concat(candidates).DistinctBy(item=>(item.Source,item.CatalogId)).ToArray(),partial);
+        var extra=await LyricSourceSearch.Gather(track,aliasSources,source=>ReadSource(source,alias),token);
+        var verified=extra.Items.Select(item=>LyricMatchScore.VerifyAliasResult(track,artist,item)).OfType<LyricCandidate>();
+        return batch with{Items=verified.Concat(batch.Items).DistinctBy(item=>(item.Source,item.CatalogId)).ToArray(),
+            Failed=batch.Failed|extra.Failed,Alias=artist};
     }
 
     private static async Task<T[]?> Try<T>(Func<Task<T[]>> operation,CancellationToken userToken)

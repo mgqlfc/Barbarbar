@@ -148,7 +148,7 @@ internal sealed class HoverPreviewWindow:SurfaceWindow
             top.Children.Add(new WeatherGlyph(f.Code,f.IsDay,30){VerticalAlignment=VerticalAlignment.Center});
             var city=Ui.Text(a.Prefs.City?.Name??"天气",15);
             city.TextTrimming=TextTrimming.CharacterEllipsis;
-            ToolTipService.SetToolTip(city,string.IsNullOrWhiteSpace(a.Prefs.City?.Region)?city.Text:$"{city.Text} · {a.Prefs.City!.Region}");
+            ToolTipService.SetToolTip(city,a.Prefs.City?.DisplayName??city.Text);
             city.TextWrapping=TextWrapping.NoWrap;
             city.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
             city.VerticalAlignment=VerticalAlignment.Center;
@@ -164,7 +164,7 @@ internal sealed class HoverPreviewWindow:SurfaceWindow
             top.Children.Add(condition);
             var temp=Ui.Tabular(Ui.Text(a.Temperature(f.Temperature)+(a.Prefs.Fahrenheit?"F":"C"),24));
             temp.TextWrapping=TextWrapping.NoWrap;
-            temp.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+            temp.FontWeight=Microsoft.UI.Text.FontWeights.Medium;
             temp.VerticalAlignment=VerticalAlignment.Center;
             var unconstrained=new Windows.Foundation.Size(double.PositiveInfinity,38);
             temp.Measure(unconstrained);
@@ -178,6 +178,7 @@ internal sealed class HoverPreviewWindow:SurfaceWindow
             {
                 var path=Ui.SymbolPath(geometry);
                 path.StrokeThickness=1.6;
+                path.StrokeLineJoin=PenLineJoin.Round;
                 path.StrokeStartLineCap=path.StrokeEndLineCap=PenLineCap.Round;
                 path.Stroke=AccentTheme.ReadableInk(Root.ActualTheme==ElementTheme.Dark);
                 return new Viewbox{Child=path,Width=13,Height=13,VerticalAlignment=VerticalAlignment.Center};
@@ -198,7 +199,7 @@ internal sealed class HoverPreviewWindow:SurfaceWindow
                 number.TextWrapping=TextWrapping.NoWrap;
                 number.LineHeight=29;
                 number.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
-                number.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+                number.FontWeight=Microsoft.UI.Text.FontWeights.Medium;
                 number.HorizontalAlignment=HorizontalAlignment.Center;
                 Grid.SetRow(number,1);
                 cell.Children.Add(number);
@@ -220,7 +221,7 @@ internal sealed class HoverPreviewWindow:SurfaceWindow
             var metrics=new Grid{ColumnSpacing=6};
             for(var i=0;i<3;i++)metrics.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
             var feels=Metric("体感",a.Temperature(f.FeelsLike),"当前",Symbol("M9,3 C9,0 15,0 15,3 L15,14 A5,5 0 1 1 9,14 Z M12,7 L12,17"));
-            var rain=Metric("降水",f.Rain is {} rainPercent?$"{rainPercent:0}%":"—","未来 1 小时",new WeatherGlyph(61,true,14));
+            var rain=Metric("降水",f.Rain is {} rainPercent?$"{rainPercent:0}%":"—","未来 1 小时",Symbol(Ui.WaterDropGeometry));
             var aqiDot=f.Aqi switch{null=>(uint?)null,<=50=>0x25875Bu,
                 <=100=>Root.ActualTheme==ElementTheme.Dark?0xFBBF24u:0xD7B943u,
                 <=150=>0xE78638u,<=200=>0xDD575Cu,<=300=>0x9C60AEu,_=>0x962F60u};

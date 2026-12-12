@@ -113,7 +113,7 @@ internal sealed class SoftLightTexture:Grid
     }
     private void Motion(bool? loaded=null)
     {
-        var running=(loaded??IsLoaded)&&_animate&&_active;
+        var running=(loaded??IsLoaded)&&_animate&&_active&&_spots.Any(spot=>spot.Amount>0);
         var key=running?$"{_driftX}/{_driftY}/{_seconds}":"off";
         if(key==_motionKey)return;
         _motionKey=key;_pauseRamp?.Stop();

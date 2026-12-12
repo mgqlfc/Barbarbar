@@ -24,6 +24,13 @@ internal sealed class KaraokeLyricLine : Grid
     private readonly List<(Run[] Runs,double At)> _untimed=[];
     private readonly List<(TextBlock Text,RectangleGeometry Clip)> _overlays=[];
     private readonly SolidColorBrush _pendingInk=new(),_fallbackInk=new();
+    private double _neighborOpacity=1;
+    internal void SetNeighborOpacity(double opacity)
+    {
+        if(_usesAccentInk||_neighborOpacity==opacity)return;
+        _neighborOpacity=opacity;
+        if(_position.HasValue)UpdateInk();
+    }
     private List<SweepSegment>? _segments;
     private int _completed,_current=-1;
     private double? _position;
@@ -181,8 +188,17 @@ internal sealed class KaraokeLyricLine : Grid
     private void UpdateInk()
     {
         var dark=ActualTheme==ElementTheme.Dark;
-        _pendingInk.Color=dark?ColorHelper.FromArgb(148,255,255,255):ColorHelper.FromArgb(255,105,112,126);
-        if(!_usesAccentInk)_sungInk.Color=dark?Colors.White:ColorHelper.FromArgb(255,17,25,40);
+        if(_usesAccentInk)
+        {
+            _pendingInk.Color=dark?ColorHelper.FromArgb(148,255,255,255):ColorHelper.FromArgb(255,105,112,126);
+            return;
+        }
+        // Read the inherited WinUI foreground just like the adjacent rows, including after a theme change.
+        _text.ClearValue(TextBlock.ForegroundProperty);
+        var ink=(_text.Foreground as SolidColorBrush)?.Color??(dark?Colors.White:Colors.Black);
+        _pendingInk.Color=ColorHelper.FromArgb((byte)Math.Round(ink.A*_neighborOpacity),ink.R,ink.G,ink.B);
+        if(_position.HasValue)_text.Foreground=_pendingInk;
+        _sungInk.Color=dark?Colors.White:ColorHelper.FromArgb(255,17,25,40);
     }
 
     private void Sweep(double progress)

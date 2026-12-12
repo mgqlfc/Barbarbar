@@ -5,14 +5,15 @@ namespace LumiBar;
 internal readonly record struct CapsuleLyricSweep(int Start,int End,double Fraction);
 internal readonly record struct CapsuleLyricFrame(int Index,string Original,string Secondary,bool IsTranslation,
     CapsuleLyricSweep? Sweep,double? Countdown,bool IsIntro,double LineProgress,int PageIndex=0,
-    int? TranslationGroup=null,double? TranslationProgress=null);
+    int? TranslationGroup=null,double? TranslationProgress=null,double LineSeconds=0,double TranslationSeconds=0,
+    int[]? Pauses=null,bool SharedTranslation=false,double NextSeconds=0,int[]? NextPauses=null,double? ClauseProgress=null);
 
 internal sealed class CapsuleLyricTimeline
 {
     private const double MinimumTitleSweepSeconds=2;
     private const double TimestampTolerance=1e-9;
     private readonly record struct Word(int Start,int End,double StartsAt,double EndsAt);
-    private sealed record PreparedLine(string Text,Word[] Words);
+    private sealed record PreparedLine(string Text,Word[] Words,int[]? Pauses=null,double? ClauseStart=null);
     private readonly record struct VocalRange(double Start,double? End);
     private sealed record TranslationSection(int First,int Last,string Text);
     private readonly LyricLine[] _lines;
@@ -75,14 +76,14 @@ internal sealed class CapsuleLyricTimeline
         static string Source(LyricLine line)=>line.TranslationSource?.Trim()??"";
     }
 
-    private double TranslationProgress(TranslationSection section,double clock,double duration)
+    private double TranslationDuration(TranslationSection section,double duration)
     {
         var start=_vocals[section.First].Start;
         var last=_vocals[section.Last];
         var next=section.Last+1<_lines.Length?_lines[section.Last+1].Seconds:duration;
         var end=last.End??(double.IsFinite(next)&&next>last.Start?next:last.Start+5);
         if(double.IsFinite(duration)&&duration>start)end=Math.Min(end,duration);
-        return end>start?Math.Clamp((clock-start)/(end-start),0,1):0;
+        return Math.Max(0,end-start);
     }
 
     internal CapsuleLyricFrame? Read(double position,double offset,double duration)
@@ -238,9 +239,22 @@ internal sealed class CapsuleLyricTimeline
         var end=line.VocalEnd is {} vocalEnd&&double.IsFinite(vocalEnd)&&vocalEnd>line.Seconds
             ?Math.Min(vocalEnd,nextStart):nextStart;
         var lineProgress=countdown.HasValue?0:Math.Clamp((clock-line.Seconds)/(end-line.Seconds),0,1);
-        double? translationProgress=translation==null?null:countdown.HasValue?0:TranslationProgress(translation,clock,duration);
+        var translationSeconds=translation==null?0:TranslationDuration(translation,duration);
+        double? translationProgress=translation==null?null:countdown.HasValue||translationSeconds<=0?0:
+            Math.Clamp((clock-_vocals[translation.First].Start)/translationSeconds,0,1);
+        var previewSeconds=0d;
+        if(translation==null&&index+1<_lines.Length)
+        {
+            var next=_vocals[index+1];
+            var until=next.End??(index+2<_lines.Length?_lines[index+2].Seconds:duration);
+            previewSeconds=double.IsFinite(until)&&until>next.Start?until-next.Start:5;
+        }
         return new(index,prepared.Text,secondary,translation!=null,sweep,countdown,intro,lineProgress,
-            TranslationGroup:translation?.First,TranslationProgress:translationProgress);
+            TranslationGroup:translation?.First,TranslationProgress:translationProgress,
+            LineSeconds:Math.Max(.001,(_vocals[index].End??end)-_vocals[index].Start),TranslationSeconds:translationSeconds,
+            Pauses:prepared.Pauses,SharedTranslation:translation!=null&&translation.First!=translation.Last,
+            NextSeconds:previewSeconds,NextPauses:previewSeconds>0?_prepared[index+1]?.Pauses:null,
+            ClauseProgress:prepared.ClauseStart is {} cut&&end>line.Seconds?(cut-line.Seconds)/(end-line.Seconds):null);
     }
 
     private static PreparedLine Prepare(LyricLine line)
@@ -265,7 +279,11 @@ internal sealed class CapsuleLyricTimeline
             if(words.Count>0&&word.Start<words[^1].StartsAt)return new(display,[]);
             words.Add(new(start,end,word.Start,word.End));
         }
-        return new(display,words.ToArray());
+        var pauses=words.Zip(words.Skip(1)).Where(pair=>pair.Second.StartsAt-pair.First.EndsAt>=.20)
+            .Select(pair=>pair.Second.Start).ToArray();
+        var clause=CapsuleLyricPages.ClauseBreak(display);
+        var cut=clause>0?words.FindIndex(w=>w.Start>=clause):-1;
+        return new(display,words.ToArray(),pauses.Length==0?null:pauses,cut>0?words[cut].StartsAt:null);
     }
 
     private static string OneLine(string text)=>text.Replace('\r',' ').Replace('\n',' ').Replace('\t',' ');

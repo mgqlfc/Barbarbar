@@ -42,7 +42,8 @@ internal sealed class MarqueeTitle : Grid
     private SweepFrame? _timing;
     private (int Start,int End)? _geometryKey;
     private GlyphSegment[] _past=[],_word=[];
-    private double _offset;
+    private double _offset,_previousEdge;
+    internal double LyricSeconds {get;set;}
     private double? _timedTravel;
     private bool _linearTimedTravel;
     private long _lastFollowUpdate,_marqueeStarted;
@@ -106,7 +107,7 @@ internal sealed class MarqueeTitle : Grid
         Schedule();
     }
 
-    internal double UnreservedReadableWidth=>Math.Max(0,ActualWidth-2*Inset);
+    internal static double UnreservedReadableWidth(double available)=>Math.Floor(Math.Max(0,available-2*Inset));
 
     internal Func<string,double> MeasureLyricPages()
     {
@@ -341,14 +342,9 @@ internal sealed class MarqueeTitle : Grid
     {
         if(!_active||!_animate||_scrollPaused||_natural<=Math.Max(1,ActualWidth-_reserved)+1||
             _timedTravel is not {} position)return;
-        if(_linearTimedTravel)
-        {
-            _state?.InsertScalar("Progress",(float)Math.Clamp(position,0,1));
-            return;
-        }
-
-        var progress=Math.Clamp((position-.12)/.76,0,1);
-        _state?.InsertScalar("Progress",(float)(progress*progress*(3-2*progress)));
+        var overflow=_natural-_visibleWidth;
+        var p=LyricViewport.Travel(position,overflow,LyricSeconds,_linearTimedTravel);
+        _state?.InsertScalar("Progress",(float)p);
     }
 
     private void StartMarquee(double overflow)
@@ -577,9 +573,19 @@ internal sealed class MarqueeTitle : Grid
         else
         {
             var elapsed=Math.Clamp(Stopwatch.GetElapsedTime(_lastFollowUpdate,now).TotalSeconds,0,.12);
-            _offset+=(target-_offset)*(1-Math.Exp(-elapsed/.105));
+            var delta=(target-_offset)*(1-Math.Exp(-elapsed/.105));
+            if(LyricSeconds>0)
+            {
+                var reverse=_rightToLeft?target-_offset:_offset-target;
+                var limit=Math.Max(LyricViewport.SpeedLimit,(_natural-visible)/LyricSeconds)*elapsed;
+                var seekPastViewport=Math.Abs(edge-_previousEdge)>visible*.4&&
+                    (edge-_offset>visible||edge<_offset);
+                delta=seekPastViewport||reverse>3||Math.Abs(target-_offset)>visible*.72?target-_offset:Math.Clamp(delta,-limit,limit);
+            }
+            _offset+=delta;
             if(Math.Abs(target-_offset)<.025)_offset=target;
         }
+        _previousEdge=edge;
         _lastFollowUpdate=now;
         _state!.InsertScalar("Follow",(float)_offset);
     }

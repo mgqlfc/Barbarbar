@@ -40,6 +40,13 @@ internal sealed class CapsulePreviewData
         Offset=0;
     }
     internal void Toggle(){_playing=!(Track?.Playing??true);Sync();Changed?.Invoke();}
+    internal void FollowCurrent()
+    {
+        _forceSample=false;
+        _playing=null;
+        Sync();
+        Changed?.Invoke();
+    }
     internal void Step(int direction){_forceSample=true;_sample=Math.Max(0,_sample+direction);Sync();Changed?.Invoke();}
     internal float[] Bands()
     {

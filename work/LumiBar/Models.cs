@@ -2,7 +2,23 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace LumiBar;
-internal record City(string Name,double Latitude,double Longitude,string Region="",string TimeZone="");
+internal record City(string Name,double Latitude,double Longitude,string Region="",string TimeZone="")
+{
+    internal string DisplayName
+    {
+        get
+        {
+            var region=(Region??"").Trim();
+            while(region.Length>0)
+            {
+                var separator=region.IndexOfAny([',','，','·','、','/','|']);
+                if(!string.Equals((separator<0?region:region[..separator]).Trim(),Name.Trim(),StringComparison.OrdinalIgnoreCase))break;
+                region=separator<0?"":region[separator..].TrimStart(',','，','·','、','/','|',' ','　');
+            }
+            return region.Length==0?Name:$"{Name} · {region}";
+        }
+    }
+}
 internal sealed class Preferences
 {
     public City? City {get;set;}
@@ -43,6 +59,8 @@ internal sealed class Preferences
     public int MusicWidth {get;set;}=PreferenceDefaults.Get(nameof(MusicWidth),238);
     public int LyricsFontSize {get;set;}=PreferenceDefaults.Get(nameof(LyricsFontSize),25);
     public Dictionary<string,double> LyricsOffsets {get;set;}=[];
+    public double? ExpandedSensitivity {get;set;}
+    internal double ExpandedResponse=>ExpandedSensitivity??Sensitivity;
     public double Sensitivity {get;set;}=PreferenceDefaults.Get(nameof(Sensitivity),1d);
     public List<string> EnabledPlugins {get;set;}=[];
     public static string DataPath => Environment.GetEnvironmentVariable("LUMIBAR_DATA_DIR") is { Length: > 0 } custom ? Path.GetFullPath(custom) : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LumiBar");
@@ -67,7 +85,7 @@ internal sealed class Preferences
         }
         var defaults=new Preferences();defaults.Normalize();return defaults;
     }
-    public void Save(){Normalize();AtomicStore.Write(Path.Combine(DataPath,"settings.json"),JsonSerializer.Serialize(this,new JsonSerializerOptions{WriteIndented=true}),backup:true);}
+    public void Save(){Normalize();AtomicStore.Write(Path.Combine(DataPath,"settings.json"),JsonSerializer.Serialize(this,new JsonSerializerOptions{WriteIndented=true}),backup:true,retrySharing:false);}
     internal void Normalize()
     {
         static double Clamp(double value,double min,double max,double fallback)=>double.IsFinite(value)?Math.Clamp(value,min,max):fallback;
@@ -80,7 +98,7 @@ internal sealed class Preferences
         FontFamily=FontFamily?.Trim();if(string.IsNullOrEmpty(FontFamily)||FontFamily.Length>128||FontFamily.Any(char.IsControl)||FontFamily.IndexOfAny([':', '/', '\\'])>=0)FontFamily=null;
         static string? CleanFont(string? name){name=name?.Trim();return string.IsNullOrEmpty(name)||name.Length>128||name.Any(char.IsControl)||name.IndexOfAny([':', '/', '\\'])>=0?null:name;}
         ChineseFontFamily=CleanFont(ChineseFontFamily);WesternFontFamily=CleanFont(WesternFontFamily);
-        Glow=Clamp(Glow,.08,.55,PreferenceDefaults.Get(nameof(Glow),.28));CoverSaturation=Clamp(CoverSaturation,0,1,PreferenceDefaults.Get(nameof(CoverSaturation),.35));GlassOpacity=Clamp(GlassOpacity,.35,.95,PreferenceDefaults.Get(nameof(GlassOpacity),.62));Sensitivity=Clamp(Sensitivity,.5,2.5,PreferenceDefaults.Get(nameof(Sensitivity),1d));LyricsOffsets=TrackLyricTiming.Normalize(LyricsOffsets);
+        Glow=Clamp(Glow,.08,.55,PreferenceDefaults.Get(nameof(Glow),.28));CoverSaturation=Clamp(CoverSaturation,0,1,PreferenceDefaults.Get(nameof(CoverSaturation),.35));GlassOpacity=Clamp(GlassOpacity,.35,.95,PreferenceDefaults.Get(nameof(GlassOpacity),.62));Sensitivity=Clamp(Sensitivity,.5,2.5,PreferenceDefaults.Get(nameof(Sensitivity),1d));ExpandedSensitivity=Clamp(ExpandedResponse,.5,2.5,Sensitivity);LyricsOffsets=TrackLyricTiming.Normalize(LyricsOffsets);
         Gap=Math.Clamp(Gap,4,24);MusicWidth=Math.Clamp(MusicWidth,180,340);LyricsFontSize=Math.Clamp(LyricsFontSize,18,36);CompactTranslationSize=Math.Clamp(CompactTranslationSize,10,18);
         if(WeatherRefreshMinutes is not (10 or 20 or 30 or 60))WeatherRefreshMinutes=PreferenceDefaults.Get(nameof(WeatherRefreshMinutes),20);
         if(WeatherProvider is not ("Auto" or "Public"))WeatherProvider=PreferenceDefaults.Get(nameof(WeatherProvider),"Auto");
@@ -102,6 +120,8 @@ internal record LyricLine(double Seconds,string Text,IReadOnlyList<LyricWord>? W
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? LineId {get;init;}
+    // Provider attribution travels with the candidate, never as a visible or timed lyric.
+    [System.Text.Json.Serialization.JsonIgnore] internal string? OpeningCredits {get;init;}
 }
 internal static class Lrc
 {
@@ -123,7 +143,15 @@ internal static class Lrc
                 result.Add(new(Math.Max(0,secs),body));
             }
         }
-        return result.GroupBy(x=>Math.Round(x.Seconds,3)).OrderBy(g=>g.Key).Select(g=>new LyricLine(g.Key,string.Join("\n",g.Select(l=>l.Text).Distinct(StringComparer.Ordinal)))).ToList();
+        var lines=result.GroupBy(x=>Math.Round(x.Seconds,3)).OrderBy(g=>g.Key).Select(g=>new LyricLine(g.Key,string.Join("\n",g.Select(l=>l.Text).Distinct(StringComparer.Ordinal)))).ToList();
+        if(lines.Count>0)
+        {
+            var credits=Regex.Matches(text[..Math.Min(2048,text.Length)],@"(?im)^\s*\[(?:ar|al|artist|album)[:：][^\]\r\n]{1,128}\]")
+                .Take(10).Select(match=>match.Value.Trim());
+            var heading=string.Join("\n",credits);
+            if(heading.Length>0)lines[0]=lines[0] with{OpeningCredits=heading};
+        }
+        return lines;
     }
     public static int Active(IReadOnlyList<LyricLine> lines,double seconds) {
         int low=0,high=lines.Count-1,result=-1;

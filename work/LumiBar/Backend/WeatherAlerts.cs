@@ -11,10 +11,21 @@ internal static class WeatherAlerts
     internal static string Label(WeatherAlert alert)=>alert.Event;
     internal static IReadOnlyList<WeatherAlert> Current(IEnumerable<WeatherAlert>? alerts,DateTimeOffset now)=>(alerts??[])
         .Where(a=>a!=null&&!string.IsNullOrWhiteSpace(a.Id)&&!string.IsNullOrWhiteSpace(a.Event))
-        .GroupBy(a=>a.Id,StringComparer.Ordinal).Select(g=>g.OrderByDescending(a=>a.IssuedAt).First())
+        .GroupBy(a=>a.Id,StringComparer.Ordinal).Select(g=>g.OrderByDescending(a=>a.IssuedAt).ThenByDescending(a=>a.Cancelled).First())
         .Where(a=>!a.Cancelled&&(a.StartsAt==null||a.StartsAt<=now)&&(a.IssuedAt==null||a.IssuedAt<=now)
             &&(a.EndsAt is {} end?end>now:a.IssuedAt is {} issued&&now-issued<TimeSpan.FromHours(24)))
         .OrderByDescending(a=>Rank(a.Level)).ThenByDescending(a=>a.IssuedAt).Take(32).ToArray();
+
+    internal static bool ValidSnapshot(List<WeatherAlert>? alerts)=>alerts!=null&&
+        alerts.All(a=>a!=null&&!string.IsNullOrWhiteSpace(a.Id)&&!string.IsNullOrWhiteSpace(a.Event));
+
+    internal static Forecast MergeSnapshot(Forecast incoming,Forecast? current,DateTimeOffset now)
+    {
+        if(incoming.Source!="和风天气")return incoming;
+        var failed=!ValidSnapshot(incoming.Alerts)||incoming.ProviderNote?.Any(n=>n?.StartsWith("alerts:",StringComparison.Ordinal)==true)==true;
+        var alerts=failed?(current?.Source==incoming.Source?current.Alerts:null):incoming.Alerts;
+        return incoming with{Alerts=Current(alerts,now).ToList()};
+    }
 
     // Optional provider-neutral extension. Current Open-Meteo/MET endpoints do
     // not publish alerts; no warning is inferred from WMO conditions or AQI.

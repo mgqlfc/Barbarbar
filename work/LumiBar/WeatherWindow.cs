@@ -32,6 +32,7 @@ internal sealed class WeatherWindow : SurfaceWindow
     private readonly FontIcon _dataToggleIcon,_backToggleIcon;
     private readonly TextBlock _dataToggleText,_backToggleText;
     private bool _toggleFaceShownCenter;
+    private readonly Brush _returnFill=Ui.AccentBrush(22),_returnBorder=Ui.AccentBrush(47);
     private readonly Brush _entryFill=Ui.AccentBrush(30),_entryHover=Ui.AccentBrush(48),
         _entryBorder=Ui.AccentBrush(64),_entryHoverBorder=Ui.AccentBrush(96);
     private bool _centerToggleHovered;
@@ -133,6 +134,8 @@ internal sealed class WeatherWindow : SurfaceWindow
         _centerToggle.Resources["ButtonBackgroundPressed"]=Ui.Brush(Colors.Transparent);
         _centerToggle.PointerEntered+=(_,_)=>{_centerToggleHovered=true;UpdateCenterToggle();};
         _centerToggle.PointerExited+=(_,_)=>{_centerToggleHovered=false;UpdateCenterToggle();};
+        _centerToggle.GotFocus+=(_,_)=>UpdateCenterToggle();
+        _centerToggle.LostFocus+=(_,_)=>UpdateCenterToggle();
         _centerToggle.Click+=(_,_)=>SetCenter(!_showCenter);
         Ui.PressFeedback(_centerToggle);
         Root.ActualThemeChanged+=(_,_)=>UpdateCenterToggle();
@@ -205,9 +208,9 @@ internal sealed class WeatherWindow : SurfaceWindow
 
     private void AddCityResult(City city,bool saved)
     {
-        var button=new Button{Content=$"{(saved?"已保存":"添加")} · {city.Name}  {city.Region}",
+        var button=new Button{Content=$"{(saved?"已保存":"添加")} · {city.DisplayName}",
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left};
-        ToolTipService.SetToolTip(button,string.IsNullOrWhiteSpace(city.Region)?city.Name:$"{city.Name} · {city.Region}");
+        ToolTipService.SetToolTip(button,city.DisplayName);
         button.Click+=(_,_)=>ConfirmCity(city);
         _results.Children.Add(button);
     }
@@ -514,25 +517,12 @@ internal sealed class WeatherWindow : SurfaceWindow
     {
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_centerToggle,_showCenter?"返回天气总览":"打开气象详情");
         var dark=Root.ActualTheme==ElementTheme.Dark;
-        _dataToggleIcon.Foreground=_dataToggleText.Foreground=AccentTheme.ReadableInk(dark);
-        _backToggleIcon.Foreground=_backToggleText.Foreground=Ui.Brush(dark
-            ?ColorHelper.FromArgb(255,244,246,253):ColorHelper.FromArgb(255,28,34,47));
-        _backToggleIcon.Opacity=_backToggleText.Opacity=_centerToggleHovered?1:.64;
-
-        if(!_showCenter)
-        {
-            _centerTogglePlate.Background=_centerToggleHovered?_entryHover:_entryFill;
-            _centerTogglePlate.BorderBrush=_centerToggleHovered?_entryHoverBorder:_entryBorder;
-        }
-        else
-        {
-            var fill=dark?ColorHelper.FromArgb(140,36,42,56):ColorHelper.FromArgb(145,248,250,254);
-            if(_centerToggleHovered)fill=dark?ColorHelper.FromArgb(242,46,54,72):ColorHelper.FromArgb(246,236,243,254);
-            _centerTogglePlate.Background=Ui.Brush(fill);
-            _centerTogglePlate.BorderBrush=Ui.Brush(dark
-                ?ColorHelper.FromArgb(_centerToggleHovered?(byte)88:(byte)54,255,255,255)
-                :ColorHelper.FromArgb(_centerToggleHovered?(byte)56:(byte)36,0,0,0));
-        }
+        _dataToggleIcon.Foreground=_dataToggleText.Foreground=
+            _backToggleIcon.Foreground=_backToggleText.Foreground=AccentTheme.ReadableInk(dark);
+        var active=_centerToggleHovered||_centerToggle.FocusState==FocusState.Keyboard;
+        _backToggleIcon.Opacity=_backToggleText.Opacity=active?1:.64;
+        _centerTogglePlate.Background=active?_entryHover:_showCenter?_returnFill:_entryFill;
+        _centerTogglePlate.BorderBrush=active?_entryHoverBorder:_showCenter?_returnBorder:_entryBorder;
 
         var stateChanged=_toggleFaceShownCenter!=_showCenter;
         _toggleFaceShownCenter=_showCenter;
@@ -893,7 +883,7 @@ internal sealed class WeatherWindow : SurfaceWindow
             var name=Ui.Text(city.Name,12);name.TextWrapping=TextWrapping.NoWrap;content.Children.Add(name);
             var button=new Button{Content=content,Height=28,MinHeight=0,CornerRadius=new CornerRadius(15),BorderThickness=new Thickness(0),Padding=new Thickness(10,4,10,4),Background=selected?Ui.AccentBrush(46):Ui.Brush(ColorHelper.FromArgb(18,145,154,180))};
             if(selected){button.Resources["ButtonBackgroundPointerOver"]=Ui.AccentBrush(65);button.Resources["ButtonBackgroundPressed"]=Ui.AccentBrush(78);}
-            ToolTipService.SetToolTip(button,string.IsNullOrWhiteSpace(city.Region)?city.Name:$"{city.Name} · {city.Region}");Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,$"切换城市：{city.Name}");
+            ToolTipService.SetToolTip(button,city.DisplayName);Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,$"切换城市：{city.Name}");
             button.Click+=(_,_)=>{ConfirmCity(city);};
             if(SavedCities.Same(city,_revealCity))reveal=button;
             if(prefs.Favorites.Any(c=>SavedCities.Same(c,city)))
@@ -1045,7 +1035,7 @@ internal sealed class WeatherWindow : SurfaceWindow
         // Uniform 24x24 optical bounds centered on (12,12) so every icon aligns identically with its caption.
         var geometry=kind switch{
             1=>"M4,15.5 C3.5,9 8.5,4.5 19.5,4 C19.5,13.5 15,20 7.5,18.5 M5,20 L15.5,8.5",
-            2=>"M12,2.5 C8.5,7.5 5,11 5,14.5 A7,7 0 0 0 19,14.5 C19,11 15.5,7.5 12,2.5 Z",
+            2=>Ui.WaterDropGeometry,
             4=>"M7.5,12 A4.5,4.5 0 1 1 16.5,12 A4.5,4.5 0 1 1 7.5,12 M12,2.5 L12,5 M12,19 L12,21.5 M2.5,12 L5,12 M19,12 L21.5,12 M5.3,5.3 L7,7 M17,17 L18.7,18.7 M5.3,18.7 L7,17 M17,7 L18.7,5.3",
             _=>"M3,8.5 L13.5,8.5 C19.5,8.5 19.5,4.5 16,5 M3,13 L17.5,13 C22,13 22,18.5 18,18.5 M3,17.5 L11.5,17.5"};
         var path=Ui.SymbolPath(geometry);

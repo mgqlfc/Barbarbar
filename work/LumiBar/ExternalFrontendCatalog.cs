@@ -69,7 +69,7 @@ internal static class ExternalFrontendCatalog
         }
         return items;
     }
-    internal static object Launch(string id,string endpoint,CancellationToken ct=default)
+    internal static object Launch(string id,string endpoint,CancellationToken ct=default,Action<int>? onStarted=null)
     {
         var matches=Scan(ct).Where(x=>x.Id==id).ToArray();
         if(matches.Length!=1)throw new FrontendApiException("frontend_ambiguous","找不到唯一的前端清单，请检查插件目录。");
@@ -80,6 +80,7 @@ internal static class ExternalFrontendCatalog
         try
         {
             using var process=Process.Start(start)??throw new FrontendApiException("launch_failed","前端启动失败。");
+            onStarted?.Invoke(process.Id);
             return new{started=true,pid=process.Id,id=entry.Id,endpointFile=endpoint,claimRequired=true};
         }
         catch(Win32Exception){throw new FrontendApiException("launch_failed","前端启动失败，请检查插件入口是否可运行。");}

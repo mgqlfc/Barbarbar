@@ -425,6 +425,12 @@ var reconnectTight=new ReservationLayoutPolicy().Calculate(reservedBar,1580,1900
 Check(!reconnectTight.Elevated&&reconnectTight.Capsules.Lite,"Reservation reconnect keeps Lite inside a verified fitting blank area");
 Check(new ReservationLayoutPolicy().Calculate(reservedBar,1880,1900,null,1.5,156,357,12,false).Elevated,"Genuine lack of blank space still prevents overlap during reconnect");
 WeatherPortRegression.Run(Check);
+Windows085Regression.Run(Check);
+Windows086Regression.Run(Check);
+Windows087Regression.Run(Check);
+Windows087SourceRegression.Run(Check);
+LyricViewport088.Run(Check);
+Windows0810Regression.Run(Check);
 FrontendPortTests.Run(Check);
 LibraryPortRegression.Run(Check);
 MediaPortRegression.Run(Check);

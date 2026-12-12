@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Windowing;
@@ -8,6 +10,52 @@ namespace LumiBar;
 
 internal sealed partial class SettingsWindow
 {
+    internal FrameworkElement InspectScrollArea()=>_pageScroll;
+    internal bool InspectSaveWarning()=>_saveWarning.Visibility==Visibility.Visible&&_retrySave.IsEnabled&&_retrySave.IsLoaded;
+    internal string InspectPage=>_selected;
+    internal void InspectInvokeButton(string name)
+    {
+        var button=InspectSettingsElements().OfType<Button>().Single(button=>AutomationProperties.GetName(button)==name);
+        if(FrameworkElementAutomationPeer.CreatePeerForElement(button)?.GetPattern(PatternInterface.Invoke) is not IInvokeProvider action)
+            throw new InvalidOperationException($"按钮不可用 · {name}");
+        action.Invoke();
+    }
+    internal (bool Rounded,bool Whole,double Top,double Bottom) InspectSearchPosition()
+    {
+        if(_highlightedSetting is not Grid row)return default;
+        var card=_page.Children.OfType<Border>().First(item=>InspectSettingsElements(item).Contains(row));
+        var top=card.TransformToVisual(_pageScroll).TransformPoint(new Windows.Foundation.Point()).Y;
+        var bottom=top+card.ActualHeight;
+        return(row.CornerRadius.TopLeft>=6&&row.Padding.Left>=4,top>=-1&&bottom<=_pageScroll.ActualHeight+1,top,bottom);
+    }
+    internal bool InspectPluginStates()
+    {
+        // Exercise the real registry and UI bindings only. Do not activate a renderer
+        // or claim a native taskbar slot during an isolated settings inspection.
+        var leases=App.Instance.RendererLeases;
+        var button=SettingsButton("打开界面");
+        var status=Ui.Text("",12);
+        const string id="settings-inspection";
+        _pluginRows.Add((id,button,status));
+        try
+        {
+            var lease=leases.Register(Environment.ProcessId,1,id,1,2,new(),Environment.TickCount64);
+            UpdatePluginStatus();
+            var pending=!button.IsEnabled&&status.Text.Contains("等待")&&_pluginOwner!.Text.Contains(id);
+            lease.Active=true;
+            UpdatePluginStatus();
+            var active=!button.IsEnabled&&status.Text=="正在使用"&&_pluginOwner!.Text.EndsWith(id)&&!_pluginOwner.Text.Contains("内置");
+            leases.Release("heartbeat_timeout");
+            UpdatePluginStatus();
+            return pending&&active&&button.IsEnabled&&status.Text.Contains("超时")&&_pluginOwner!.Text.Contains("内置");
+        }
+        finally
+        {
+            if(leases.Current?.RendererId==id)leases.Release("user_release");
+            _pluginRows.RemoveAll(row=>row.Id==id);
+            UpdatePluginStatus();
+        }
+    }
     internal void InspectSettingsPage(string page,int? tab=null)=>Render(page,tab);
     internal Dictionary<string,double> InspectSettingsRanges()=>InspectSettingsRangeControls().ToDictionary(s=>AutomationProperties.GetName(s),s=>s.Value);
     internal (int Colors,int ColorRows,double ViewportWidth) InspectAppearanceWidth()=>
@@ -159,6 +207,17 @@ public partial class App
             Record("Settings is a normal resizable desktop host with a task-switcher entry",SettingsWindow.IsDesktopHost&&SettingsWindow.AppWindow.IsShownInSwitchers&&desktop is {IsResizable:true,IsMinimizable:true,IsMaximizable:true,IsAlwaysOnTop:false}&&!nativeTopmost,
                 new{SettingsWindow.IsDesktopHost,SettingsWindow.AppWindow.IsShownInSwitchers,nativeTopmost,presenterTopmost=desktop?.IsAlwaysOnTop,resizable=desktop?.IsResizable});
             var ranges=SettingsWindow.InspectSettingsRanges();
+            var tokens=Resources.MergedDictionaries.Single(dictionary=>dictionary.Source?.OriginalString.EndsWith("GlassTokens.xaml",StringComparison.OrdinalIgnoreCase)==true);
+            var contrast=(ResourceDictionary)tokens.ThemeDictionaries["HighContrast"];
+            var systemKeys=new[]{"FocusStrokeColorOuterBrush","SliderTrackValueFill","SliderThumbBackground","ToggleSwitchFillOn"};
+            var contrastInk=((SolidColorBrush)contrast["AccentFillColorDefaultBrush"]).Color;
+            var originalAccent=AccentTheme.Current.Id;
+            AccentTheme.Apply(AccentPalettes.All.First(palette=>palette.Id!=originalAccent).Id,false);
+            var overridden=contrast.Select(item=>item.Key.ToString()).Where(key=>systemKeys.Contains(key)).ToArray();
+            var preserved=contrastInk==((SolidColorBrush)contrast["AccentFillColorDefaultBrush"]).Color;
+            AccentTheme.Apply(originalAccent,false);
+            Record("Accent changes leave high-contrast focus, switches and slider resources to Windows",
+                overridden.Length==0&&preserved,new{overridden,preserved});
             Record("Hidden appearance page reads current external density",ranges.TryGetValue("玻璃密度",out var density)&&Math.Abs(density-.82)<1e-8,new{shown=density,actual=Prefs.GlassOpacity});
             Record("Showing appearance does not write stale density",Math.Abs(Prefs.GlassOpacity-.82)<1e-8,new{actual=Prefs.GlassOpacity});
 
@@ -168,7 +227,7 @@ public partial class App
             Record("Reopened music page reads external lyric size",ranges.TryGetValue("歌词字号",out var size)&&size==29,new{shown=size,actual=Prefs.LyricsFontSize});
             var oldRanges=SettingsWindow.InspectSettingsRangeControls();
             SettingsWindow.InspectSettingsPage("音乐与歌词",0);await Task.Delay(200);ranges=SettingsWindow.InspectSettingsRanges();
-            Record("Reopened music page reads external spectrum response",ranges.TryGetValue("频谱响应",out var response)&&Math.Abs(response-2.1)<1e-8,new{shown=response,actual=Prefs.Sensitivity});
+            Record("Reopened music page reads external spectrum response",ranges.TryGetValue("胶囊频谱响应",out var response)&&Math.Abs(response-2.1)<1e-8,new{shown=response,actual=Prefs.Sensitivity});
             Record("Showing music does not write stale numeric preferences",Prefs.LyricsFontSize==29&&Math.Abs(Prefs.Sensitivity-2.1)<1e-8,new{Prefs.LyricsFontSize,Prefs.Sensitivity});
 
             // Keep old managed controls alive after leaving their page, as a
@@ -197,6 +256,47 @@ public partial class App
             await Task.Delay(350);
             var denser=SettingsWindow.InspectPreviewGlassAlpha();
             Record("Live glass preview changes density",denser>glassAlpha,new{before=glassAlpha,after=denser});
+            var settingsPath=Path.Combine(Preferences.DataPath,"settings.json");
+            var attributes=File.GetAttributes(settingsPath);
+            try
+            {
+                File.SetAttributes(settingsPath,attributes|FileAttributes.ReadOnly);
+                glass.Value=.81;
+                SettingsWindow.FlushPendingSettings();
+                await Task.Delay(80);
+                Record("Read-only settings report the failed write while keeping live values",
+                    SettingsUnsaved&&SettingsWindow.InspectSaveWarning()&&Prefs.GlassOpacity==.81&&Preferences.Load().GlassOpacity==.85,
+                    new{SettingsUnsaved,Prefs.GlassOpacity,saved=Preferences.Load().GlassOpacity});
+            }
+            finally{File.SetAttributes(settingsPath,attributes);}
+            glass.Value=.83;
+            SettingsWindow.FlushPendingSettings();
+            Record("The last slider step can be flushed immediately before the debounce timer fires",
+                !SettingsUnsaved&&Preferences.Load().GlassOpacity==.83,new{SettingsUnsaved,saved=Preferences.Load().GlassOpacity});
+            // This probe only runs with an isolated data directory. Block replacement of the
+            // actual file until the automatic retry budget is exhausted, then retry manually.
+            using(var locked=new FileStream(settingsPath,FileMode.Open,FileAccess.Read,FileShare.Read))
+            {
+                glass.Value=.77;
+                await Task.Delay(2100);
+                var beforeRetry=SettingsWindow.InspectSaveWarning();
+                SettingsWindow.InspectSettingsPage("关于");
+                SettingsWindow.InspectInvokeButton("重试保存设置");
+                await Task.Delay(100);
+                Record("Locked settings keep the current edit and retry action across navigation",
+                    SettingsUnsaved&&beforeRetry&&SettingsWindow.InspectSaveWarning()&&Prefs.GlassOpacity==.77&&Preferences.Load().GlassOpacity==.83,
+                    new{SettingsUnsaved,beforeRetry,Prefs.GlassOpacity,saved=Preferences.Load().GlassOpacity});
+            }
+            SettingsWindow.InspectInvokeButton("重试保存设置");
+            await Task.Delay(120);
+            Record("Unlocking settings and retrying persists the latest edit and clears the warning",
+                !SettingsUnsaved&&!SettingsWindow.InspectSaveWarning()&&Preferences.Load().GlassOpacity==.77,
+                new{SettingsUnsaved,saved=Preferences.Load().GlassOpacity});
+            SettingsWindow.HideImmediately();OpenSettings();await Task.Delay(120);
+            var trayPage=SettingsWindow.InspectPage;
+            OpenSettings(music:true);await Task.Delay(120);
+            Record("Tray remembers About while the music command opens music settings",
+                trayPage=="关于"&&SettingsWindow.InspectPage=="音乐与歌词",new{trayPage,musicPage=SettingsWindow.InspectPage});
             var windowSize=SettingsWindow.AppWindow.Size;
             var scale=Math.Max(1,Native.GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(SettingsWindow))/96d);
             var work=DisplayArea.GetFromWindowId(SettingsWindow.AppWindow.Id,DisplayAreaFallback.Primary).WorkArea;
@@ -215,6 +315,11 @@ public partial class App
             Record("Desktop minimum preserves all nine accents and a readable body",
                 narrow.Colors==9&&narrow.ViewportWidth>=380&&actualSize.Width>=minimumWidth&&actualSize.Height>=minimumHeight,
                 new{wide.Colors,wide.ColorRows,narrowColors=narrow.Colors,narrowRows=narrow.ColorRows,narrowViewport=narrow.ViewportWidth,width=actualSize.Width/scale,height=actualSize.Height/scale});
+            var appearance=SettingsWindow.InspectSettingsElements();
+            var choices=appearance.OfType<Button>().Count(button=>AutomationProperties.GetName(button).StartsWith("主题 · ",StringComparison.Ordinal));
+            Record("Theme buttons expose all three accessible choices without duplicate titles",
+                choices==3&&appearance.OfType<TextBlock>().All(text=>text.Text!="主题"),new{choices});
+            await CaptureInspectionImage(SettingsWindow.Root,Path.Combine(Preferences.DataPath,"settings-theme.png"));
             var originalMusicWidth=Prefs.MusicWidth;Prefs.MusicWidth=340;
             SettingsWindow.InspectSettingsPage("音乐与歌词",0);SettingsWindow.InspectSettingsRefreshPreview();await Task.Delay(200);
             var previewElements=SettingsWindow.InspectSettingsElements();
@@ -224,28 +329,55 @@ public partial class App
             var previewModes=previewElements.OfType<Button>().Where(button=>AutomationProperties.GetName(button).StartsWith("音乐",StringComparison.Ordinal)&&AutomationProperties.GetName(button).EndsWith("预览",StringComparison.Ordinal)).ToArray();
             var previewModeBounds=previewModes.Select(button=>{var point=button.TransformToVisual(previewRoot).TransformPoint(new Windows.Foundation.Point());return new{point.X,point.Y,button.ActualWidth,button.ActualHeight};}).ToArray();
             var previewCapsuleRight=previewCapsule.TransformToVisual(previewRoot).TransformPoint(new Windows.Foundation.Point(previewCapsule.ActualWidth,0)).X;
+            var sample=previewElements.OfType<TextBlock>().Single(block=>block.Text=="样例");
+            Record("The example label remains visible at minimum width",sample.IsLoaded&&sample.Visibility==Visibility.Visible&&sample.ActualWidth>=20,new{sample.ActualWidth});
             Record("Maximum 340 DIP music preview stays unscaled with both mode buttons reachable at minimum size",
                 Math.Abs(previewMusic.ActualWidth-340)<.1&&previewModes.Length==2&&previewModeBounds.All(bound=>bound.X>=previewCapsuleRight+1&&bound.Y>=0&&bound.ActualWidth>=20&&bound.X+bound.ActualWidth<=previewRoot.ActualWidth+1&&bound.Y+bound.ActualHeight<=previewRoot.ActualHeight+1),
                 new{bodyWidth=previewMusic.ActualWidth,previewWidth=previewRoot.ActualWidth,previewHeight=previewRoot.ActualHeight,previewCapsuleRight,modes=previewModeBounds});
+            var source=new Track("试听曲目","设置验收","","inspection",false,0,60,null,Microsoft.UI.Colors.CadetBlue,"settings-probe");
+            Track=source;SettingsWindow.InspectSettingsRefreshPreview();await Task.Delay(100);
+            SettingsWindow.InspectInvokeButton("下一首");await Task.Delay(130);
+            var offered=sample.Text=="样例"&&SettingsWindow.InspectSettingsElements().OfType<Button>()
+                .Any(button=>AutomationProperties.GetName(button)=="回到当前歌曲"&&button.Visibility==Visibility.Visible&&button.ActualWidth>0);
+            await CaptureInspectionImage(SettingsWindow.Root,Path.Combine(Preferences.DataPath,"settings-preview-sample.png"));
+            SettingsWindow.InspectInvokeButton("回到当前歌曲");await Task.Delay(130);
+            var follows=SettingsWindow.InspectSettingsElements().OfType<Button>().Any(button=>AutomationProperties.GetName(button)=="试听曲目 · 设置验收");
+            Record("Preview next and return leave the original track untouched",offered&&follows&&ReferenceEquals(Track,source)&&!SettingsWindow.NeedsPreviewFrames,
+                new{offered,follows,SettingsWindow.NeedsPreviewFrames});
+            Track=null;
             Prefs.MusicWidth=originalMusicWidth;SettingsWindow.InspectSettingsRefreshPreview();
             SettingsWindow.InspectSettingsPage("音乐与歌词",0);await Task.Delay(150);
             var controls=SettingsWindow.InspectSettingsRangeControls();
-            controls.Single(s=>AutomationProperties.GetName(s)=="频谱响应").Value=.5+7*.1;
+            controls.Single(s=>AutomationProperties.GetName(s)=="展开页频谱响应").Value=1.9;
             await Task.Delay(350);
+            controls.Single(s=>AutomationProperties.GetName(s)=="展开页频谱响应").StartBringIntoView(
+                new BringIntoViewOptions{AnimationDesired=false,VerticalAlignmentRatio=.7});
+            await Task.Delay(300);
+            await App.CaptureInspectionImage(SettingsWindow.InspectScrollArea(),Path.Combine(Preferences.DataPath,"spectrum-settings.png"));
+            controls.Single(s=>AutomationProperties.GetName(s)=="胶囊频谱响应").Value=.5+7*.1;
+            await Task.Delay(350);
+            var units=SettingsWindow.InspectSettingsElements().OfType<TextBlock>().Select(text=>text.Text).Where(value=>value.EndsWith("逻辑像素")||value.EndsWith("×")).ToArray();
+            Record("Width uses logical pixels and both responses use multipliers",units.Contains($"{Prefs.MusicWidth} 逻辑像素")&&units.Contains($"{1.2:0.0}×")&&units.Contains($"{1.9:0.0}×"),new{units});
             SettingsWindow.InspectSettingsPage("音乐与歌词",1);await Task.Delay(150);
             SettingsWindow.InspectSettingsRangeControls().Single(s=>AutomationProperties.GetName(s)=="歌词字号").Value=Math.BitDecrement(26);
             await Task.Delay(400);
             saved=Preferences.Load();
             Record("Slider saves the displayed step without stray decimals",
-                Prefs.Sensitivity==1.2&&saved.Sensitivity==1.2&&Prefs.LyricsFontSize==26&&saved.LyricsFontSize==26,
+                Prefs.Sensitivity==1.2&&saved.Sensitivity==1.2&&saved.ExpandedResponse==1.9&&Prefs.LyricsFontSize==26&&saved.LyricsFontSize==26,
                 new{Prefs.Sensitivity,Prefs.LyricsFontSize,savedSensitivity=saved.Sensitivity,savedLyricsFontSize=saved.LyricsFontSize});
             Prefs.Spectrum=false;SettingsWindow.InspectSettingsPage("音乐与歌词",0);await Task.Delay(150);
-            var sensitivity=SettingsWindow.InspectSettingsRangeControls().Single(s=>AutomationProperties.GetName(s)=="频谱响应");
+            var sensitivity=SettingsWindow.InspectSettingsRangeControls().Single(s=>AutomationProperties.GetName(s)=="胶囊频谱响应");
             Record("Disabled spectrum also disables its response slider without losing its value",!sensitivity.IsEnabled&&Math.Abs(sensitivity.Value-1.2)<.001,new{sensitivity.IsEnabled,sensitivity.Value});
             Prefs.CoverGlow=false;SettingsWindow.InspectSettingsPage("外观",1);await Task.Delay(150);
             var colors=SettingsWindow.InspectSettingsRangeControls().Where(s=>AutomationProperties.GetName(s) is "着色浓度" or "封面饱和度").ToArray();
             Record("Disabled cover glow disables both color sliders",colors.Length==2&&colors.All(s=>!s.IsEnabled),new{count=colors.Length});
             foreach(var item in new[]{
+                (Query:"蒲氏风级",Name:"风速单位",Page:"天气",Tab:0),
+                (Query:"m/s",Name:"风速单位",Page:"天气",Tab:0),
+                (Query:"刷新列表",Name:"刷新列表",Page:"插件",Tab:0),
+                (Query:"动态光效",Name:"界面动画",Page:"外观",Tab:1),
+                (Query:"薄荷绿",Name:"强调色",Page:"外观",Tab:0),
+                (Query:"音乐",Name:"打开音乐浮窗",Page:"音乐与歌词",Tab:1),
                 (Query:"中文字体",Name:"中文字体",Page:"外观",Tab:2),
                 (Query:"显示天气胶囊",Name:"显示天气胶囊",Page:"天气",Tab:0),
                 (Query:"选择城市",Name:"选择城市 / 自动定位",Page:"天气",Tab:1),
@@ -264,6 +396,13 @@ public partial class App
                 SettingsWindow.InspectSettingsSearch(name,name);await Task.Delay(160);
                 var exact=SettingsWindow.InspectExactSetting(name,other);
                 Record($"Search focuses and highlights only {name}",exact.Focused&&exact.Highlighted&&!exact.OtherHighlighted,exact);
+                if(name=="西文字体")
+                {
+                    var position=SettingsWindow.InspectSearchPosition();
+                    Record("Font search keeps the entire card in view with a rounded inset",position.Rounded&&position.Whole,
+                        new{position.Rounded,position.Whole,position.Top,position.Bottom});
+                    await CaptureInspectionImage(SettingsWindow.Root,Path.Combine(Preferences.DataPath,"settings-font-focus.png"));
+                }
             }
             SettingsWindow.InspectOpenLongSuggestion();await Task.Delay(160);
             var longSuggestion=SettingsWindow.InspectLongSuggestion();
@@ -290,6 +429,7 @@ public partial class App
             {
                 SettingsWindow.InspectSettingsPage(page);await Task.Delay(120);
                 var layout=SettingsWindow.InspectTablessSettings();
+                if(page=="插件")Record("Renderer registration, takeover and timeout refresh plugin controls",SettingsWindow.InspectPluginStates(),new{scope="isolated registry"});
                 Record($"{page} starts at usable content without a large heading or reserved header",
                     layout.HeaderRemoved&&layout.HasContent&&layout.LargeText.Length==0,
                     new{layout.HeaderRemoved,layout.HasContent,layout.LargeText});

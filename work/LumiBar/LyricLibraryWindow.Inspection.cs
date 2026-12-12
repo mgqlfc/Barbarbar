@@ -52,7 +52,9 @@ internal sealed partial class LyricLibraryWindow
             new LyricLine(30,"Can you see the light again?")
         };
         var timed=openingLines.Concat(Enumerable.Range(0,10).Select(index=>new LyricLine(36+index*4,
-            index==9?"Last line in complete preview":$"Another verse from the bridge {index+1}"))).ToArray();
+            index==9?"Last line in complete preview":$"Another verse from the bridge {index+1}"))
+            .Select(line=>line with{Words=[new(line.Seconds,line.Seconds+1,line.Text[..5]),
+                new(line.Seconds+1,line.Seconds+3,line.Text[5..])],VocalEnd=line.Seconds+3})).ToArray();
         var initialTheme=Owner.Prefs.Theme;
         var initialTrack=Owner.Track;
         var initialAutoLyrics=Owner.Prefs.AutoLyrics;
@@ -154,7 +156,7 @@ internal sealed partial class LyricLibraryWindow
                     var score=InspectionTree(content).OfType<TextBlock>()
                         .FirstOrDefault(item=>Equals(item.Tag,"lyric-candidate-score")||
                             AutomationProperties.GetName(item)=="歌词评分详情");
-                    var fullPreview=await WaitForInspection(()=>preview.Items.Count==timed.Length&&candidates.Items.Count==3);
+                    var fullPreview=await WaitForInspection(()=>preview.Items.Count==timed.Length&&candidates.Items.Count>=3);
                     var refreshSources=FindInspectionButton(content,"刷新来源");
                     var onlineInitial=await WaitForInspection(()=>Volatile.Read(ref onlineSearches)==1&&refreshSources?.IsEnabled==true);
                     Record("打开切换歌词即查找在线来源，本地已有歌词也不跳过",onlineInitial&&fullPreview,
@@ -190,7 +192,7 @@ internal sealed partial class LyricLibraryWindow
                         InspectionTree(candidates).Any(node=>AutomationProperties.GetName(node)=="有译文"));
                     var initialTop=ScoreTop();
                     var initialScore=score?.Text??"";
-                    Record("候选同时说明排序依据与满分 100 的匹配度",initialScore.Contains("排序依据")&&initialScore.Contains("/100"),
+                    Record("现用版置顶且不对自身打分或重复锁定",initialScore.Contains("排序依据")&&initialScore.Contains("现用版")&&initialScore.Contains("未记录")&&!dialog.IsPrimaryButtonEnabled,
                         initialScore);
 
                     var initialPreviewReady=fullPreview&&await WaitForInspection(()=>VisibleLyricRows(preview)>=2);
@@ -240,8 +242,9 @@ internal sealed partial class LyricLibraryWindow
                         Math.Abs(scrolledTop-initialTop)<=1&&score?.Text==initialScore,
                         new{initialTop,scrolledTop,scoreHeight=score?.ActualHeight,scrollOffset=previewScroll?.VerticalOffset});
 
-                    if(candidates.Items.Count>=2)candidates.SelectedIndex=1;
-                    var changedSource=await WaitForInspection(()=>candidates.SelectedIndex==1&&
+                    var alternativeIndex=Array.FindIndex(candidates.Items.OfType<CandidateRow>().ToArray(),row=>row.Format=="逐行");
+                    if(alternativeIndex>0)candidates.SelectedIndex=alternativeIndex;
+                    var changedSource=await WaitForInspection(()=>alternativeIndex>0&&candidates.SelectedIndex==alternativeIndex&&
                         preview.Items.FirstOrDefault() is LineRow row&&row.Text==alternative[0].Text&&
                         score?.Text is {Length:>0} explanation&&explanation!=initialScore);
                     await Task.Delay(90);
@@ -250,6 +253,18 @@ internal sealed partial class LyricLibraryWindow
                         Math.Abs(changedTop-initialTop)<=1&&score?.Text.Contains("/100")==true,
                         new{initialTop,changedTop,initialScore,updatedScore=score?.Text,changedSource});
 
+                    var flag=FindInspectionButton(content,"标错");
+                    if(flag is {IsEnabled:true})InvokeInspectionButton(flag);
+                    var marked=await WaitForInspection(()=>FindInspectionButton(content,"撤销标错") is {IsEnabled:true}
+                        &&!dialog.IsPrimaryButtonEnabled&&Service.Library.Find(music.Key)?.ExcludedLyrics?.Length==1);
+                    await Task.Delay(100);
+                    await App.CaptureInspectionImage(content,Path.Combine(Preferences.DataPath,"candidate-flag.png"));
+                    if(marked)InvokeInspectionButton(FindInspectionButton(content,"撤销标错")!);
+                    var undone=await WaitForInspection(()=>dialog.IsPrimaryButtonEnabled&&
+                        FindInspectionButton(content,"标错") is {IsEnabled:true}&&Service.Library.Find(music.Key)?.ExcludedLyrics==null);
+                    entry=Service.Library.Find(music.Key)!;
+                    Record("标错和撤销只作用于当前候选，已锁定正文与本地候选均保留",marked&&undone&&entry.Locked&&entry.HasLyrics&&
+                        Service.Candidates(entry,default).Length>=3&&ScoreVisibleAboveLyrics(),new{marked,undone});
                     var searchTitle=InspectionTree(content).OfType<TextBox>().Single(field=>Equals(field.Header,"歌名"));
                     var originalTerms=searchTitle.Text;
                     var filledHeight=content.ActualHeight;
@@ -270,7 +285,8 @@ internal sealed partial class LyricLibraryWindow
                     var localButton=FindInspectionButton(content,"本地版本");
                     var localReady=localButton is {IsEnabled:true,ActualHeight:>0};
                     if(localReady)InvokeInspectionButton(localButton!);
-                    var reopened=await WaitForInspection(()=>dialog.IsPrimaryButtonEnabled&&
+                    var reopened=await WaitForInspection(()=>!dialog.IsPrimaryButtonEnabled&&candidates.SelectedIndex==0&&
+                        score?.Text.Contains("现用版")==true&&
                         Math.Abs(content.ActualHeight-filledHeight)<=2&&ScoreVisibleAboveLyrics()&&
                         VisibleLyricRows(preview)>=2);
                     var message=InspectionTree(content).OfType<TextBlock>().FirstOrDefault(block=>

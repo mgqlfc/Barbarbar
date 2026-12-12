@@ -64,6 +64,37 @@ internal sealed partial class LyricLibraryWindow : Window
     private readonly Button _locate=new(){Content="定位当前曲"};
     private readonly HashSet<string> _checked=new(StringComparer.Ordinal);
     private LyricLibraryEntry[] _memory=[],_shown=[];
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<LyricLibraryEntry,LibraryRowInfo> _rowInfo=new();
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _queryTimer;
+    private LyricLibraryEntry[]? _indexedSnapshot;
+    private int _indexedSort=-1;
+    private LyricLibraryEntry[] _orderedSongs=[];
+    private string[] _indexedSources=[];
+    private sealed class LibraryRowInfo(LyricLibraryEntry item)
+    {
+        public readonly string SearchText=$"{item.Title} {item.Artist} {item.Album}";
+        public readonly string Source=ShortSource(item.Source);
+        public readonly bool Timed=!item.Instrumental&&item.Lines?.Any(line=>double.IsFinite(line.Seconds))==true;
+        public readonly bool Translated=!item.Instrumental&&item.HasTranslation;
+        // Bits follow Filters. "Adjusted" is computed live because offsets are independent.
+        private int _filterMask;
+        public int FilterMask=>_filterMask!=0?_filterMask:_filterMask=BuildMask();
+        private int BuildMask()
+        {
+            if(item.Deleted)return 1<<9;
+            var bits=1;
+            if(item.Locked)bits|=1<<5;
+            if(item.Instrumental)return bits|1<<2;
+            bits|=item.HasLyrics?1<<7:1<<1;
+            if(item.DisplayAsWordTimed)bits|=1<<4;
+            else if(Timed)bits|=1<<3;
+            if(Translated)bits|=1<<8;
+            return bits;
+        }
+        public SongRow? Row;
+        public bool Adjusted;
+    }
+    private LibraryRowInfo Info(LyricLibraryEntry item)=>_rowInfo.GetValue(item,static entry=>new(entry));
     private LyricLibraryEntry? _entry;
     private TextBox? _editor;
     private TextBlock? _offsetReadout;
@@ -303,6 +334,7 @@ internal sealed partial class LyricLibraryWindow : Window
                 if(!await ConfirmDiscard())return;
                 EndEditor();ExitMultiple();ClearFeedback();
                 foreach(var request in _songArtworkRequests.Values.ToArray())request.Cancel();
+                _queryTimer?.Stop();_rowInfo.Clear();
                 foreach(var row in _songRows){row.SetArtwork(null);row.NativeArtwork=null;}
                 _artworkSlot?.ClearValue(ContentControl.ContentProperty);
                 _heroCoverImage=null;_displayedCover=null;_displayedCoverGlow=null;_displayedArtworkKey=null;
@@ -627,7 +659,16 @@ internal sealed partial class LyricLibraryWindow : Window
         _search.TextChanged+=(_,_)=>
         {
             UpdateSearchClear();
-            if(!_ignoreSelection&&!OperationInProgress)ApplyFilter();
+            if(_ignoreSelection||OperationInProgress)return;
+            if(_memory.Length<200||_search.Text.Length==0){ApplyFilter();return;}
+            if(_queryTimer==null)
+            {
+                _queryTimer=DispatcherQueue.CreateTimer();
+                _queryTimer.Interval=TimeSpan.FromMilliseconds(65);
+                _queryTimer.IsRepeating=false;
+                _queryTimer.Tick+=(_,_)=>{if(!_closed&&!OperationInProgress&&!_ignoreSelection)ApplyFilter();};
+            }
+            _queryTimer.Stop();_queryTimer.Start();
         };
         _sidebar.Children.Add(searchHost);
 
@@ -898,7 +939,13 @@ internal sealed partial class LyricLibraryWindow : Window
         _refreshing=true;
         try
         {
-            var entries=await Task.Run(()=>Service.Library.List(includeDeleted:true));
+            var load=Task.Run(()=>Service.Library.List(includeDeleted:true));
+            if(!_hasLoaded&&await Task.WhenAny(load,Task.Delay(220))!=load&&revision==_refreshRevision&&IsOpen)
+            {
+                _songsEmpty.Text="正在读取歌词库…";
+                _songEmptyPanel.Visibility=Visibility.Visible;
+            }
+            var entries=await load;
             if(revision!=_refreshRevision)return;
             if(!force&&BlocksRefresh)
             {
@@ -930,7 +977,7 @@ internal sealed partial class LyricLibraryWindow : Window
         }
         catch(Exception ex)
         {
-            if(revision==_refreshRevision&&IsOpen)Fail("读取曲库失败",ex);
+            if(revision==_refreshRevision&&IsOpen){if(!_hasLoaded)_songsEmpty.Text="未能读取歌词库，请重新打开。";Fail("读取曲库失败",ex);}
         }
         finally
         {
@@ -1033,28 +1080,40 @@ internal sealed partial class LyricLibraryWindow : Window
     private void ApplyFilter()
     {
         bool Adjusted(LyricLibraryEntry item)=>item.IsAdjusted(TrackLyricTiming.Get(Owner.Prefs.LyricsOffsets,item.Key));
-        bool HasTimed(LyricLibraryEntry item)=>!item.Instrumental&&item.Lines?.Any(line=>double.IsFinite(line.Seconds))==true;
-        bool Matches(LyricLibraryEntry item,int mode)=>mode==9?item.Deleted:!item.Deleted&&(mode switch
+        _queryTimer?.Stop();
+        bool HasTimed(LyricLibraryEntry item)=>Info(item).Timed;
+        if(!ReferenceEquals(_indexedSnapshot,_memory)||_indexedSort!=_sortMode)
         {
-            1=>!item.Instrumental&&!item.HasLyrics,2=>item.Instrumental,3=>HasTimed(item)&&!item.HasWords,
-            4=>!item.Instrumental&&item.HasWords,5=>item.Locked,6=>Adjusted(item),
-            7=>item.HasLyrics&&!item.Instrumental,8=>item.HasTranslation&&!item.Instrumental,_=>true
-        });
+            _indexedSources=_memory.Where(item=>!item.Deleted&&item.Source!=null).Select(item=>Info(item).Source)
+                .Distinct(StringComparer.Ordinal).Order().ToArray();
+            _orderedSongs=(_sortMode switch
+            {
+                1=>_memory.OrderBy(item=>item.Title,StringComparer.CurrentCultureIgnoreCase),
+                2=>_memory.OrderBy(item=>item.Artist,StringComparer.CurrentCultureIgnoreCase),
+                3=>_memory.OrderBy(item=>item.Album,StringComparer.CurrentCultureIgnoreCase),
+                _=>_memory.OrderByDescending(item=>item.Updated)
+            }).ToArray();
+            _indexedSnapshot=_memory;_indexedSort=_sortMode;
+        }
         var query=_search.Text.Trim().Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-        var sources=_memory.Where(item=>!item.Deleted).Select(item=>item.Source).OfType<string>()
-            .Select(ShortSource).Distinct(StringComparer.Ordinal).Order().ToArray();
+        var sources=_indexedSources;
         if(_sourceFilter!=null&&!sources.Contains(_sourceFilter))_sourceFilter=null;
-        var eligible=_memory.Where(item=>(_sourceFilter==null||ShortSource(item.Source)==_sourceFilter)&&
-            query.All(value=>($"{item.Title} {item.Artist} {item.Album}").Contains(value,StringComparison.CurrentCultureIgnoreCase))).ToArray();
-        var counts=Enumerable.Range(0,Filters.Length).Select(mode=>eligible.Count(item=>Matches(item,mode))).ToArray();
-        var results=eligible.Where(item=>Matches(item,_filterMode));
-        _shown=(_sortMode switch
+        var counts=new int[Filters.Length];
+        var visible=new List<LyricLibraryEntry>(_orderedSongs.Length);
+        foreach(var item in _orderedSongs)
         {
-            1=>results.OrderBy(item=>item.Title,StringComparer.CurrentCultureIgnoreCase),
-            2=>results.OrderBy(item=>item.Artist,StringComparer.CurrentCultureIgnoreCase),
-            3=>results.OrderBy(item=>item.Album,StringComparer.CurrentCultureIgnoreCase),
-            _=>results.OrderByDescending(item=>item.Updated)
-        }).ToArray();
+            var info=Info(item);
+            if(_sourceFilter!=null&&info.Source!=_sourceFilter)continue;
+            var found=true;
+            foreach(var word in query)
+                if(!info.SearchText.Contains(word,StringComparison.CurrentCultureIgnoreCase)){found=false;break;}
+            if(!found)continue;
+            var mask=info.FilterMask;
+            if(!item.Deleted&&Adjusted(item))mask|=1<<6;
+            for(var i=0;i<counts.Length;i++)counts[i]+=(mask>>i)&1;
+            if((mask&(1<<_filterMode))!=0)visible.Add(item);
+        }
+        _shown=visible.ToArray();
         var wasIgnoring=_ignoreSelection;
         _ignoreSelection=true;
         try
@@ -1084,12 +1143,16 @@ internal sealed partial class LyricLibraryWindow : Window
             var previousArtwork=_songRows.ToDictionary(row=>row.Key,StringComparer.Ordinal);
             var rows=_shown.Select(item=>
             {
+                var info=Info(item);
+                var adjusted=Adjusted(item);
+                if(info.Row is {} cached&&info.Adjusted==adjusted)return cached;
                 var source=item.Deleted?"已删除":item.Instrumental?"纯音乐":item.Source==null?
                     item.HasLyrics?"本地歌词":"缺词":ShortSource(item.Source);
-                if(item is {Deleted:false,Instrumental:false,HasWords:true})source+=" · 逐字";
+                if(item is {Deleted:false,Instrumental:false,DisplayAsWordTimed:true})source+=" · 逐字";
                 else if(item is {Deleted:false,Instrumental:false}&&HasTimed(item))source+=" · 逐行";
                 var row=new SongRow(item.Key,item.Title,item.Artist,item.Album,RecordingDetails(item),source,
-                    SongFlags(item,Adjusted(item)),item.HasTranslation&&!item.Instrumental);
+                    SongFlags(item,adjusted),info.Translated);
+                info.Adjusted=adjusted;info.Row=row;
                 if(previousArtwork.TryGetValue(item.Key,out var previous))
                 {
                     row.SetArtwork(previous.Artwork,previous.SoftArtwork);
@@ -1097,7 +1160,7 @@ internal sealed partial class LyricLibraryWindow : Window
                 }
                 return row;
             }).ToArray();
-            if(_songRows.Length!=rows.Length||_songRows.Where((old,index)=>!old.SameDisplay(rows[index])).Any()||_songs.ItemsSource==null)
+            if(_songRows.Length!=rows.Length||_songRows.Where((old,index)=>!ReferenceEquals(old,rows[index])&&!old.SameDisplay(rows[index])).Any()||_songs.ItemsSource==null)
             {
                 _songRows=rows;_songs.ItemsSource=rows;
                 UpdateSongMarkers(Owner.Track,refresh:true);
@@ -1483,11 +1546,11 @@ internal sealed partial class LyricLibraryWindow : Window
             item.Duration>0&&double.IsFinite(item.Duration)?Clock(item.Duration).Split('.')[0]:null,
             item.Deleted?"已删除":item.Instrumental?"纯音乐":item.Source==null?
                 item.HasLyrics?"本地歌词":"缺词":ShortSource(item.Source),
-            item.Locked?"已锁定":null,item.HasWords&&!item.Instrumental?"逐字":
+            item.Locked?"已锁定":null,item.DisplayAsWordTimed&&!item.Instrumental?"逐字":
                 !item.Instrumental&&HasTimedLines(item.Lines)?"逐行":null,
             !item.Instrumental?translation:null
         }.OfType<string>().ToArray();
-        var signature=tags.Append(string.Join("、",allProviders)).ToArray();
+        var signature=tags.Append(string.Join("、",allProviders)).Append(item.Adoption?.ToString()??"").ToArray();
         if(_tagLabels.SequenceEqual(signature))return;
         _tagLabels=signature;
         _detailTags.Children.Clear();
@@ -1498,6 +1561,8 @@ internal sealed partial class LyricLibraryWindow : Window
             var chip=new Border{Padding=new Thickness(7,2,7,2),CornerRadius=new CornerRadius(9),
                 Background=LyricBadgeFill(tag),Child=content};
             ToolTipService.SetToolTip(chip,caption);
+            if(item.Adoption is {} saved&&item.Source!=null&&tag==ShortSource(item.Source))
+                ToolTipService.SetToolTip(chip,$"{saved.Source} · 采用时 {saved.Percent}/100 · {saved.At.ToLocalTime():yyyy-MM-dd}\n{saved.Reason}");
             if(tag=="译文")
             {
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chip,"有译文");
@@ -1623,6 +1688,8 @@ internal sealed partial class LyricLibraryWindow : Window
             menu.Items.Add(new MenuFlyoutSeparator());
             Add(item.Locked?"取消锁定":"锁定歌词版本",current=>Change(current,current with{Locked=!current.Locked},
                 current.Locked?"已取消锁定":"已锁定歌词版本"));
+            if(item.ExcludedLyrics is {Length:>0})
+                Add("撤销本曲全部标错",current=>Change(current,current with{CacheCutoff=current.LegacyCutoff,ExcludedLyrics=null,MatchEpoch=current.MatchEpoch+1},"已撤销本曲全部标错"));
             if(item.Instrumental||item.IsAdjusted(0))Add("恢复自动匹配…",RestoreAutomatic);
             Add(item.Instrumental?"取消纯音乐标记":"标记为纯音乐",current=>ToggleInstrumental(current));
             if(item.HasLyrics||item.Locked||item.Instrumental)Add("清空歌词并重搜…",ClearForRescan);
@@ -2020,6 +2087,19 @@ internal sealed partial class LyricLibraryWindow : Window
         if(OperationInProgress||IsDirty)ShowAndActivate();
         return await ConfirmDiscard();
     }
+    internal void SettingsSaveChanged()
+    {
+        if(!IsOpen)return;
+        if(Owner.SettingsUnsaved)ShowFeedback("设置尚未保存，可在设置窗口重试。",FeedbackKind.Warning);
+        else if(_feedback.Text=="设置尚未保存，可在设置窗口重试。")ClearFeedback();
+    }
+
+    internal void NotifyUnsaved()
+    {
+        if(IsOpen&&!OperationInProgress&&_editor==null)
+            ShowFeedback("当前播放的歌词尚未保存，请在音乐浮窗点「重试保存」。",FeedbackKind.Warning);
+    }
+
     internal void LibraryChanged()
     {
         _pendingRefresh=true;

@@ -38,9 +38,12 @@ internal sealed partial class SettingsWindow
         }
         RefreshPreviewGlass();
         preview.Refresh();
+        if(preview.SourceActions!=null)_settingsTabLine.Children.Add(preview.SourceActions);
         return preview.Root;
     }
     private bool PreviewCanAnimate=>IsOpen&&AppWindow.Presenter is not OverlappedPresenter{State:OverlappedPresenterState.Minimized};
+    internal bool NeedsPreviewFrames=>_selected=="音乐与歌词"&&PreviewCanAnimate&&
+        _independentPreviews.TryGetValue(false,out var preview)&&preview.IsPlaying;
     private void UpdateIndependentPreviewActivity()
     {
         foreach(var preview in _independentPreviews.Values)preview.SetActive(PreviewCanAnimate&&preview.Root.IsLoaded);
@@ -75,6 +78,9 @@ internal sealed partial class SettingsWindow
         private readonly WeatherCapsuleVisual? _weather;
         private readonly WeatherAtmosphere? _weatherLight;
         private readonly CapsulePreviewData? _data;
+        internal bool IsPlaying=>_data?.Track?.Playing==true;
+        internal StackPanel? SourceActions {get;}
+        private readonly Button? _followCurrent;
         private readonly Button _fullButton,_liteButton;
         private readonly bool _isWeather;
         private bool _lite,_active=true;
@@ -94,7 +100,7 @@ internal sealed partial class SettingsWindow
             Root.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
             _sampleLabel.VerticalAlignment=VerticalAlignment.Center;
             _sampleLabel.Margin=new Thickness(8,0,0,0);
-            Root.Children.Add(_sampleLabel);
+            if(weather)Root.Children.Add(_sampleLabel);
             // Match the taskbar's exact 34 DIP body, 10 DIP gutter, 17 DIP clip,
             // original noise and pixel edge renderer. No Viewbox or crop.
             var material=new Border{Background=glass,Height=CapsuleGeometry.Height,Margin=new Thickness(CapsuleGeometry.Gutter,0,CapsuleGeometry.Gutter,0),VerticalAlignment=VerticalAlignment.Center,CornerRadius=new CornerRadius(CapsuleGeometry.Radius),IsHitTestVisible=false,UseLayoutRounding=false};
@@ -112,12 +118,22 @@ internal sealed partial class SettingsWindow
             {
                 _data=new();_data.Sync();_music=new(large:false,preview:_data);_body.Children.Add(_music);
                 _data.Changed+=Refresh;
+                // Keep the source and return action alongside the tabs. Even at 340 DIP
+                // the full capsule and both mode buttons retain their taskbar scale.
+                SourceActions=Ui.Row(8);
+                SourceActions.VerticalAlignment=VerticalAlignment.Center;
+                Grid.SetColumn(SourceActions,1);
+                SourceActions.Children.Add(_sampleLabel);
+                _followCurrent=SettingsButton("回到当前歌曲");
+                _followCurrent.Padding=new Thickness(8,3,8,3);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_followCurrent,"回到当前歌曲");
+                _followCurrent.Click+=(_,_)=>_data.FollowCurrent();
+                SourceActions.Children.Add(_followCurrent);
             }
             var modes=Ui.Row(2);modes.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(modes,2);
             _fullButton=ModeButton("完整",false);_liteButton=ModeButton("精简",true);
             modes.Children.Add(_fullButton);modes.Children.Add(_liteButton);Root.Children.Add(modes);
             Root.ActualThemeChanged+=(_,_)=>Refresh();
-            Root.SizeChanged+=(_,_)=>UpdateLabel();
             Refresh();SetActive(false);
         }
         private Button ModeButton(string text,bool lite)
@@ -129,7 +145,6 @@ internal sealed partial class SettingsWindow
             button.Click+=(_,_)=>{_lite=lite;Refresh();};
             return button;
         }
-        private void UpdateLabel()=>_sampleLabel.Visibility=!_isWeather&&Root.ActualWidth>0&&Root.ActualWidth<504?Visibility.Collapsed:Visibility.Visible;
         internal void SetActive(bool active)
         {
             if(_active==active)return;
@@ -142,13 +157,13 @@ internal sealed partial class SettingsWindow
         }
         internal void Refresh()
         {
-            _sampleLabel.Text=(_isWeather?App.Instance.Forecast==null:_data?.IsSample==true)?"样例":"预览";UpdateLabel();
             var light=Root.ActualTheme!=ElementTheme.Dark;
             Root.Background=Ui.Brush(light?ColorHelper.FromArgb(20,112,118,154):ColorHelper.FromArgb(30,15,20,41));
             _surface.Background=Ui.Brush(light?ColorHelper.FromArgb(55,240,246,255):ColorHelper.FromArgb(30,188,199,224));
             Ui.SelectionState(_fullButton,!_lite);Ui.SelectionState(_liteButton,_lite);
             if(_isWeather)
             {
+                _sampleLabel.Text=App.Instance.Forecast==null?"样例":"预览";
                 var forecast=App.Instance.Forecast??SampleWeather;
                 _weather!.Refresh(forecast);_weather.SetLite(_lite);
                 _weatherLight!.Update(forecast.Code,forecast.IsDay,App.Instance.Prefs.Animations&&_active);
@@ -157,7 +172,10 @@ internal sealed partial class SettingsWindow
             }
             else
             {
-                _data!.Sync();_sampleLabel.Text=_data.IsSample?"样例":"预览";_music!.SetLite(_lite);_music.Refresh();
+                _data!.Sync();
+                _sampleLabel.Text=_data.IsSample?"样例":"当前歌曲预览";
+                _followCurrent!.Visibility=_data.IsSample&&App.Instance.Track!=null?Visibility.Visible:Visibility.Collapsed;
+                _music!.SetLite(_lite);_music.Refresh();
                 _capsule.Width=(_lite?48:App.Instance.Prefs.MusicWidth)+CapsuleGeometry.Gutter*2;
                 ToolTipService.SetToolTip(_capsule,_data.IsSample?"音乐样例 · 控件仅操作预览":"当前音乐 · 控件仅操作预览");
             }

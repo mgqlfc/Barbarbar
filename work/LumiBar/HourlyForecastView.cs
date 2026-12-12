@@ -9,7 +9,7 @@ namespace LumiBar;
 /// <summary>One shared column grid aligns temperature readings, curve nodes and hourly conditions.</summary>
 internal sealed class HourlyForecastView : StackPanel
 {
-    private const double PlotHeight=52;
+    private const double PlotHeight=71;
     private readonly Canvas _chart=new(){Height=PlotHeight,HorizontalAlignment=HorizontalAlignment.Stretch,IsHitTestVisible=false};
     private readonly HourForecast[] _hours;
     internal HourlyForecastView(IReadOnlyList<HourForecast> hours)
@@ -24,10 +24,6 @@ internal sealed class HourlyForecastView : StackPanel
             var cell=Ui.Stack(3);cell.HorizontalAlignment=HorizontalAlignment.Center;
             cell.Children.Add(new WeatherGlyph(h.Code,h.IsDay,26){HorizontalAlignment=HorizontalAlignment.Center});
             var time=Ui.Tabular(Ui.Text(h.IsObservation?"现在":h.Time.ToString("HH:mm"),11,.8));time.TextWrapping=TextWrapping.NoWrap;time.HorizontalAlignment=HorizontalAlignment.Center;cell.Children.Add(time);
-            var temperature=Ui.Tabular(Ui.Text(App.Instance.Temperature(h.Temperature),13));temperature.TextWrapping=TextWrapping.NoWrap;
-            temperature.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
-            temperature.HorizontalAlignment=HorizontalAlignment.Center;
-            cell.Children.Add(temperature);
             Grid.SetColumn(cell,index);row.Children.Add(cell);
         }
         Children.Add(row);_chart.SizeChanged+=(_,_)=>Draw();ActualThemeChanged+=(_,_)=>Draw();
@@ -41,7 +37,7 @@ internal sealed class HourlyForecastView : StackPanel
         var span=Math.Max(3,high-low);
         var middle=low+(high-low)/2;
         var column=_chart.ActualWidth/_hours.Length;
-        var points=_hours.Select((h,i)=>new Point(column*(i+.5),PlotHeight/2-(h.Temperature-middle)/span*30)).ToArray();
+        var points=_hours.Select((h,i)=>new Point(column*(i+.5),44-(h.Temperature-middle)/span*30)).ToArray();
         double Ratio(int i)=>TemperaturePalette.Position(_hours[i].Temperature,low,high);
         if(points.Length>1)
         {
@@ -79,7 +75,18 @@ internal sealed class HourlyForecastView : StackPanel
             var p=points[i];var temperatureRatio=Ratio(i);
             var pointColor=Ui.Brush(TemperaturePalette.At(temperatureRatio));
             var dot=new Ellipse{Width=5,Height=5,Fill=_hours[i].IsObservation?pointColor:Ui.Brush(dark?ColorHelper.FromArgb(255,35,53,62):ColorHelper.FromArgb(255,237,248,249)),Stroke=pointColor,StrokeThickness=1.4};Canvas.SetLeft(dot,p.X-2.5);Canvas.SetTop(dot,p.Y-2.5);_chart.Children.Add(dot);
-            // The corresponding grid cell owns the only visible temperature label.
+            var label=Ui.Tabular(Ui.Text(App.Instance.Temperature(_hours[i].Temperature),12));
+            label.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+            label.TextWrapping=TextWrapping.NoWrap;
+            label.TextAlignment=TextAlignment.Center;
+            label.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+            var box=new Viewbox
+            {
+                Child=label,Width=Math.Max(1,Math.Min(label.DesiredSize.Width,column-1)),Height=19,
+                Stretch=Stretch.Uniform,Tag="hourly-temperature"
+            };
+            Canvas.SetLeft(box,p.X-box.Width/2);Canvas.SetTop(box,p.Y-25);
+            _chart.Children.Add(box);
         }
     }
 }

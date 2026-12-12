@@ -84,7 +84,7 @@ internal static class LyricTranslation
     }
 
     private static bool CanShareRecording(LyricLibraryEntry track,LyricCandidate primary,LyricCandidate donor)=>
-        !ReferenceEquals(primary.Lines,donor.Lines)&&donor.Lines.Length<=2000&&SameRecording(track,donor)&&
+        !track.Excludes(donor)&&!ReferenceEquals(primary.Lines,donor.Lines)&&donor.Lines.Length<=2000&&SameRecording(track,donor)&&
         (donor.Source!=primary.Source||donor.CatalogId==null||primary.CatalogId==null||donor.CatalogId==primary.CatalogId);
 
     internal static bool HasTranslationCoverage(LyricLibraryEntry track,LyricLine[] previous,LyricCandidate proposed)
@@ -172,6 +172,7 @@ internal static class LyricTranslation
     private static bool SameRecording(LyricLibraryEntry track,LyricCandidate candidate)
     {
         if(!double.IsFinite(track.Duration)||track.Duration<=0||!LyricMatchScore.SameVersion(track,candidate)||
+            LyricMatchScore.CreditConflict(track,candidate)||
             !LyricMatchScore.SameTitle(track.Title,candidate.Title,candidate.TitleAliases)||
             !LyricMatchScore.SameArtist(track.Artist,candidate.Artist,candidate.ArtistAliases))return false;
         return candidate.Duration is {} duration&&double.IsFinite(duration)&&duration>0?
@@ -187,7 +188,7 @@ internal static class LyricTranslation
         {
             var line=lines[index];
             if(double.IsFinite(line.Seconds)&&line.Seconds>=0&&line.Seconds<=duration+2&&
-                LyricMatchScore.Identity(line.Text) is {Length:>0} key&&!TimedLyrics.IsCredit(line.Text))
+                LyricMatchScore.Identity(line.Text) is {Length:>0} key&&!LyricMatchScore.IsHeader(line)&&!TimedLyrics.IsCredit(line.Text))
                 result.Add(new(index,line,key));
         }
         return result;

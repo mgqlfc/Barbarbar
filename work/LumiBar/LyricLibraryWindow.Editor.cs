@@ -301,7 +301,7 @@ internal sealed partial class LyricLibraryWindow
             ShowFeedback("正在保存歌词…",FeedbackKind.Progress);
             var edited=lines.ToArray();
             Task<LyricLibraryEntry> SaveAgainst(LyricLibraryEntry basis)=>Task.Run(()=>
-                Service.Library.Replace(basis,basis with{Lines=edited,Source="手动编辑",Instrumental=false,Locked=true,
+                Service.Library.Replace(basis,basis with{Lines=edited,Adoption=null,Source="手动编辑",Instrumental=false,Locked=true,
                     ManualSource=true,AutomaticMatchingRestored=false}));
             LyricLibraryEntry committed;
             try{committed=await SaveAgainst(expected);}

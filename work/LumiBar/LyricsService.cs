@@ -5,21 +5,21 @@ namespace LumiBar;
 
 internal sealed class LyricsService
 {
-    private readonly object _attemptGate=new();
-    private readonly Dictionary<(string Key,bool Words,long Epoch),DateTimeOffset> _onlineAttempts=new();
+    private readonly Dictionary<string,PendingLyricSave> _unsaved=new();
+    internal PendingLyricSave? Pending(string? key)=>key==null?null:_unsaved.GetValueOrDefault(key);
+    internal void Forget(PendingLyricSave pending)
+    {
+        if(ReferenceEquals(Pending(pending.Proposed.Key),pending))_unsaved.Remove(pending.Proposed.Key);
+    }
+    private void RememberFailure(LyricLibraryEntry? expected,LyricLibraryEntry proposed,Exception error)
+    {
+        App.Log("lyrics save",error);
+        if(_unsaved.Count>=4&&!_unsaved.ContainsKey(proposed.Key))_unsaved.Remove(_unsaved.MinBy(pair=>pair.Value.CreatedAt).Key);
+        _unsaved[proposed.Key]=new(expected,proposed);
+    }
 
-    private bool RecentlyAttempted((string Key,bool Words,long Epoch) attempt)
-    {
-        lock(_attemptGate)return _onlineAttempts.TryGetValue(attempt,out var until)&&DateTimeOffset.UtcNow<until;
-    }
-    private void MarkAttempted((string Key,bool Words,long Epoch) attempt,bool transient=false)
-    {
-        lock(_attemptGate)
-        {
-            if(_onlineAttempts.Count>=128)_onlineAttempts.Remove(_onlineAttempts.MinBy(pair=>pair.Value).Key);
-            _onlineAttempts[attempt]=DateTimeOffset.UtcNow+(transient?TimeSpan.FromSeconds(30):TimeSpan.FromHours(3));
-        }
-    }
+    private readonly LyricSourceAttempts _attempts=new();
+    private (string Key,long Epoch,LyricSourceBatch Batch,DateTimeOffset Until)? _noMatch;
 
     internal LyricLibraryStore Library {get;}=new(Path.Combine(Preferences.DataPath,"lyric-library"));
     internal LibraryArtworkCache Artwork {get;}=new();
@@ -60,12 +60,12 @@ internal sealed class LyricsService
         timelineVerified:track.TimelineVerified&&double.IsFinite(track.Duration)&&track.Duration>0);
 
     internal Task<(LyricCandidate[] Items,bool PartialFailure)> SearchCandidates(LyricLibraryEntry track,string keywords,bool online,CancellationToken ct,bool exactRecording=false)=>
-        SearchCandidates(track,new LyricSearchTerms(null,null,keywords),online,ct,exactRecording);
+        SearchCandidates(track,new LyricSearchTerms(null,null,keywords),online,ct,exactRecording,includeCurrent:false);
 
     internal async Task<(LyricCandidate[] Items,bool PartialFailure)> SearchCandidates(
-        LyricLibraryEntry track,LyricSearchTerms terms,bool online,CancellationToken ct,bool exactRecording=false)
+        LyricLibraryEntry track,LyricSearchTerms terms,bool online,CancellationToken ct,bool exactRecording=false,bool includeCurrent=true)
     {
-        var local=await Task.Run(()=>Candidates(track,terms),ct);
+        var local=await Task.Run(()=>Candidates(track,terms,includeCurrent),ct);
         if(!online)return(local,false);
         try
         {
@@ -77,10 +77,8 @@ internal sealed class LyricsService
             var (recording,exactFailed)=await exact;
             var candidates=(recording==null?remote.Items:remote.Items.Prepend(recording))
                 .DistinctBy(item=>(item.Source,item.CatalogId)).ToArray();
-            var withTranslation=candidates.Select(item=>item with{Lines=LyricTranslation.Fill(reference,item,candidates)});
-            var ordered=local.Concat(withTranslation)
-                .DistinctBy(item=>(item.Source,item.CatalogId,item.Title,item.Artist,item.Album,item.Duration,item.Lines.FirstOrDefault()?.Text))
-                .OrderByDescending(item=>LyricMatchScore.RankValue(reference,item)).Take(30).ToArray();
+            var withTranslation=candidates.Select(item=>item with{OriginalLines=item.Lines,Lines=LyricTranslation.Fill(reference,item,candidates)});
+            var ordered=LyricLocalVersions.Rank(track,reference,local.Concat(withTranslation),includeCurrent);
             return(ordered,remote.PartialFailure||exactFailed);
 
             async Task<(LyricCandidate[] Items,bool PartialFailure)> SearchCatalog()
@@ -105,63 +103,68 @@ internal sealed class LyricsService
     {
         var entry=Library.Find(key);
         if(entry==null||!LyricTranslation.Eligible(entry))return null;
-        var source=OnlineLyricCatalog.SourceName(entry.Source!)??entry.Source!;
-        var review=!preserveTiming&&LyricMatchScore.NeedsAutomaticReview(entry);
-        var wantsWords=allowWordTiming&&!preserveTiming&&
-            (!LyricMatchScore.HasWordCoverage(entry.Lines!)||LyricTranslation.HasWordTimingGaps(entry));
-        var wantsTranslation=entry.Lines!.Any(line=>double.IsFinite(line.Seconds)&&!TimedLyrics.IsCredit(line.Text)&&
-            string.IsNullOrWhiteSpace(line.Translation));
-        if(!review&&!wantsWords&&!wantsTranslation)return null;
-        var attempt=(key,wantsWords,entry.MatchEpoch);
-        if(RecentlyAttempted(attempt))return null;
-
+        var offsetRevision=App.Instance.OffsetRevision(key);
+        bool ProtectTiming()=>preserveTiming||App.Instance.OffsetRevision(key)!=offsetRevision||App.Instance.OffsetFor(key)!=0;
+        var proposed=entry;
+        var catalog=new List<LyricCandidate>();
         try
         {
-            var (catalog,partialFailure)=await OnlineLyricCatalog.Search(entry,default(LyricSearchTerms),ct,includeLrclib:review);
-            ct.ThrowIfCancellationRequested();
-            var original=new LyricCandidate(entry.Title,entry.Artist,entry.Album,entry.Duration,source,entry.Lines!);
-            var enriched=catalog.Select(item=>item with{Lines=LyricTranslation.Fill(entry,item,catalog.Append(original))}).ToArray();
-            var better=!preserveTiming?LyricMatchScore.PickCachedUpgrade(entry,enriched,allowWordTiming,review):null;
-            if(better!=null)better=ApplyWordPreference(better,allowWordTiming);
-            var lines=better?.Lines??LyricTranslation.Fill(entry,original,catalog,preserveLineBoundaries:true);
-            if(wantsWords||better!=null&&allowWordTiming)
-                lines=LyricTranslation.FillWordTiming(entry,(better??original) with{Lines=lines},catalog.Append(original));
-            var changed=!ReferenceEquals(lines,entry.Lines)&&!lines.SequenceEqual(entry.Lines!);
-            var reviewed=review&&(!partialFailure||better!=null);
-            MarkAttempted(attempt,partialFailure);
-            if(!changed&&!reviewed)return null;
-
-            ct.ThrowIfCancellationRequested();
-            var committed=Library.Replace(entry,entry with
+            for(var pass=0;pass<2;pass++)
             {
-                Lines=lines,
-                Source=better==null?entry.Source:LyricStatus(better with{Lines=lines}),
-                AutomaticMatchingRestored=better==null&&entry.AutomaticMatchingRestored,
-                AutomaticMatchRevision=reviewed?LyricMatchScore.AutomaticMatchRevision:entry.AutomaticMatchRevision
-            });
-            return changed?committed:null;
+                var needed=LyricSourceSearch.Needed(proposed,allowWordTiming,ProtectTiming());
+                var plan=_attempts.Plan(entry,needed,DateTimeOffset.UtcNow,
+                    LyricSourceSearch.WantsWords(proposed,allowWordTiming,ProtectTiming()));
+                if(plan.Sources==0)break;
+                if(plan.Delay>TimeSpan.Zero)await Task.Delay(plan.Delay,ct);
+                ct.ThrowIfCancellationRequested();
+                if(!ReferenceEquals(Library.Find(key),entry))return null;
+                var requested=plan.Sources&LyricSourceSearch.Needed(proposed,allowWordTiming,ProtectTiming());
+                if(requested==0)break;
+                var batch=await OnlineLyricCatalog.Query(entry,default,requested,ct,retryAlias:plan.Alias);
+                ct.ThrowIfCancellationRequested();
+                if(!ReferenceEquals(Library.Find(key),entry))return null;
+                _attempts.Record(entry,batch,DateTimeOffset.UtcNow,allowWordTiming&&!ProtectTiming());
+                catalog.AddRange(batch.Items);
+                proposed=LyricSourceSearch.Enrich(entry,catalog.ToArray(),batch.PartialFailure,allowWordTiming,ProtectTiming());
+                if(!batch.PartialFailure)break;
+            }
+            // A change during the retry delay also protects the original timeline.
+            if(ProtectTiming()&&catalog.Count>0)
+                proposed=LyricSourceSearch.Enrich(entry,catalog.ToArray(),true,allowWordTiming,preserveTiming:true);
+            var changed=!ReferenceEquals(proposed.Lines,entry.Lines)&&!proposed.Lines!.SequenceEqual(entry.Lines!);
+            if(!changed&&proposed.AutomaticMatchRevision==entry.AutomaticMatchRevision)return null;
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var committed=Library.Replace(entry,proposed);
+                return changed?committed:null;
+            }
+            catch(Exception ex) when(changed&&!ct.IsCancellationRequested&&ex is (IOException or UnauthorizedAccessException or InvalidDataException))
+            {
+                RememberFailure(entry,proposed,ex);
+                return proposed;
+            }
         }
         catch(Exception ex) when(!ct.IsCancellationRequested&&ex is
             (HttpRequestException or InvalidOperationException or OperationCanceledException or JsonException or InvalidDataException or IOException or UnauthorizedAccessException))
         {
-            MarkAttempted(attempt,transient:true);
             App.Trace("lyrics","optional lyric enrichment unavailable");
             return null;
         }
     }
 
     internal static LyricCandidate ApplyWordPreference(LyricCandidate item,bool allowWordTiming)=>
-        allowWordTiming||!item.Lines.Any(line=>line.Words!=null||line.VocalEnd!=null)?item:
-            item with{Lines=item.Lines.Select(line=>line with{Words=null,VocalEnd=null}).ToArray()};
+        LyricSourceSearch.ApplyWordPreference(item,allowWordTiming);
 
-    internal static string LyricStatus(LyricCandidate item)=>
-        (item.Lines.Any(LyricMatchScore.HasWordTiming)?"逐字歌词":item.Lines.Any(line=>double.IsFinite(line.Seconds))?"同步歌词":"文本歌词")+" · "+item.Source;
+    internal static string LyricStatus(LyricCandidate item)=>LyricSourceSearch.Status(item);
 
-    public async Task<(List<LyricLine> lines,string status)> Get(Track track,CancellationToken ct,bool allowOnline=true,bool browserBlocked=false,bool allowWordTiming=true)
+    public async Task<(List<LyricLine> lines,string status)> Get(Track track,CancellationToken ct,bool allowOnline=true,bool browserBlocked=false,bool allowWordTiming=true,
+        Action<List<LyricLine>,string>? onPreview=null)
     {
         browserBlocked|=MediaRules.BrowserLyricsBlocked(track.Source,track.Kind,false,track.BrowserSite);
         var video=track.Kind==PlaybackKind.Video||track.BrowserSite==BrowserMediaSite.Video;
         LyricLibraryEntry? entry=null;
+        Exception? observationFailure=null;
         try
         {
             entry=Library.Find(track.Key);
@@ -171,7 +174,7 @@ internal sealed class LyricsService
                     MediaRules.IsBrowser(track.Source)&&!entry.ConfirmedBrowserMusic))
                 entry=Observe(track);
         }
-        catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){App.Log("lyrics library",ex);}
+        catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){observationFailure=ex;App.Log("lyrics library",ex);}
         if(video||browserBlocked)
         {
             if(entry is {ExplicitlyManaged:true,Deleted:false,HasLyrics:true,Instrumental:false})
@@ -179,37 +182,60 @@ internal sealed class LyricsService
             return([],video?"当前是视频，提供播放控制":track.BrowserSite==BrowserMediaSite.Checking?
                 "正在确认发声标签页的音乐网站…":"暂时无法确认音乐网站，切回播放音乐的标签页后会重试");
         }
+        if(Pending(track.Key) is {} pending)
+        {
+            if(pending.CanResume(entry))
+            {
+                if(track.TimelineVerified)return(pending.Proposed.Lines!.ToList(),pending.Proposed.Source!);
+            }
+            else if(entry!=null)Forget(pending);
+        }
         if(entry is {Deleted:true})return([],"暂无歌词，可导入 LRC 或 TTML");
         if(entry is {Instrumental:true})return([],"纯音乐，静静听一会儿");
         if(entry is {HasLyrics:true})return(entry.Lines!.ToList(),entry.Source??"本地歌词");
         if(entry?.ExplicitlyManaged==true)return([],"已锁定歌词，可手动选择来源");
-        var legacyCutoff=entry is {MatchEpoch:>0}?entry.Updated.UtcDateTime:DateTime.MinValue;
-        var result=await Resolve(track,ct,allowOnline,allowWordTiming,legacyCutoff);
+        var legacyCutoff=entry?.LegacyCutoff.UtcDateTime??DateTime.MinValue;
+        void Preview(LyricCandidate candidate)
+        {
+            if(ct.IsCancellationRequested||!ReferenceEquals(Library.Find(track.Key),entry))return;
+            onPreview?.Invoke(candidate.Lines.ToList(),LyricStatus(candidate));
+        }
+        var result=await Resolve(track,ct,allowOnline,allowWordTiming,legacyCutoff,entry?.ExcludedLyrics,
+            entry?.MatchEpoch??0,onPreview!=null&&track.TimelineVerified?Preview:null);
         ct.ThrowIfCancellationRequested();
         var response=(result.lines,result.status);
-        if(result.matched)
-        {
-            MarkAttempted((track.Key,false,entry?.MatchEpoch??0));
-            if(allowWordTiming)MarkAttempted((track.Key,true,entry?.MatchEpoch??0));
-        }
         // A recovered clock can drive the current view and a verified online
         // match. It alone does not establish a durable recording identity.
-        if(entry==null||result.lines.Count==0||!track.TimelineVerified)return response;
+        if(result.lines.Count==0||!track.TimelineVerified)return response;
+        LyricLibraryEntry WithLyrics(LyricLibraryEntry basis)=>basis with
+        {
+            Lines=result.lines.ToArray(),Source=result.status,Adoption=result.adoption,
+            AutomaticMatchRevision=result.matched?LyricMatchScore.AutomaticMatchRevision:basis.AutomaticMatchRevision
+        };
+        if(entry==null)
+        {
+            if(observationFailure!=null&&track.Duration>0&&!string.IsNullOrWhiteSpace(track.Artist))
+                RememberFailure(null,WithLyrics(new(track.Key,track.Title,track.Artist,track.Album,track.Source,
+                    track.Duration,DateTimeOffset.UtcNow,ConfirmedBrowserMusic:MediaRules.IsBrowser(track.Source),TimelineVerified:true)),observationFailure);
+            return response;
+        }
         try
         {
-            var latest=LyricMatchCommit.Save(Library,entry,result.lines.ToArray(),result.status,result.matched,ct);
+            var latest=LyricMatchCommit.Save(Library,entry,result.lines.ToArray(),result.status,result.matched,ct,result.adoption);
             if(latest is {Deleted:true})return([],"暂无歌词，可导入 LRC 或 TTML");
             if(latest is {Instrumental:true})return([],"纯音乐，静静听一会儿");
             if(latest is {HasLyrics:true})return(latest.Lines!.ToList(),latest.Source??"本地歌词");
             if(latest?.ExplicitlyManaged==true)return([],"已锁定歌词，可手动选择来源");
             if(latest!=null&&latest.MatchEpoch!=entry.MatchEpoch)return([],"歌词已清空，可重新匹配或手动导入");
         }
-        catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException or LyricLibraryConflictException){App.Log("lyrics library",ex);}
+        catch(LyricLibraryConflictException ex){App.Log("lyrics library",ex);}
+        catch(Exception ex) when(!ct.IsCancellationRequested&&ex is (IOException or InvalidDataException or UnauthorizedAccessException))
+        {RememberFailure(entry,WithLyrics(entry),ex);}
         return response;
     }
 
-    private async Task<(List<LyricLine> lines,string status,bool matched)> Resolve(Track track,CancellationToken ct,
-        bool allowOnline,bool allowWordTiming,DateTime legacyCutoff)
+    private async Task<(List<LyricLine> lines,string status,bool matched,LyricAdoption? adoption)> Resolve(Track track,CancellationToken ct,
+        bool allowOnline,bool allowWordTiming,DateTime legacyCutoff,string[]? excluded,long epoch,Action<LyricCandidate>? preview)
     {
         var file=CacheFile(track.Key);
         var imported=CacheFile(track.Key,true);
@@ -229,41 +255,72 @@ internal sealed class LyricsService
             {
                 if(!File.Exists(entry.Path)||Stamp(entry.Path)<legacyCutoff||new FileInfo(entry.Path).Length>1024*1024)continue;
                 var parsed=LyricDocument.Parse(await File.ReadAllTextAsync(entry.Path,ct),entry.Ttml);
-                if(parsed.Count>0)return(parsed,entry.Source,false);
+                if(parsed.Count>0&&(excluded==null||!excluded.Contains(LyricDecisions.Key(new(track.Title,track.Artist,track.Album,track.Duration,entry.Source,parsed.ToArray())))))
+                    return(parsed,entry.Source,false,null);
             }
             catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
             {App.Log("local lyrics",ex);}
         }
-        var metadata=new LyricLibraryEntry(track.Key,track.Title,track.Artist,track.Album,track.Source,track.Duration,DateTimeOffset.UtcNow);
+        var metadata=new LyricLibraryEntry(track.Key,track.Title,track.Artist,track.Album,track.Source,track.Duration,DateTimeOffset.UtcNow,MatchEpoch:epoch,ExcludedLyrics:excluded);
         if(track.Duration<=0||!double.IsFinite(track.Duration))
         {
             // Display exact recording text as a preview until the player has a reliable
             // timeline. This path is read-only and never creates a guessed recording.
             if(legacyCutoff!=DateTime.MinValue||string.IsNullOrWhiteSpace(track.Title)||
                 string.IsNullOrWhiteSpace(track.Artist)||string.IsNullOrWhiteSpace(track.Album))
-                return([],allowOnline?AwaitingDuration:"自动匹配已关闭，可手动导入 LRC / TTML",false);
+                return([],allowOnline?AwaitingDuration:"自动匹配已关闭，可手动导入 LRC / TTML",false,null);
             var exact=await Task.Run(()=>LyricLibraryStore.PreviewRecordings(metadata,Library.List(includeDeleted:true)),ct);
             ct.ThrowIfCancellationRequested();
             if(exact is [{Deleted:false,Instrumental:false,HasLyrics:true} cached]&&ReferenceEquals(Library.Find(cached.Key),cached))
-                return(LyricMatchScore.WithoutTiming(cached.Lines!),"文本预览 · "+(cached.Source??"本地歌词"),false);
-            if(exact is [{Instrumental:true,Deleted:false}])return([],"纯音乐，静静听一会儿",false);
-            if(exact is [{Deleted:true}])return([],"暂无歌词，可导入 LRC 或 TTML",false);
+                return(LyricMatchScore.WithoutTiming(cached.Lines!),"文本预览 · "+(cached.Source??"本地歌词"),false,null);
+            if(exact is [{Instrumental:true,Deleted:false}])return([],"纯音乐，静静听一会儿",false,null);
+            if(exact is [{Deleted:true}])return([],"暂无歌词，可导入 LRC 或 TTML",false,null);
             if(exact.Length!=0||!allowOnline)
-                return([],allowOnline?AwaitingDuration:"自动匹配已关闭，可手动导入 LRC / TTML",false);
+                return([],allowOnline?AwaitingDuration:"自动匹配已关闭，可手动导入 LRC / TTML",false,null);
             try
             {
                 var (candidates,_)=await OnlineLyricCatalog.Search(metadata,default(LyricSearchTerms),ct);
-                if(LyricMatchScore.PickTextPreview(metadata,candidates) is {} preview)
-                    return(LyricMatchScore.WithoutTiming(preview.Lines),"文本预览 · "+preview.Source,false);
+                if(LyricMatchScore.PickTextPreview(metadata,candidates) is {} textPreview)
+                    return(LyricMatchScore.WithoutTiming(textPreview.Lines),"文本预览 · "+textPreview.Source,false,null);
             }
             catch(Exception ex) when(!ct.IsCancellationRequested&&ex is
                 (HttpRequestException or OperationCanceledException or JsonException or InvalidDataException))
             {App.Trace("lyrics","text preview source unavailable");}
-            return([],AwaitingDuration,false);
+            return([],AwaitingDuration,false,null);
         }
-        if(!allowOnline)return([],"自动匹配已关闭，可手动导入 LRC / TTML",false);
-        var (winner,status)=await MatchOnline(metadata,allowWordTiming,ct);
-        return(winner?.Lines.ToList()??[],status,winner!=null);
+        if(!allowOnline)return([],"自动匹配已关闭，可手动导入 LRC / TTML",false,null);
+        var revision=App.Instance.OffsetRevision(track.Key);
+        var protect=App.Instance.OffsetFor(track.Key)!=0;
+        LyricCandidate? first=null;
+        void Show(LyricCandidate candidate)
+        {
+            first=candidate;
+            preview?.Invoke(candidate);
+        }
+        var previous=_noMatch is {} pending&&pending.Key==track.Key&&pending.Epoch==epoch&&
+            pending.Until>DateTimeOffset.UtcNow?pending.Batch:null;
+        _noMatch=null;
+        var batch=await OnlineLyricCatalog.Query(metadata,default,previous?.Failed??LyricSource.All,ct,
+            preview==null?null:Show,retryAlias:previous?.Alias,allowWordTiming:allowWordTiming);
+        ct.ThrowIfCancellationRequested();
+        if(previous!=null)
+            batch=batch with{Requested=LyricSource.All,Items=previous.Items.Concat(batch.Items).ToArray(),
+                Instrumental=previous.Instrumental||batch.Instrumental,Mismatch=previous.Mismatch||batch.Mismatch};
+        var (winner,status)=SelectOnline(metadata,allowWordTiming,batch,keepExisting:false);
+        var preserve=first!=null&&(protect||App.Instance.OffsetRevision(track.Key)!=revision||App.Instance.OffsetFor(track.Key)!=0);
+        if(first!=null&&preserve)
+        {
+            winner=first with{Lines=LyricTranslation.Fill(metadata,first,batch.Items,preserveLineBoundaries:true)};
+            status=LyricStatus(winner);
+        }
+        if(winner!=null)
+        {
+            if(previous!=null)_attempts.Record(metadata,previous,DateTimeOffset.UtcNow,allowWordTiming&&!preserve);
+            _attempts.Record(metadata,batch,DateTimeOffset.UtcNow,allowWordTiming&&!preserve);
+        }
+        else if(previous==null&&status==SourcesTemporarilyUnavailable)
+            _noMatch=(track.Key,epoch,batch,DateTimeOffset.UtcNow+TimeSpan.FromSeconds(15));
+        return(winner?.Lines.ToList()??[],status,winner!=null,winner==null?null:LyricAdoption.Capture(metadata,winner));
     }
 
     internal const string AwaitingDuration="暂未确认歌曲时长，恢复后会自动匹配歌词";
@@ -272,37 +329,22 @@ internal sealed class LyricsService
     internal static async Task<(LyricCandidate? Winner,string Status)> MatchOnline(
         LyricLibraryEntry metadata,bool allowWordTiming,CancellationToken ct,bool keepExisting=false)
     {
-        async Task<(LyricCandidate? Candidate,bool Instrumental,bool Mismatch)> Exact()
-        {
-            try{return await OnlineLyricCatalog.FindLrclib(metadata,ct);}
-            catch(Exception ex) when(!ct.IsCancellationRequested&&ex is
-                (HttpRequestException or OperationCanceledException or JsonException or InvalidDataException))
-            {return default;}
-        }
-        async Task<(LyricCandidate[] Items,bool PartialFailure)> Search()
-        {
-            try{return await OnlineLyricCatalog.Search(metadata,default(LyricSearchTerms),ct);}
-            catch(Exception ex) when(!ct.IsCancellationRequested&&ex is
-                (HttpRequestException or OperationCanceledException or JsonException or InvalidDataException))
-            {return ([],true);}
-        }
+        var batch=await OnlineLyricCatalog.Query(metadata,default,LyricSource.All,ct);
+        return SelectOnline(metadata,allowWordTiming,batch,keepExisting);
+    }
 
-        var exactTask=Exact();
-        var searchTask=Search();
-        await Task.WhenAll(exactTask,searchTask);
-        ct.ThrowIfCancellationRequested();
-        var exact=exactTask.Result;
-        var (catalog,partial)=searchTask.Result;
-        var pool=exact.Candidate is {} primary?catalog.Prepend(primary):catalog.AsEnumerable();
-        var distinct=pool.DistinctBy(item=>(item.Source,item.CatalogId,item.Title,item.Artist,item.Album,item.Duration,
+    private static (LyricCandidate? Winner,string Status) SelectOnline(LyricLibraryEntry metadata,
+        bool allowWordTiming,LyricSourceBatch batch,bool keepExisting)
+    {
+        var distinct=batch.Items.DistinctBy(item=>(item.Source,item.CatalogId,item.Title,item.Artist,item.Album,item.Duration,
             item.Lines.FirstOrDefault()?.Text)).ToArray();
         var cached=keepExisting&&metadata.Lines is {Length:>0} previous
             ?new LyricCandidate(metadata.Title,metadata.Artist,metadata.Album,metadata.Duration,
-                OnlineLyricCatalog.SourceName(metadata.Source??"")??"LRCLIB",previous)
+                OnlineLyricCatalog.SourceName(metadata.Source??"")??"LRCLIB",previous,SavedKey:metadata.Adoption?.Key)
             :null;
         var donors=cached==null?distinct:distinct.Append(cached).ToArray();
         var enriched=distinct.Select(item=>item with{Lines=LyricTranslation.Fill(metadata,item,donors)});
-        if(exact.Instrumental)enriched=enriched.Where(item=>LyricMatchScore.Compare(metadata,item).Percent>=95);
+        if(batch.Instrumental)enriched=enriched.Where(item=>LyricMatchScore.Compare(metadata,item).Percent>=95);
         var winner=keepExisting&&metadata.HasLyrics
             ?LyricMatchScore.PickCachedUpgrade(metadata,enriched.ToArray(),allowWordTiming,review:true)
             :LyricMatchScore.PickAutomatic(metadata,enriched,allowWordTiming);
@@ -315,9 +357,9 @@ internal sealed class LyricsService
         }
         var status=keepExisting&&metadata.HasLyrics&&distinct.Any(item=>LyricMatchScore.Compare(metadata,item).Automatic)
             ?"没有找到综合评分更高的歌词，继续使用当前版本":
-            exact.Instrumental?"纯音乐，静静听一会儿":
-            partial?SourcesTemporarilyUnavailable:
-            exact.Mismatch?"歌词版本不匹配，可导入正确的 LRC / TTML":
+            batch.Instrumental?"纯音乐，静静听一会儿":
+            batch.PartialFailure?SourcesTemporarilyUnavailable:
+            batch.Mismatch?"歌词版本不匹配，可导入正确的 LRC / TTML":
             "暂时没有匹配的歌词，可导入 LRC / TTML";
         return(null,status);
     }
@@ -329,7 +371,7 @@ internal sealed class LyricsService
         var source=ttml?"本地 TTML 歌词":"本地 LRC 歌词";
         var entry=Observe(track);
         LyricLibraryEntry Store(LyricLibraryEntry current)=>
-            Library.Replace(current,current with{Lines=lines.ToArray(),Source=source,Locked=true,Instrumental=false,
+            Library.Replace(current,current with{Lines=lines.ToArray(),Adoption=null,Source=source,Locked=true,Instrumental=false,
                 Deleted=false,ManualSource=true,AutomaticMatchingRestored=false});
         try{return Store(entry);}
         catch(InvalidOperationException)
@@ -340,7 +382,7 @@ internal sealed class LyricsService
         }
     });
 
-    internal LyricCandidate[] Candidates(LyricLibraryEntry track,LyricSearchTerms search)
+    internal LyricCandidate[] Candidates(LyricLibraryEntry track,LyricSearchTerms search,bool includeCurrent=true)
     {
         var candidates=new List<LyricCandidate>();
         foreach(var (path,ttml,source) in new[]
@@ -352,7 +394,7 @@ internal sealed class LyricsService
         {
             try
             {
-                if(!File.Exists(path)||track.MatchEpoch>0&&File.GetLastWriteTimeUtc(path)<track.Updated.UtcDateTime||
+                if(!File.Exists(path)||File.GetLastWriteTimeUtc(path)<track.LegacyCutoff.UtcDateTime||
                     new FileInfo(path).Length>1024*1024)continue;
                 var lines=LyricDocument.Parse(File.ReadAllText(path),ttml);
                 candidates.Add(new(track.Title,track.Artist,track.Album,track.Duration,source,lines.ToArray()));
@@ -365,11 +407,11 @@ internal sealed class LyricsService
         {
             if(entry.Key==track.Key||!entry.HasLyrics||entry.Instrumental)continue;
             if(terms.Length>0&&!terms.All(word=>($"{entry.Title} {entry.Artist} {entry.Album}").Contains(word,StringComparison.CurrentCultureIgnoreCase)))continue;
-            var candidate=new LyricCandidate(entry.Title,entry.Artist,entry.Album,entry.Duration,entry.Source??"本地歌词",entry.Lines!);
+            var candidate=new LyricCandidate(entry.Title,entry.Artist,entry.Album,entry.Duration,entry.Source??"本地歌词",entry.Lines!,SavedKey:entry.Adoption?.Key);
             if(terms.Length==0&&LyricMatchScore.Compare(reference,candidate).Percent<65)continue;
             candidates.Add(candidate);
         }
-        return candidates.OrderByDescending(candidate=>LyricMatchScore.RankValue(reference,candidate)).Take(30).ToArray();
+        return LyricLocalVersions.Rank(track,reference,candidates,includeCurrent);
     }
 
     internal LyricLibraryEntry Clear(LyricLibraryEntry entry,bool forRescan=false)

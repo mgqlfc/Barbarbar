@@ -22,8 +22,8 @@ public partial class App
 
         const string title="City Lights";
         const string artist="LumiBar Ensemble, Skylight Quartet and The Silver Lake Orchestra";
-        const string translationFirst="灯光穿过夜色洒在静静的海面上，";
-        const string translationSecond="我们沿着河堤慢慢回到熟悉的家";
+        const string translationFirst="灯光映照在夜色中静静的海面上";
+        const string translationSecond="远处城市灯火星星点点渐渐朦胧";
         const string translation=translationFirst+translationSecond;
         const string interludeOriginal="Letters from the window drift across the rooftops and disappear into the evening";
         const string following="The stars stay above the oldest bridge while we wait for the tide to bring us home";
@@ -295,8 +295,8 @@ public partial class App
 
             var interlude=await View("interlude",18);
             Record("interlude shows the next lyric and following line with three dots",
-                interlude.Dots&&Has(interlude.Text,"original",interludeOriginal)&&
-                Has(interlude.Text,"secondary",following),interlude);
+                interlude.Dots&&Begins(interlude.Text,"original",interludeOriginal)&&
+                interludeOriginal.StartsWith(string.Join(" ",LyricTexts(interlude.Text)),StringComparison.Ordinal),interlude);
             var interludeLater=await WaitInCountdown("late interlude",18,21.6);
             Record("both overflowing lyrics stay at the start in the interlude while the dots advance",
                 interludeLater.Dots&&interlude.DotsLeft==interludeLater.DotsLeft&&interludeLater.DotFill>interlude.DotFill&&
@@ -370,6 +370,27 @@ public partial class App
             var detailHwnd=WinRT.Interop.WindowNative.GetWindowHandle(MusicWindow);
             Record("opening the normal music detail brings the title and artist back",
                 MusicWindow.IsOpen&&Native.IsWindowVisible(detailHwnd)&&IsMetadata(withDetails.Text),withDetails);
+            var more=(Button)typeof(MusicWindow).GetField("_moreButton",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(MusicWindow)!;
+            var options=(MenuFlyout)more.Flyout;
+            options.ShowAt(more);
+            await Task.Delay(320);
+            static string MenuLabel(MenuFlyoutItemBase item)=>item switch
+            {
+                MenuFlyoutSubItem sub=>sub.Text,ToggleMenuFlyoutItem toggle=>toggle.Text,
+                MenuFlyoutItem command=>command.Text,_=>"|"
+            };
+            var labels=options.Items.Select(MenuLabel).ToArray();
+            var groups=options.Items.OfType<MenuFlyoutSubItem>().ToArray();
+            var openMenu=VisualTreeHelper.GetOpenPopupsForXamlRoot(more.XamlRoot)
+                .Where(p=>p.IsOpen).Select(p=>p.Child).OfType<FrameworkElement>()
+                .FirstOrDefault(p=>VisibleTree(p).Any(item=>ReferenceEquals(item,options.Items[0])));
+            Record("music flyout groups display, lyric sources, playback and close, with ellipses on all secondary surfaces",
+                openMenu!=null&&labels.SequenceEqual(new[]{"显示全部歌词","歌词同步…","|","选择歌词来源…","导入歌词…","歌词管理…","|","播放选项…","音乐设置…","|","关闭音乐浮窗"})&&
+                groups.Length==2&&groups[0].Items.Select(MenuLabel).Contains("输入偏移秒数…")&&
+                groups[1].Items.Select(MenuLabel).SequenceEqual(new[]{"从头播放","系统音量…"})&&
+                options.Items[^1].ActualHeight>0,new{labels,openMenu?.ActualHeight});
+            if(openMenu!=null)await CaptureInspectionImage(openMenu,Path.Combine(Preferences.DataPath,"music-more.png"));
+            options.Hide();await Task.Delay(180);
             var withDetailSeek=await View("track position changed while detail remains visible",31.4);
             Record("the capsule stays in metadata mode when position changes behind detail",
                 IsMetadata(withDetailSeek.Text),withDetailSeek);
@@ -401,7 +422,7 @@ public partial class App
             {
                 double start=i*6;
                 var text=$"Test line {i+1}";
-                return new LyricLine(start,text,[new(start,start+5,text)],start+5,Translation:$"测试译文 {i+1}");
+                return new LyricLine(start,text,[new(start,start+5,text)],start+5,Translation:i==4?null:$"测试译文 {i+1}");
             }).ToList();
             Lines=focusRows;
             Track=track with{Position=18.5};
@@ -413,33 +434,51 @@ public partial class App
             var rowField=typeof(MusicWindow).GetField("_lineViews",BindingFlags.Instance|BindingFlags.NonPublic)
                 ??throw new InvalidOperationException("Music flyout lyric rows unavailable");
             double[] RowOpacities()=>((List<FrameworkElement>)rowField.GetValue(MusicWindow)!)
-                .Select(row=>(double)ElementCompositionPreview.GetElementVisual(row).Opacity).ToArray();
+                .Select(row=>(double)ElementCompositionPreview.GetElementVisual(VisibleTree(row).OfType<KaraokeLyricLine>().Single()).Opacity).ToArray();
             MusicWindow.UpdatePosition();
             var darkFocus=RowOpacities();
+            bool NeutralInk(double opacity,int current=3)
+            {
+                var rows=(List<FrameworkElement>)rowField.GetValue(MusicWindow)!;
+                var block=(int i)=>VisibleTree(rows[i]).OfType<KaraokeLyricLine>().First().Children.OfType<TextBlock>().First();
+                var active=(block(current).Foreground as SolidColorBrush)?.Color;
+                var next=(block(current+1).Foreground as SolidColorBrush)?.Color;
+                return active is {} a&&next is {} b&&a.R==b.R&&a.G==b.G&&a.B==b.B&&Math.Abs(a.A-b.A*opacity)<1;
+            }
+            var neutralDark=NeutralInk(.61);
             var flyoutSpectrum=VisibleTree(MusicWindow.Body).OfType<SpectrumBackdrop>().Single();
             MusicWindow.UpdateSpectrum(peaks);
             var darkSpectrumOpacity=flyoutSpectrum.Opacity;
+            var testDots=new[]{new LyricCountdownView(true),new LyricCountdownView(false)};
+            foreach(var dot in testDots){MusicWindow.Body.Children.Add(dot);dot.SetProgress(.5);}
+            bool NeutralDots(byte expected)=>testDots.All(view=>view.Children.OfType<Grid>().Count(g=>
+                g.Children[1] is Microsoft.UI.Xaml.Shapes.Ellipse {Fill:SolidColorBrush b}&&
+                b.Color.R==expected&&b.Color.G==expected&&b.Color.B==expected)==3);
+            await Task.Delay(80);
+            var whiteDots=NeutralDots(255);
             Prefs.Theme="Light";
             ApplyTheme(true);
             await Task.Delay(150);
             var lightFocus=RowOpacities();
             MusicWindow.UpdateSpectrum(peaks);
             var lightSpectrumOpacity=flyoutSpectrum.Opacity;
+            Record("expanded intro and interlude dots follow neutral theme ink",whiteDots&&NeutralDots(0),new{whiteDots,blackDots=NeutralDots(0)});
+            foreach(var dot in testDots)MusicWindow.Body.Children.Remove(dot);
             bool Near(double a,double b)=>Math.Abs(a-b)<.004;
             Record("expanded karaoke separates the sung row from its neighbors with a gentle falloff in both themes",
                 darkFocus.Length==7&&lightFocus.Length==7&&Near(darkFocus[3],1)&&Near(lightFocus[3],1)&&
-                Near(darkFocus[2],.70)&&Near(lightFocus[2],.62)&&
+                neutralDark&&NeutralInk(.54)&&Near(darkFocus[2],.61)&&Near(lightFocus[2],.54)&&
                 Near(lightFocus[2],lightFocus[4])&&Near(lightFocus[1],lightFocus[5])&&
-                Near(lightFocus[0],.54)&&Near(lightFocus[6],lightFocus[0])&&Near(darkFocus[0],.62),
-                new{darkFocus,lightFocus});
+                Near(lightFocus[0],.41)&&Near(lightFocus[6],lightFocus[0])&&Near(darkFocus[0],.48),
+                new{darkFocus,lightFocus,neutralDark,neutralLight=NeutralInk(.54)});
             var host=VisibleTree(MusicWindow.Root).OfType<FadingLyricsHost>().Single();
             var mask=typeof(FadingLyricsHost).GetField("_mask",BindingFlags.Instance|BindingFlags.NonPublic)
                 ?.GetValue(host) as CompositionLinearGradientBrush
                 ??throw new InvalidOperationException("Music flyout lyric mask unavailable");
             var fade=mask.ColorStops.Select(stop=>new{stop.Offset,stop.Color.A}).ToArray();
             Record("only the top and bottom masks soften further while the clear center keeps its strength",
-                fade.Length==14&&fade[0].A==0&&fade[^1].A==0&&fade[1].A==122&&fade[^2].A==122&&
-                fade[2].A==153&&fade[^3].A==153&&fade[5].A==244&&fade[8].A==244&&
+                fade.Length==14&&fade[0].A==0&&fade[^1].A==0&&fade[1].A==92&&fade[^2].A==92&&
+                fade[2].A==125&&fade[^3].A==125&&fade[5].A==241&&fade[8].A==241&&
                 fade[6].A==255&&fade[7].A==255&&fade[1].Offset*host.ActualHeight<=7.1&&
                 (1-fade[^2].Offset)*host.ActualHeight<=7.1&&
                 fade.Zip(fade.Skip(1),(a,b)=>a.Offset<=b.Offset).All(ordered=>ordered),
@@ -449,10 +488,43 @@ public partial class App
                 flyoutBars.Shapes.OfType<CompositionSpriteShape>().Any(bar=>
                     bar.Geometry is CompositionRoundedRectangleGeometry shape&&shape.Size.Y>0);
             Record("the stronger light theme spectrum paints over lyrics but stays behind the playback controls",
-                Near(darkSpectrumOpacity,.34)&&Near(lightSpectrumOpacity,.50)&&hasFlyoutBars&&!flyoutSpectrum.IsHitTestVisible&&
+                Near(darkSpectrumOpacity,.60)&&Near(lightSpectrumOpacity,.70)&&hasFlyoutBars&&!flyoutSpectrum.IsHitTestVisible&&
                 layers.IndexOf(flyoutSpectrum)==layers.IndexOf(host)+1&&
                 Canvas.GetZIndex(flyoutSpectrum)>Canvas.GetZIndex(host)&&layers.IndexOf(flyoutSpectrum)<layers.Count-1,
                 new{darkSpectrumOpacity,lightSpectrumOpacity,hasFlyoutBars});
+            Prefs.Animations=true;
+            bool stable=true;
+            foreach(var at in new[]{24.01,30.01})
+            {
+                Track=track with{Position=at};
+                MusicWindow.UpdatePosition();
+                int activeIndex=(int)(at/6);
+                foreach(var ms in new[]{0,80,160})
+                {
+                    if(ms!=0)await Task.Delay(ms);
+                    stable&=NeutralInk(.54,activeIndex)&&Near(RowOpacities()[activeIndex],1);
+                }
+            }
+            Record("animated handoff keeps pending letters neutral for single and bilingual rows",stable,new{stable});
+            // Exercise real Windows file contention in the isolated profile. No online lyrics or user data.
+            var retryTrack=track with{Key=Guid.NewGuid().ToString("N")};
+            var sampleEntry=Lyrics.Observe(retryTrack);
+            var path=Path.Combine(Preferences.DataPath,"lyric-library",LyricLibraryStore.FileToken(sampleEntry.Key)+".json");
+            AtomicStore.Write(LyricLibraryStore.CacheFile(Preferences.DataPath,sampleEntry.Key),"[00:01]Local test line");
+            Track=retryTrack;
+            using(var locked=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            {
+                var local=await Lyrics.Get(retryTrack,CancellationToken.None,allowOnline:false);
+                PublishLyrics(local.lines,local.status);
+                await RetryLyricSave();
+                Record("isolated write failure keeps the lyrics and exposes retry",
+                    Lines.Count==1&&Lyrics.Pending(sampleEntry.Key)!=null&&MediaStatus==LyricSaveError&&
+                    VisibleTree(MusicWindow.Body).OfType<TextBlock>().Any(t=>t.Text=="重试保存"),new{count=Lines.Count});
+            }
+            await RetryLyricSave();
+            Record("retry persists the lyrics and clears both save warnings",Lyrics.Pending(sampleEntry.Key)==null&&
+                MediaStatus==""&&Lyrics.Library.Find(sampleEntry.Key)?.HasLyrics==true&&
+                !VisibleTree(MusicWindow.Body).OfType<TextBlock>().Any(t=>t.Text=="重试保存"),new{count=Lines.Count});
             MusicWindow.HideImmediately();
             Lines=lines;
             Track=track;
@@ -591,6 +663,105 @@ public partial class App
                 (!CanAnimate()||Row(fallEnd.Text,"original").Follow>Row(fallStart.Text,"original").Follow+5&&
                     Row(fallEnd.Text,"secondary").Progress>Row(fallStart.Text,"secondary").Progress+.25),new{fallStart,fallEnd});
 
+            const string fastWords="Letters from the window drift across the rooftops and disappear into the evening";
+            const string fastMeaning="远方的灯火在窗外渐渐熄灭我们沿着寂静的河岸走过熟悉的路口走向远处的星光";
+            Lines=[new(3,fastWords,[new(3,5,fastWords)],5,fastMeaning),new(5,"Next line")];
+            await View("fast bilingual start",3);
+            var views=new List<(double Time,string First,string Second)>();
+            var songClock=System.Diagnostics.Stopwatch.StartNew();
+            while(songClock.Elapsed.TotalSeconds<2)
+            {
+                var time=songClock.Elapsed.TotalSeconds;
+                Jump(3+time);
+                var snapshot=Snapshot("fast lyric");
+                views.Add((time,Row(snapshot.Text,"original").Text,Row(snapshot.Text,"secondary").Text));
+                await Task.Delay(28);
+            }
+            var sung=views.Select(v=>v.First).Distinct().ToArray();
+            Record("fast karaoke splits into complete phrases and translation keeps independent phrasing",
+                views.Count>15&&sung.Length is 2 or 3&&string.Join(" ",sung)==fastWords&&
+                string.Concat(views.Select(v=>v.Second).Distinct())==fastMeaning,new{frames=views.Count,sung,translated=views.Select(v=>v.Second).Distinct()});
+            Jump(3.01);await Task.Delay(175);
+            var rewound=Snapshot("fast lyric after rewind");
+            Record("rewind starts both views at the first word",Row(rewound.Text,"original").Follow<1&&
+                Row(rewound.Text,"secondary").Progress<.01,rewound);
+            const string slowWords="落日悄悄越过安静山岗照亮晚风和小舟";
+            Lines=[new(2,slowWords,[new(2,8,slowWords)],8),new(8,"Next line")];
+            var slowEnd=await View("gentle karaoke near the end",7.98);
+            Jump(2.001);await Task.Delay(175);
+            var slowBack=Snapshot("slow karaoke rewind to the first glyph");
+            Record("slow lyrics rewind to the start without sliding back for a second",
+                !CanAnimate()||Row(slowEnd.Text,"original").Follow>3&&Row(slowBack.Text,"original").Follow<1,
+                new{slowEnd,slowBack});
+            Lines=[new(3,fastWords,VocalEnd:5,Translation:fastMeaning),new(5,"Next line")];
+            var rapidStart=await View("untimed words in a rapid line",3.02);
+            var rapidEnd=await View("end of a rapid translated LRC",4.99);
+            Record("fast LRC completes both independent phrase sequences",
+                Begins(rapidStart.Text,"original",fastWords)&&fastWords.EndsWith(Row(rapidEnd.Text,"original").Text)&&
+                Row(rapidEnd.Text,"original").Text!=fastWords&&fastMeaning.EndsWith(Row(rapidEnd.Text,"secondary").Text),new{rapidStart,rapidEnd});
+            Lines=[new(3,"Come home",VocalEnd:5,Translation:fastMeaning),new(5,"Next line")];
+            var cnStart=await View("only translation needs phrases",3.01);
+            var cnMid=await View("middle Chinese phrase",3.98);
+            var cnEnd=await View("final Chinese phrase",4.96);
+            Record("a short original stays still when a Chinese translation has natural phrases",
+                Has(cnStart.Text,"original","Come home")&&Has(cnEnd.Text,"original","Come home")&&
+                Row(cnStart.Text,"secondary").Text=="远方的灯火在窗外渐渐熄灭"&&
+                Row(cnMid.Text,"secondary").Text=="我们沿着寂静的河岸"&&
+                Row(cnEnd.Text,"secondary").Text=="走过熟悉的路口走向远处的星光"&&
+                new[]{cnStart,cnMid,cnEnd}.All(v=>PagesFit(v.Text)),new{cnStart,cnMid,cnEnd});
+            const string lineA="We met in Paris in the rain,";
+            const string lineB="we left London on a train";
+            const string transA="我们初次在雨中的Paris相遇，";
+            const string transB="随后坐上列车告别了熟悉的London";
+            Lines=[new(3,lineA+lineB,[new(3,4.0,lineA),new(4.4,5,lineB)],5,transA+transB),new(5,"Next line")];
+            var pairA=await View("late in the first bilingual phrase",4.32);
+            var pairB=await View("at the next real vocal onset",4.46);
+            Record("verified bilingual phrases switch together on the singer's timing",
+                LyricTexts(pairA.Text).SequenceEqual(new[]{lineA,transA})&&
+                LyricTexts(pairB.Text).SequenceEqual(new[]{lineB,transB}),new{pairA,pairB});
+            Lines=[new(3,lineA+lineB,VocalEnd:5,Translation:transB+"，"+transA),new(5,"Next line")];
+            var reversed=await View("inverted translation order",4.8);
+            Record("inverted bilingual order never pairs the wrong half",Has(reversed.Text,"secondary",transB+"，"+transA),reversed);
+            const string opaque="永不消逝的天际线旁那座沉默无声的小小车站映入朦胧夜色中";
+            Lines=[new(3,opaque,VocalEnd:5,Translation:fastMeaning),new(5,"Next line")];
+            var intact=await View("unbreakable original",4.7);
+            Record("a long unbroken original remains intact during independent translation phrases",
+                LyricTexts(intact.Text).SequenceEqual(new[]{opaque,"走过熟悉的路口走向远处的星光"}),intact);
+            const string head="Nailed by something cute, ";
+            const string tail="I tear it out with microsurgical precision.";
+            const string one="可爱如你 牢牢地吸引着我，";
+            const string two="我小心翼翼 用显微外科般的精准度";
+            const string three="才将我与你剥离 才能侥幸挣脱";
+            Lines=[new(48.13,head+tail,[new(48.13,48.67,"Nailed "),new(48.67,48.88,"by "),new(48.88,49.36,"something "),
+                new(49.36,49.66,"cute"),new(double.NaN,double.NaN,", "),new(49.66,49.81,"I "),
+                new(49.81,50.14,"tear "),new(50.14,50.26,"it "),new(50.26,50.56,"out "),
+                new(50.56,50.77,"with "),new(50.77,51.91,"microsurgical "),new(51.91,55.84,"precision"),
+                new(double.NaN,double.NaN,".")],55.84,one+two+" "+three),
+                new(55.84,"Next song line")];
+            var partA=await View("long translation before subject change",49.659);
+            var partB=await View("long translation after subject change",49.8);
+            var partC=await View("long final sustained word",54.9);
+            Record("Long translated lyrics split even when a held final word lowers the average speed",
+                LyricTexts(partA.Text).SequenceEqual(new[]{head.TrimEnd(),one})&&
+                LyricTexts(partB.Text).SequenceEqual(new[]{tail,two})&&
+                LyricTexts(partC.Text).SequenceEqual(new[]{tail,three}),new{partA,partB,partC});
+            var sought=Row(partC.Text,"original");
+            Record("A forward seek exposes the sung word inside the viewport",
+                !CanAnimate()||sought.HighlightedWidth-sought.Follow<=sought.ViewportWidth,sought);
+            await View("replay long translation from vocal start",48.13);
+            var continuous=new List<string>();
+            var replay=System.Diagnostics.Stopwatch.StartNew();
+            var replayFrames=0;
+            while(replay.Elapsed.TotalSeconds<7.7)
+            {
+                Jump(48.13+replay.Elapsed.TotalSeconds);
+                var visibleMeaning=Snapshot("sustained vocal replay").Text.Where(t=>t.Tag=="capsule-secondary").ToArray();
+                if(visibleMeaning.Length==1&&continuous.LastOrDefault()!=visibleMeaning[0].Text)continuous.Add(visibleMeaning[0].Text);
+                replayFrames++;
+                await Task.Delay(33);
+            }
+            Record("Continuous replay stays in order through a sustained ending",
+                replayFrames>90&&continuous.SequenceEqual(new[]{one,two,three}),new{replayFrames,continuous});
             Lines=[];
             var unavailable=await View("no available lyrics",9);
             Record("lyrics loading or empty data keep title and artist visible",
