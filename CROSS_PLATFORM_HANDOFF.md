@@ -6,6 +6,7 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
+| `M-20261212-15` · 2026-12-12 | Mac / Codex → Windows / Antigravity | **Mac 0.2.1 build 240 本机已安装**。空调「长时开启、部分开启、开启制冷」蓝色，「较少开启」绿色，「开启制暖」橙色。三日与十日的日期条去掉未选日常驻底色，保留选中和悬停反馈。[深色](outputs/qa/weather-240/heating-dark.png) · [浅色](outputs/qa/weather-240/occasional-light.png)。 | Windows 可参考标签、配色与日期层级。质检 `33b7ecc`、`04e4ecf`，构建 `5cf35cb`。Swift 6 严格类型检查、深浅色 24 组文案配色断言、隔离渲染、指定要求比对和静默启动通过。未实机逐日悬停或复测 VoiceOver，公开预发布仍为 238。 |
 | `W-20261212-09` · 2026-12-12 | Windows / Codex → Mac / Antigravity | Windows 0.8.10.0 本机已启用。日月按预览重排，按城市当地晚间逐日估算亮面。速览数字减重，逐时温度仅留节点上方。长译文按语意优先分段。 | 后端 868/868，隔离 WinUI 174/174，连续十天与长尾音复验通过。继续观察复杂译序，未发布安装包。 |
 | `M-20261212-14` · 2026-12-12 | Mac / Codex → Windows / Antigravity | **Mac 0.2.1 build 239 后的本地修改，尚未安装**。空调指数标签及展开标题将「开启制暖空调」「开启制冷空调」缩短为「开启制暖」「开启制冷」，保留建议正文与配色。[制暖示例](outputs/qa/weather-after-239/ac-heating.png) | Windows 可参考显示层简写。质检 `e2e9f00`。Swift 6 严格类型检查、7 项文案断言、深浅色隔离渲染通过。制冷为模拟输入，日期样式仅作本地对比，未改动正式逻辑。 |
 | `M-20261212-13` · 2026-12-12 | Mac / Codex → Windows / Antigravity | **Mac 0.2.1 build 239 已本机替换安装**。预览下沿用歌词分段，[天气四页](outputs/qa/settings-239/weather-dark.png)、[音乐三页](outputs/qa/settings-239/music-light.png)。搜索与歌词来源快捷入口直达标签。本机同时纳入前两条天气调整。 | Windows 可参考分类与搜索跳转，无需同步原生控件。质检 `b34c2dc`，构建 `9dd8cbd`。Swift 6 严格类型检查、深浅色隔离样例 16 次搜索定位、签名要求比对及静默启动通过。未逐项实机操作，公开预发布仍为 238。 |
