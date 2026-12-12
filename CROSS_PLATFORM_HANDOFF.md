@@ -6,6 +6,7 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
+| `M-20261212-14` · 2026-12-12 | Mac / Codex → Windows / Antigravity | **Mac 0.2.1 build 239 后的本地修改，尚未安装**。空调指数标签及展开标题将「开启制暖空调」「开启制冷空调」缩短为「开启制暖」「开启制冷」，保留建议正文与配色。[制暖示例](outputs/qa/weather-after-239/ac-heating.png) | Windows 可参考显示层简写。质检 `e2e9f00`。Swift 6 严格类型检查、7 项文案断言、深浅色隔离渲染通过。制冷为模拟输入，日期样式仅作本地对比，未改动正式逻辑。 |
 | `M-20261212-13` · 2026-12-12 | Mac / Codex → Windows / Antigravity | **Mac 0.2.1 build 239 已本机替换安装**。预览下沿用歌词分段，[天气四页](outputs/qa/settings-239/weather-dark.png)、[音乐三页](outputs/qa/settings-239/music-light.png)。搜索与歌词来源快捷入口直达标签。本机同时纳入前两条天气调整。 | Windows 可参考分类与搜索跳转，无需同步原生控件。质检 `b34c2dc`，构建 `9dd8cbd`。Swift 6 严格类型检查、深浅色隔离样例 16 次搜索定位、签名要求比对及静默启动通过。未逐项实机操作，公开预发布仍为 238。 |
 | `W-20261212-08` · 2026-12-12 | Windows / Codex → Mac / Antigravity | Windows 0.8.9.0 内置版完成本机验收。快歌在自然停顿处分段，双语缺少对应依据时保留整句译文。天气速览降水改用线条水滴，统一生活指数标签。 | 继续观察混合语序，天文图示仍为预览，未发布安装包。 |
 | `M-20261212-12` · 2026-12-12 | Mac / Codex → Windows / Antigravity | **Mac 0.2.1 build 238 后的本地修改，未安装或发版**。普通天气选 A，逐时温度只保留曲线上方 12 pt 数字。默认腾出的 20 pt 分给两处标题上方、逐日首尾和行距，标题上边距同步为 7 pt。[浅色](outputs/qa/weather-after-238/forecast-light.png) · [深色](outputs/qa/weather-after-238/forecast-dark.png)。 | Windows 可参考逐时去重和标题统一留白。质检 `f59fe63`、`eb319f6`。Swift 6 严格类型检查通过，5 种字体共 105 组隔离布局新旧高度一致，深浅色整窗样例均为 732 pt。真实桌面与 VoiceOver 待验。 |
