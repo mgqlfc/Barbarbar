@@ -1,0 +1,76 @@
+name: Mac 0.2.1 preview 241
+on:
+  push:
+    branches: [codex/macos-preview-241]
+    paths: [.github/workflows/macos-preview-241.yml]
+permissions:
+  contents: read
+env:
+  SOURCE: 455c82d06da12c819b7f1507202a513750fb40f6
+  IMAGE: LumiBar-0.2.1-241-macOS-arm64.dmg
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Build Apple silicon preview
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          xcrun --sdk macosx --show-sdk-version
+          brew install media-control
+          LUMIBAR_SIGN_IDENTITY=- LUMIBAR_MEDIA_CONTROL_ROOT="$(brew --prefix media-control)" bash work/LumiBarMac/build.sh "$RUNNER_TEMP/build"
+          app="$RUNNER_TEMP/build/LumiBar.app"
+          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = 241
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.lumibar.macos
+          test -x "$app/Contents/Resources/media-control/bin/media-control"
+          codesign --verify --strict "$app"
+          bash work/LumiBarMac/package.sh "$RUNNER_TEMP/build" "$RUNNER_TEMP/$IMAGE"
+          hdiutil verify "$RUNNER_TEMP/$IMAGE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-241
+          path: ${{ runner.temp }}/${{ env.IMAGE }}
+          if-no-files-found: error
+          retention-days: 3
+  prerelease:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-241
+      - name: Publish Mac pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum "$IMAGE" > "$IMAGE.sha256"
+          cat > notes.md <<'NOTES'
+          ## LumiBar for Mac 0.2.1 · Build 241
+
+          适用于搭载 Apple 芯片、运行 macOS 27 或更高版本的 Mac。下载下方的 **LumiBar-0.2.1-241-macOS-arm64.dmg**，打开后将 LumiBar 拖入「应用程序」。更新前请先退出旧版。
+
+          ### 从 Preview 238 更新
+
+          - **更容易找到设置。** 天气和音乐设置分别拆为四个和三个标签页。搜索某个选项会直接跳到对应位置。
+          - **逐时气温读一次就够了。** 气温只显示在曲线上方，五日预报的行距更宽，天气窗口高度保持不变。
+          - **更快查看生活建议。** 穿衣、运动置顶，其他指数直接列出，点开可读完整建议。空调提示缩短为四字，修正了「不舒适」等标签的配色。
+          - **当前选项更醒目。** 气象趋势和日期按钮平时只为当前选项保留底色，鼠标移上去时显示淡底。
+
+          ### 安装须知
+
+          这是临时签名的预发布版，未经 Apple 公证。macOS 可能拦截首次打开，签名变化也可能需要重新授权。遇到拦截时请保留系统安全设置，并在 [Issues](https://github.com/mgqlfc/LumiBar-public/issues) 反馈。
+
+          启动后在菜单栏右键点击天气或音乐胶囊即可打开设置。可下载同名 `.sha256` 文件核对安装包。
+          NOTES
+          gh release create macos-v0.2.1-preview.241 "$IMAGE" "$IMAGE.sha256" --target "$SOURCE" --title "LumiBar for Mac 0.2.1 · Preview 241" --prerelease --latest=false --notes-file notes.md
