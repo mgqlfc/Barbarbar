@@ -1,8 +1,8 @@
-# LumiBar for Mac
+# Barbarbar(Universal Serial Bars) · Mac 安装指南
 
 **[下载 Mac 安装包（DMG）](https://github.com/mgqlfc/LumiBar-public/releases/download/macos-v0.2.1-preview.241/LumiBar-0.2.1-241-macOS-arm64.dmg)** · [预发布说明](https://github.com/mgqlfc/LumiBar-public/releases/tag/macos-v0.2.1-preview.241) · [SHA-256 校验文件](https://github.com/mgqlfc/LumiBar-public/releases/download/macos-v0.2.1-preview.241/LumiBar-0.2.1-241-macOS-arm64.dmg.sha256)
 
-0.2.1 · Build 241 预发布版，适用于搭载 Apple 芯片且运行 macOS 27 或更高版本的 Mac。
+本指南适用于搭载 Apple 芯片、运行 macOS 27 或更高版本的 Mac。0.2.1 · Build 241 发布于更名前，下载和安装时看到的应用名称仍是 **LumiBar**。
 
 ## 从 238 更新到 241
 

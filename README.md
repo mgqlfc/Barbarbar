@@ -1,6 +1,8 @@
-# LumiBar
+# Barbarbar(Universal Serial Bars)
 
-LumiBar 把天气、音乐和同步歌词带到 Windows 任务栏和 Mac 菜单栏。看一眼气温，随手换首歌，想看更多时再展开详情。
+Barbarbar 把天气、音乐控制和同步歌词放在 Windows 任务栏和 macOS 菜单栏。看一眼气温，随手换首歌，点开胶囊就能查预报、看歌词。
+
+项目原名 **LumiBar**。下方两个预发布版发布于更名前，安装包和应用仍显示 LumiBar。
 
 ## 下载安装包
 
@@ -19,7 +21,7 @@ LumiBar 把天气、音乐和同步歌词带到 Windows 任务栏和 Mac 菜单�
 
 - **看天气。** 胶囊显示当前天气和温度。悬停看速览，点开查预报、空气质量和天气预警。可以收藏常看的城市，也能用当前位置查天气。
 - **控制正在播放的音乐。** 查看封面和曲目信息，播放、暂停或切歌。播放器支持时，可以在详情里拖动进度。
-- **跟着歌词一起唱。** LumiBar 会从多个来源匹配歌词，有逐字时间轴就随唱词高亮，有译文就能一起显示。
+- **跟着歌词一起唱。** Barbarbar 会从多个来源匹配歌词，有逐字时间轴就随唱词高亮，有译文就能一起显示。
 - **整理自己的歌词库。** 在歌词管理里查看匹配结果、选用其他版本、编辑或导入歌词，并单独调整每首歌的同步时间。改好的歌词可以导出。
 - **按习惯调整外观。** 独立控制天气和音乐胶囊是否显示，还可以调整字体、明暗主题和光效。
 
@@ -40,3 +42,7 @@ LumiBar 把天气、音乐和同步歌词带到 Windows 任务栏和 Mac 菜单�
 [反馈问题](https://github.com/mgqlfc/LumiBar-public/issues) · [Mac 构建说明](https://github.com/mgqlfc/LumiBar-public/blob/codex/macos-port/work/LumiBarMac/README.md#构建)
 
 制作者 Ma Guanqun · Codex · Antigravity
+
+## 独立声明
+
+Barbarbar（Universal Serial Bars）是一款独立的天气与音乐桌面组件，与 USB Implementers Forum（USB-IF）无任何关联、授权或赞助关系。
