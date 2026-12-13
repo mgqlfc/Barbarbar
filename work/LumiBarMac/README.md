@@ -1,12 +1,12 @@
 # Barbarbar for Mac
 
-**[下载 Barbarbar 244 预发布版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.244/Barbarbar-0.2.2-244-macOS-arm64.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.244)
+**[下载 Barbarbar 245 预发布版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.245/Barbarbar-0.2.2-245-macOS-arm64.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.245)
 
-0.2.2 · Build 244 预发布版适用于 Apple 芯片和 macOS 27 或更高版本。安装包使用临时签名，未经 Apple 公证。
+0.2.2 · Build 245 预发布版适用于 Apple 芯片和 macOS 27 或更高版本。安装包使用临时签名，未经 Apple 公证。
 
 Barbarbar 的 macOS 27 客户端。音乐和天气在系统菜单栏用一组相邻的紧凑圆角胶囊。音乐显示小封面，右侧在播放时显示频谱，暂停时显示播放键。悬停时，胶囊下方的小卡显示曲目信息。天气显示彩色天气图标和温度。天气详情沿用原版彩色天气图标、局部柔光、逐时温度曲线和逐日温差条。天气与歌词浮窗采用 SwiftUI 的 Liquid Glass。原版图集和 Geist 从仓库内复用，中文默认跟随 macOS 系统字体。天气保留三列速览和完整预报，歌词页保留上下渐隐、封面柔光、底部频谱和播放进度。
 
-这是更名后的首个 Mac 预发布版。新版采用原生分层 USB 图标，右键菜单以彩色简脸标出设置入口。关于页支持搜索旧名和独立声明。从 LumiBar 升级前，请先退出旧版并将旧应用移出「应用程序」。
+设置侧栏的三个功能页分别为天气Bar、音乐Bar、卡拉OKBar。逐字歌词匹配时会忽略明确的片尾制作署名与录音编码。网易云逐字时间轴不可用时，会尝试同一曲目的逐行歌词。
 
 [查看 macOS 更新记录](CHANGELOG.md) · [Mac ↔ Windows / Antigravity 对接表](../../CROSS_PLATFORM_HANDOFF.md)
 
