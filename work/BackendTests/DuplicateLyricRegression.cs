@@ -164,6 +164,97 @@ internal static class DuplicateLyricRegression
             gate.Read(true,true,At(199.013,32,7),7000).Duration==0&&
             gate.Read(true,true,At(199.013,33,8),8000).Duration==0,
             "A verified previous song continuing at the same pace remains blocked even after fast polling ends");
+
+        // Replay the observed 4.255 s lead, two rapid skips, then a paused snapshot.
+        gate.Read(false,false,At(200.053,191),0);
+        gate.Read(true,true,At(200.053,191.4,.4),400);
+        gate.Read(true,true,At(84,0,1),1000);
+        var early=gate.Read(true,true,At(84,3.674,4.674),4674);
+        check(early.Duration==200.053&&!early.UseTimeline,
+            "A restarted 84 s clock must not attach to the outgoing title at 3.674 s");
+        gate.Read(true,false,At(84,4.255,5.255),5255);
+        check(gate.Read(true,true,At(84,4.62,5.62),5620) is {Duration:84,UseTimeline:true}&&gate.IsVerified,
+            "A title 4.255 s behind the new clock still receives its own duration");
+        gate.Read(true,true,At(90.08,0,26.36),26360);
+        gate.Read(true,true,At(90.08,.365,26.725),26725);
+        gate.Read(true,false,At(90.08,1.083,27.443),27443);
+        check(gate.Read(true,true,At(90.08,1.5,27.86),27860).Duration==90.08&&gate.IsVerified,
+            "A quick skip following a delayed title confirms the 90.08 s song");
+        gate.Read(true,true,At(84,0,29.525),29525);
+        gate.Read(true,true,At(84,.367,29.892),29892);
+        gate.Read(true,false,At(84,1.103,30.628),30628);
+        gate.Read(true,true,At(84,1.5,31.025),31025);
+        var paused=At(84,37.89,67.415) with{Playing=false};
+        check(gate.Read(true,true,paused,67415) is {Duration:84,UseTimeline:true}&&gate.IsVerified&&
+            gate.Read(true,true,paused,72415).Duration==84,
+            "Returning to 84 s preserves the paused 37.89 s position and duration");
+
+        void StartLead()
+        {
+            gate.Read(false,false,At(200.053,191),0);
+            gate.Read(true,true,At(200.053,191.4,.4),400);
+            gate.Read(true,true,At(84,0,1),1000);
+        }
+        StartLead();
+        var interim=gate.Read(true,true,At(84,6.6,7.6),7600);
+        check(interim is {Duration:84,UseTimeline:true,Status:MediaTimelineStatus.Recovered}&&
+            !gate.IsVerified&&!MediaRules.CanObserveLyrics(interim.Duration,PlaybackKind.Music,false,gate.IsVerified),
+            "A clock-only restart can recover display without persisting lyrics under the old title");
+        var stop=At(84,7,8) with{Playing=false};
+        check(gate.Read(true,false,stop,8000).Duration==0&&gate.Read(true,true,stop,8400).Duration==84&&gate.IsVerified,
+            "A paused title can claim a previously observed restart after the display hold");
+        StartLead();
+        check(gate.Read(true,true,At(84,16,17),17000).Status==MediaTimelineStatus.Recovered&&!gate.IsVerified,
+            "A sampling gap beyond the handoff window never verifies the incoming clock for the outgoing title");
+        StartLead();
+        gate.Read(true,true,At(84,6.6,7.6),7600);
+        check(gate.Read(true,false,At(84,1,2),8000).Duration==0&&
+            gate.Read(true,true,At(84,1,2),8400).Duration==0&&
+            gate.Read(true,true,stop,8500).Duration==0&&gate.Read(true,true,stop,8900).Duration==84&&gate.IsVerified,
+            "A late title rejects repeated stale samples until the latest observed clock catches up");
+        StartLead();
+        gate.Read(true,true,At(84,6.6,7.6),7600);
+        gate.Read(true,false,default,7900);
+        check(gate.Read(true,true,stop,8000).Duration==0&&gate.Read(true,true,stop,8400).Duration==84&&gate.IsVerified,
+            "An empty timeline on the title event does not erase a paused handoff");
+
+        gate.Read(false,false,At(90.08,0),0);
+        gate.Read(true,true,At(90.08,.365,.365),365);
+        gate.Read(true,false,At(90.08,1.083,1.083),1083);
+        gate.Read(true,true,At(90.08,1.8,1.8),1800);
+        gate.Read(true,true,At(84,0,2),2000);
+        check(gate.Read(true,true,At(84,.367,2.367),2367).Duration==0&&
+            gate.Read(true,false,At(84,1.103,3.103),3103).Duration==0&&
+            gate.Read(true,true,At(84,1.5,3.5),3500).Duration==84&&gate.IsVerified,
+            "A second skip during fast retries cannot attach the next clock to a just-started song");
+        gate.Read(false,false,At(90.08,0),0);
+        gate.Read(true,true,At(90.08,.365,.365),365);
+        gate.Read(true,false,At(84,0,1),1000);
+        check(gate.Read(true,true,At(84,.4,1.4),1400).Duration==84&&gate.IsVerified,
+            "A quick skip with simultaneous metadata and timeline still confirms in 350 ms");
+
+        gate.Read(false,false,At(90.08,0),0);
+        gate.Read(true,true,At(90.08,.365,.365),365);
+        gate.Read(true,false,At(90.08,1.083,1.083),1083);
+        gate.Read(true,true,At(90.08,8,8),8000);
+        gate.Read(true,true,At(84,0,9),9000);
+        check(gate.Read(true,true,At(84,.367,9.367),9367).Duration==0&&
+            gate.Read(true,false,At(84,1.103,10.103),10103).Duration==0&&
+            gate.Read(true,true,At(84,1.5,10.5),10500).Duration==84&&gate.IsVerified,
+            "An already blocked title cannot steal a new clock on the 350 ms fast path");
+        StartLead();
+        gate.Read(true,true,At(200.053,192.3,1.3),1300);
+        check(gate.Read(true,false,At(200.053,193,2),2000).Duration==0&&
+            gate.Read(true,true,At(200.053,197,6),6000).Duration==0,
+            "A withdrawn clock lead cannot validate the outgoing song under another title");
+        StartLead();
+        gate.Read(true,true,At(84,6.6,7.6),7600);
+        gate.Reset();
+        gate.Read(false,false,At(84,16,8),8000);
+        gate.Read(true,true,At(84,16.4,8.4),8400);
+        check(gate.Read(true,false,At(84,17,9),9000).Duration==0&&
+            gate.Read(true,true,At(84,18,10),10000).Duration==0,
+            "Reset discards a clock lead across sessions");
     }
 
     private static void LegacyDisplay(Action<bool,string> check)

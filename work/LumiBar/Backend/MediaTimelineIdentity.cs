@@ -18,6 +18,10 @@ internal sealed class MediaTimelineIdentity
 {
     private const double DurationJitter=.75;
     private const int NewTrackSettleMs=350,DurationOnlySettleMs=3500,WrapEvidenceMs=1450,FastRetryMs=4000;
+    private const int ClockLeadHoldMs=6500,ClockLeadExpiryMs=15000;
+    private const double DurationCorrectionSeconds=3;
+    private (MediaTimelineReading Outgoing,MediaTimelineReading Incoming,long Since)? _clockLead;
+    private MediaTimelineReading _handoffFloor;
     private const int RecoverySamples=3;
     private const double RecoverySpanSeconds=1.5;
     private const int RecoverySpanMs=1000,RecoveryMaxGapMs=5000;
@@ -29,7 +33,7 @@ internal sealed class MediaTimelineIdentity
     private int _recoverySamples;
     private double _duration;
     private long _candidateSince,_transitionSince,_wrapSeenAt,_recoveryFirstAt,_recoveryLastAt;
-    private bool _waiting,_recovered;
+    private bool _waiting,_recovered,_sawPreviousClock;
     internal bool IsVerified=>_duration>0&&!_recovered;
 
     internal static bool SameDuration(double first,double second)=>double.IsFinite(first)&&first>0&&
@@ -45,7 +49,18 @@ internal sealed class MediaTimelineIdentity
         {
             // Duration and metadata arrive in separate notifications. A changed title
             // can still carry the last accepted timeline, or a candidate from a fast skip.
-            if(_duration>0)
+            // The player may send the new clock several seconds before its title.
+            // Compare the late title with the outgoing clock, even if the incoming
+            // one has already been exposed for display under the old metadata.
+            _handoffFloor=default;
+            if(_clockLead is {} lead&&now-lead.Since<=ClockLeadExpiryMs&&
+                (!reading.HasDuration||SameDuration(reading.Duration,lead.Incoming.Duration)))
+            {
+                _previous=lead.Outgoing;
+                _handoffFloor=lead.Incoming;
+                _previousCandidate=default;
+            }
+            else if(_duration>0)
             {
                 if(_recovered){_previousCandidate=_accepted;_previous=default;}
                 else
@@ -59,11 +74,13 @@ internal sealed class MediaTimelineIdentity
                 _previous=default;
                 if(_candidate is {} candidate)_previousCandidate=candidate;
             }
+            _clockLead=null;
             _accepted=_beforeWrap=default;
             _duration=0;
             _recovered=false;
             _candidate=null;
             ResetRecovery();
+            _sawPreviousClock=false;
             _waiting=true;
             _transitionSince=now;
         }
@@ -73,6 +90,19 @@ internal sealed class MediaTimelineIdentity
             _candidate=null;
             ResetRecovery();
             return new(_duration,false,MediaTimelineStatus.MissingDuration);
+        }
+        if(_waiting&&_handoffFloor.HasClock&&(!reading.HasClock||Older(reading,_handoffFloor)))
+        {
+            _candidate=null;
+            return new(_duration,false,MediaTimelineStatus.OutOfOrder);
+        }
+        if(_clockLead is {} pending)
+        {
+            // Expiry limits handoff to a new title. A gap in polling never proves
+            // that this clock belongs to the old title.
+            if(Older(reading,pending.Incoming))return new(_duration,false,MediaTimelineStatus.OutOfOrder);
+            if(!SameDuration(reading.Duration,pending.Incoming.Duration))_clockLead=null;
+            else if(reading.HasClock)_clockLead=(pending.Outgoing,reading,pending.Since);
         }
         if(SameDuration(_duration,reading.Duration))
         {
@@ -94,6 +124,7 @@ internal sealed class MediaTimelineIdentity
         {
             _candidate=null;
             ResetRecovery();
+            _sawPreviousClock=true;
             return new(_duration,false,MediaTimelineStatus.PreviousClock);
         }
         if(_waiting&&NeedsProvisionalProof(reading,_previousCandidate))
@@ -115,6 +146,15 @@ internal sealed class MediaTimelineIdentity
 
         if(_candidate is not {} sample||!SameDuration(sample.Duration,reading.Duration)||Older(reading,sample))
         {
+            // A blocked title can also precede another rapid skip. Guard the
+            // first seconds of playback without delaying ordinary title-first events.
+            var prior=_duration>0?_accepted:_previous;
+            var established=_duration>0||(_waiting&&_sawPreviousClock&&!_handoffFloor.HasClock&&
+                (now-_transitionSince>=FastRetryMs||prior.Position is >=0 and <=3));
+            if(established&&prior.HasDuration&&prior.HasClock&&reading.HasClock&&!Older(reading,prior)&&
+               Math.Abs(prior.Duration-reading.Duration)>DurationCorrectionSeconds&&
+               reading.HasPosition&&reading.Position<=ClockLeadHoldMs/1000d)
+                _clockLead=(prior,reading,now);
             _candidate=reading;
             _candidateSince=now;
             return new(_duration,false,MediaTimelineStatus.Stabilizing);
@@ -122,6 +162,12 @@ internal sealed class MediaTimelineIdentity
 
         // Windows delivers the timeline and metadata independently. A new
         // duration alone must not replace the outgoing title's confirmed clock.
+        if(_clockLead!=null)
+        {
+            if(now-_candidateSince<ClockLeadHoldMs)return new(_duration,false,MediaTimelineStatus.Stabilizing);
+            // A possible switch can update the display, never the outgoing lyric library entry.
+            return Accept(reading,sample.Duration,MediaTimelineStatus.Recovered);
+        }
         var settleFor=_duration>0?DurationOnlySettleMs:NewTrackSettleMs;
         if(now-_candidateSince<settleFor)return new(_duration,false,MediaTimelineStatus.Stabilizing);
         return Accept(reading,sample.Duration,MediaTimelineStatus.Confirmed);
@@ -192,6 +238,9 @@ internal sealed class MediaTimelineIdentity
 
     internal void Reset()
     {
+        _clockLead=null;
+        _handoffFloor=default;
+        _sawPreviousClock=false;
         _accepted=_previous=_previousCandidate=_beforeWrap=default;
         _candidate=null;
         _duration=0;
