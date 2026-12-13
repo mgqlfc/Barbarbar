@@ -1,0 +1,84 @@
+name: Mac 0.2.2 preview 244
+on:
+  push:
+    branches: [codex/macos-preview-244]
+    paths: [.github/workflows/macos-preview-244.yml]
+permissions:
+  contents: read
+env:
+  SOURCE: 4425865ecf0ee153863ece5378e0a9c8d5eb4a0d
+  IMAGE: Barbarbar-0.2.2-244-macOS-arm64.dmg
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Build Apple silicon preview
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          xcrun --sdk macosx --show-sdk-version
+          brew install media-control
+          LUMIBAR_SIGN_IDENTITY=- LUMIBAR_MEDIA_CONTROL_ROOT="$(brew --prefix media-control)" bash work/LumiBarMac/build.sh "$RUNNER_TEMP/build"
+          app="$RUNNER_TEMP/build/Barbarbar.app"
+          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = 244
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.lumibar.macos
+          test -x "$app/Contents/Resources/media-control/bin/media-control"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 0.2.2
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = Barbarbar
+          test "$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist")" = Barbarbar
+          test -s "$app/Contents/Resources/Assets.car"
+          test -s "$app/Contents/Resources/BarbarbarTray.png"
+          codesign --verify --strict "$app"
+          bash work/LumiBarMac/package.sh "$RUNNER_TEMP/build" "$RUNNER_TEMP/$IMAGE"
+          hdiutil verify "$RUNNER_TEMP/$IMAGE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-244
+          path: ${{ runner.temp }}/${{ env.IMAGE }}
+          if-no-files-found: error
+          retention-days: 3
+  prerelease:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-244
+      - name: Publish Mac pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum "$IMAGE" > "$IMAGE.sha256"
+          cat > notes.md <<'NOTES'
+          ## Barbarbar(Universal Serial Bars) · Mac 0.2.2（244）
+
+          **下载 [Barbarbar-0.2.2-244-macOS-arm64.dmg](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.244/Barbarbar-0.2.2-244-macOS-arm64.dmg)** · Apple 芯片 · macOS 27 或更高版本
+
+          这是 LumiBar 更名后的首个 Mac 预发布版。天气和音乐胶囊仍在菜单栏，Lumi 歌词仍贴着屏幕顶部。
+
+          ### 从 241 更新
+
+          - 换上歪头金属 USB 和琥珀玻璃底座。新图标支持浅色、深色和透明外观。右键点击胶囊，彩色小脸旁边就是「Barbarbar 设置…」。
+          - 关于页保留版本、制作人和项目入口，新增可复制的独立声明。搜索 LumiBar 可以找到关于页，搜索 USB-IF、授权或赞助可直接定位声明。
+          - 项目现已迁至 [mgqlfc/Barbarbar](https://github.com/mgqlfc/Barbarbar)。应用标识、设置与歌词库路径不变，仍识别旧版导出的 TTML 歌词。
+
+          ### 安装与升级
+
+          1. 升级请先退出旧版并保留备份。旧应用名为 `LumiBar.app`，请先将它移出「应用程序」，避免两个版本同时启动。无需删除设置或歌词库。
+          2. 打开 DMG，把 `Barbarbar.app` 拖入「应用程序」，推出磁盘映像后从「应用程序」启动。
+          3. 默认静默启动。要打开设置，请右键点击菜单栏胶囊，或在应用运行时再次打开它。
+
+          此预发布版使用临时签名，未经 Apple 公证。系统可能拦截首次打开或要求重新授权。遇到问题请保留系统安全设置，并在 [Issues](https://github.com/mgqlfc/Barbarbar/issues) 附上 macOS 版本与提示。可用同名 `.sha256` 文件核对安装包。
+          NOTES
+          gh release create macos-v0.2.2-preview.244 "$IMAGE" "$IMAGE.sha256" --target "$SOURCE" --title "Barbarbar for Mac 0.2.2 · Preview 244" --prerelease --latest=false --notes-file notes.md
