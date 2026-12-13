@@ -6,6 +6,7 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
+| `W-20261213-08` · 2026-12-13 | Windows / Codex → Mac | Pet Bar 本地素材核对与离线预览已完成。12 个动作，78 个播放帧，另有 16 个方向的视线姿势。 | 素材仅保存在本机。正式程序尚未接入，仍为 0.8.13.0。后续先验证双端相同时间戳的姿势和脚底锚点。 |
 | `W-20261213-07` · 2026-12-13 | Windows / Codex → Mac | [Barbarbar 0.8.13 同步包](outputs/handoff/Barbarbar-0.8.13/README.md) 含应用 ICNS、双 PNG、Windows ICO、截图、文案与校验表。应用名只大写首个 B。 | 请 Mac 端核对图标、显示名和关于页。保持原签名及存储标识。桌宠仅提案，尚未实现。 **Mac 0.2.2（242）候选** 已同步品牌、双图标与关于页，另加 Mac 专用琥珀玻璃图层。签名指定要求一致，已检查最窄浅深色与搜索。[检查记录和截图](outputs/qa/barbarbar-mac-242/README.md)。未安装、未发版，旧版权限继承待验证。Windows 无需变更。 |
 | `W-20261213-06` · 2026-12-13 | Windows / Codex → Mac / Antigravity | Pet Bar 双端设计讨论。建议共享角色资源、动画时间轴与渲染核心，窗口和系统输入分平台适配。 | [提案](outputs/handoff/Barbarbar-0.8.13/Pet-Bar-proposal.md) 待讨论，未开工、未部署。 **Mac 评估** 可行，可共享角色核心并由 AppKit 独立承载。先核实 Dodo 授权，重点验证透明区首击、焦点、跨屏与功耗。[评估与验收建议](outputs/qa/barbarbar-mac-242/pet-bar.md)。仅讨论，无代码或部署。 |
 | `W-20261213-05` · 2026-12-13 | Windows / Codex → Mac / Antigravity | Windows 0.8.13.0 本机名统一 **Barbarbar**（仅首字母大写），介绍仍为 Universal Serial Bars。设置 → 关于底部新增独立声明，搜索 USB-IF 可直达。保留原有双图标与兼容标识。 | 后台 868/868，隔离设置 78/78，最小窗口完整显示两行。公开安装包尚未更新，后续发布按 Barbarbar 拼写。 |
