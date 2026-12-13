@@ -190,6 +190,7 @@ internal sealed partial class LyricLibraryWindow
                         candidates.Items.OfType<CandidateRow>().Any(row=>row.Format=="逐字"&&row.HasTranslation)&&
                         candidates.Items.OfType<CandidateRow>().Any(row=>row.Format=="逐行")&&
                         InspectionTree(candidates).Any(node=>AutomationProperties.GetName(node)=="有译文"));
+                    content.UpdateLayout();
                     var initialTop=ScoreTop();
                     var initialScore=score?.Text??"";
                     Record("现用版置顶且不对自身打分或重复锁定",initialScore.Contains("排序依据")&&initialScore.Contains("现用版")&&initialScore.Contains("未记录")&&!dialog.IsPrimaryButtonEnabled,
@@ -253,16 +254,44 @@ internal sealed partial class LyricLibraryWindow
                         Math.Abs(changedTop-initialTop)<=1&&score?.Text.Contains("/100")==true,
                         new{initialTop,changedTop,initialScore,updatedScore=score?.Text,changedSource});
 
+                    var scores=candidates.Items.OfType<CandidateRow>().Skip(1).ToArray();
+                    Record("综合评分按整数显示，逐字版本领先逐行版本，预览列出各项得分",
+                        scores.All(item=>int.TryParse(item.Score,out var n)&&n is >=0 and <=100)&&
+                        scores.FirstOrDefault()?.Format=="逐字"&&scores.Any(item=>item.Format=="逐行"&&item.Score=="80")&&
+                        scores.Select(c=>int.Parse(c.Score)).SequenceEqual(scores.Select(c=>int.Parse(c.Score)).OrderDescending())&&
+                        score?.Text.Contains("综合评分 80/100")==true&&score.Text.Contains("歌曲 60 · 逐行 20 · 逐字 0 · 译文 0"),
+                        new{grades=scores.Select(item=>new{item.Format,item.Score,item.Grade}),explanation=score?.Text});
+                    await App.CaptureInspectionImage(content,Path.Combine(Preferences.DataPath,"candidate-grades.png"));
                     var flag=FindInspectionButton(content,"标错");
                     if(flag is {IsEnabled:true})InvokeInspectionButton(flag);
                     var marked=await WaitForInspection(()=>FindInspectionButton(content,"撤销标错") is {IsEnabled:true}
                         &&!dialog.IsPrimaryButtonEnabled&&Service.Library.Find(music.Key)?.ExcludedLyrics?.Length==1);
-                    await Task.Delay(100);
+                    bool SelectionInView()
+                    {
+                        if(candidates.ContainerFromIndex(candidates.SelectedIndex) is not ListViewItem {ActualHeight:>0} row)return false;
+                        var top=row.TransformToVisual(candidates).TransformPoint(new(0,0)).Y;
+                        return top>=-1&&top+row.ActualHeight<=candidates.ActualHeight+1;
+                    }
+                    async Task<bool> SelectionSettled()
+                    {
+                        if(!await WaitForInspection(SelectionInView))return false;
+                        var offset=sourceViewport?.VerticalOffset;
+                        for(var step=0;step<8;step++)
+                        {
+                            await Task.Delay(85);
+                            if(step>1&&offset==sourceViewport?.VerticalOffset&&SelectionInView())return true;
+                            offset=sourceViewport?.VerticalOffset;
+                        }
+                        return false;
+                    }
+                    var markedVisible=marked&&await SelectionSettled();
                     await App.CaptureInspectionImage(content,Path.Combine(Preferences.DataPath,"candidate-flag.png"));
                     if(marked)InvokeInspectionButton(FindInspectionButton(content,"撤销标错")!);
                     var undone=await WaitForInspection(()=>dialog.IsPrimaryButtonEnabled&&
                         FindInspectionButton(content,"标错") is {IsEnabled:true}&&Service.Library.Find(music.Key)?.ExcludedLyrics==null);
                     entry=Service.Library.Find(music.Key)!;
+                    var restoredVisible=undone&&await SelectionSettled();
+                    Record("标错和撤销后重排仍能看见选中版本",markedVisible&&restoredVisible,new{markedVisible,restoredVisible});
                     Record("标错和撤销只作用于当前候选，已锁定正文与本地候选均保留",marked&&undone&&entry.Locked&&entry.HasLyrics&&
                         Service.Candidates(entry,default).Length>=3&&ScoreVisibleAboveLyrics(),new{marked,undone});
                     var searchTitle=InspectionTree(content).OfType<TextBox>().Single(field=>Equals(field.Header,"歌名"));

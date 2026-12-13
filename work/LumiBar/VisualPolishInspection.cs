@@ -219,7 +219,7 @@ public partial class App
                     Native.SetWindowLong(handle,-20,(nint)((long)Native.GetWindowLong(handle,-20)&~0x80L));
                     Track=Track with{Playing=true};
                     var levels=new[]{.9f,.82f,.76f,.67f,.6f,.49f,.4f,.56f,.52f,.44f,.37f,.31f,.26f,.21f,.18f,.12f};
-                    MusicWindow.UpdateSpectrum(levels);
+                    MusicWindow.UpdateSpectrum(Enumerable.Range(0,SpectrumMotion.Count).Select(i=>levels[i%levels.Length]).ToArray());
                 }
             }
             // This static preview never forwards transport input to real audio.

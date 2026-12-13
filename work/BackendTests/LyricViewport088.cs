@@ -30,6 +30,56 @@ internal static class LyricViewport088
             "prefer three complete visible phrases over two that require scrolling");
         check(Parts("The station was empty, the carriage was crowded",29,.53).Length==1,
             "punctuated phrases need time to read");
+        const string firstCn="當清晨的第一班列車離開車站";
+        const string secondCn="窗外的雲跟著我們去旅行";
+        foreach(var separator in new[]{" ","　","  "," \t "})
+        {
+            var pieces=Parts(firstCn+separator+secondCn,14,8.1);
+            check(pieces.Length==2&&pieces[0].Text==firstCn&&pieces[1].Text==secondCn&&pieces[1].Start==firstCn.Length+separator.Length,
+                $"Slow Chinese lyrics preserve a complete 13+11 split across {separator.Length} whitespace characters");
+        }
+        check(Parts("暮色轻轻落在远处 渔火照亮回家的路",11,9).Length==2,
+            "Simplified Chinese originals also honor explicit spaces at a slow pace");
+        check(Parts("山间的晨雾散去 天边的云彩泛红 河岸的灯光熄灭",9,9).Length==3,
+            "Three complete Chinese phrases can page without punctuation");
+        check(Parts(firstCn+" "+secondCn,30,8).Length==1&&Parts(firstCn+secondCn,14,8).Length==1&&
+            Parts(firstCn+" 啊",10,8).Length==1&&Parts("「"+firstCn+" "+secondCn+"」",14,8).Length==1&&
+            Parts(firstCn+" "+secondCn,14,.4).Length==1,
+            "Fitting, unmarked, orphaned, quoted or fleeting lines stay intact");
+        check(Parts("夏天在山谷里等着 我们走过田野",10,8).Length==1&&
+            Parts("这一段歌词有我的 一段未完成的心愿",10,8).Length==1,
+            "Do not leave Chinese particles hanging at the end of a spaced phrase");
+        check(Parts("等到海边最后一盏灯终于熄灭 远处天亮",10,10).Length==2,
+            "A short but complete four-character closing thought can stand after a longer phrase");
+        check(Parts("一艘小船慢慢靠岸我们沿着小路回家",10,10).Length==2,
+            "A slow Chinese original can also use an explicit new clause without a space");
+        check(Parts("星光灑落我又想起你 明天還要繼續遠行",11,9).Length==2&&
+            Parts("最后一班车带走了我们 夜色落在窗外",11,9).Length==2,
+            "An explicit Chinese phrase can end in a personal pronoun");
+        check(CapsuleLyricPages.ForDisplay("暮色慢慢降临 河岸边我们沿着街道回家",120,1.1,false,s=>s.Length*10)
+            .Select(p=>p.Text).SequenceEqual(["暮色慢慢降临","河岸边我们沿着街道回家"]),
+            "A fast Chinese lyric prefers a fitting explicit break to a more balanced inferred one");
+        const string marginCn="海边的晨雾散开 天边升起明月";
+        const string marginEn="We crossed the river and kept walking";
+        foreach(var translated in new[]{false,true})
+        {
+            check(Parts(marginCn,marginCn.Length-4,7,translated).Length==1&&
+                Parts(marginCn,marginCn.Length-5,7,translated).Length==2,
+                $"Chinese keeps a four-character overhang and pages a fifth (translation={translated})");
+            check(Parts(marginEn,marginEn.Length-8,9,translated).Length==1&&
+                Parts(marginEn,marginEn.Length-10,9,translated).Length==2,
+                $"English keeps one short trailing word but pages a larger overflow (translation={translated})");
+        }
+        check(CapsuleLyricPages.ForDisplay("清早月台的人群漸漸散去 只剩遠方燈火",172,12,false,
+            s=>s.Sum(c=>c==' '?3.5:13)).Length==1,
+            "Fractional space and capsule edge insets preserve a roughly four-cell overhang");
+        check(Parts("Golden rain fills empty streets",17,10).Length==2,
+            "A long slow English line can use a balanced whole-word boundary");
+        check(Parts("We stayed by the river and waited all night",32,10).Length==2,
+            "Several overflowing short English words can start a new phrase");
+        check(Parts("We ran and watched golden rivers flow",20,10).Select(p=>p.Text)
+            .SequenceEqual(["We ran and watched","golden rivers flow"]),
+            "A connector too early to form a phrase does not block a fitting English word boundary");
         var preview=new CapsuleLyricTimeline([new(2,"Intro"),new(4,"Heading out towards the coast",
             [new(4,5,"Heading out "),new(5.4,6,"towards the coast")],6)]);
         var before=preview.Read(2.5,0,6);

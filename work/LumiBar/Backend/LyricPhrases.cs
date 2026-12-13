@@ -12,6 +12,7 @@ internal static partial class CapsuleLyricPages
         {"a","an","the","of","to","at","by","my","your","our","their","his","her","some","for","this","these","those","that","i","you","we","they","he","she","it","am","is","are","was","were","be","been","have","has","will","would","could","should","can","not","don't","it's","i'm","i'll","you're","so","no"};
     private static readonly string[] ChineseLinks={"可是","但是","于是","因为","所以","如果","虽然","直到","然后","然而","而且","却又","当我","当你","而我","而你","我们","你们","他们","她们","它们","大家","我会","我想","我在","你在","你却","我却","只要","就算","哪怕","即使","曾经","再也","从此","依然","终于","仍然","走过","穿过","望着","看着","听见","看见","沿着","回到","带着","向着"};
     private const string OpenEnd="的得地与和把被向跟将从在为于对让却就还也很或着比到只又再而没我你他她它们";
+    private const string UnfinishedBeforeSpace="的得地与和把被向跟将从在为于对让却就还也很或着比到只又再而没與將從為於對讓卻還沒著";
     private const string WeakStart="的得地了着过呢啊吧吗呀哦，。？、！；：";
     private static readonly Regex SharedToken=new(@"[0-9]+(?:[.:][0-9]+)*|[a-zA-Z]{2,}(?:['’][a-zA-Z]+)?");
     private static bool Han(char c)=>c is >= '\u3400' and <= '\u9fff';
@@ -26,28 +27,37 @@ internal static partial class CapsuleLyricPages
         var length=measure(text);
         if(length<=width||seconds is >0 and <.72)return whole;
         var fast=LyricViewport.TooFast(length-width,seconds);
-        if(translation)
+        var han=text.Any(Han);
+        var english=!han&&text.Any(char.IsAsciiLetter)&&!text.Any(c=>char.IsLetter(c)&&!char.IsAsciiLetter(c));
+        // Measure the actual visible prefix in this font. A short tail can glide
+        // into view, but a long held note should not force two screens to scroll.
+        if(length<width*1.55)
         {
-            // Leave a small overhang to a smooth scroll. A sustained last note
-            // must not suppress phrasing across a whole extra viewport.
-            if(text.Any(Han))
+            // Round to the nearest Han cell so fractional layout and a
+            // separator cannot turn roughly four characters into five.
+            if(han&&length-width<4.5*measure("汉字宽度")/4)return whole;
+            if(english)
             {
-                if(text.Length<=2||measure(text[..^2])<=width)return whole;
-            }
-            else if(length<=width*1.35)
-            {
-                var words=text.Split(' ',StringSplitOptions.RemoveEmptyEntries);
-                if(words.Length<=2||measure(string.Join(" ",words[..^2]))<=width)return whole;
+                var tail=text.LastIndexOf(' ')+1;
+                if(tail>0&&text.Length-tail<=8&&measure(text[..tail].TrimEnd())<=width)return whole;
+                if(text.Length>=8&&measure(text[..^8])<=width&&
+                    (translation||!text.AsSpan(text.Length-8).Trim().Contains(' ')))return whole;
             }
         }
         var punctuated=Split(text,width,measure);
         if(punctuated.Length is 2 or 3&&
             (seconds<=0||punctuated.All(p=>seconds*p.Text.Length/text.Length>=.36)))return punctuated;
-        if(!translation&&!fast&&punctuated.Length==1)return whole;
+        // Slow Chinese originals still need readable pages. Prefer explicit
+        // separators. Without them, only consider existing clause cues.
+        var chinese=!translation&&text.Any(Han)&&!text.Any(c=>char.IsLetter(c)&&!Han(c));
+        var spaced=chinese&&text.Any(char.IsWhiteSpace);
+        var slowOriginal=!translation&&!fast&&punctuated.Length==1;
+        if(slowOriginal&&!chinese&&!english)return whole;
+        var wordBreaks=new List<int>();
 
         var cuts=new SortedDictionary<int,double>();
         foreach(var cut in ClauseBoundaries(text).Skip(1).SkipLast(1))cuts[cut]=0;
-        var tokens=text.Any(Han)?tokenize?.Invoke(text):null;
+        var tokens=!(slowOriginal&&spaced)&&text.Any(Han)?tokenize?.Invoke(text):null;
         var quoted=new Stack<char>();
         for(var i=1;i<text.Length;i++)
         {
@@ -56,6 +66,7 @@ internal static partial class CapsuleLyricPages
             var opener=Opening.IndexOf(c);
             if(opener>=0&&HasClosingQuote(text,i-1,Closing[opener]))quoted.Push(Closing[opener]);
             if(quoted.Count>0||cuts.ContainsKey(i)||char.IsWhiteSpace(text[i]))continue;
+            if(slowOriginal&&spaced&&!char.IsWhiteSpace(c))continue;
             var pause=pauses?.Contains(i)==true;
             if(Han(text[i])&&Han(c))
             {
@@ -77,41 +88,78 @@ internal static partial class CapsuleLyricPages
                     var following=text[(i+word.Length)..].TrimStart().Split(' ',2)[0];
                     if(!Links.Contains(following))cuts[i]=.27;
                 }
-                else if(Han(text[i])&&previous.Length>0&&!OpenEnd.Contains(previous[^1])&&!WeakStart.Contains(text[i]))cuts[i]=.18;
+                else if(english&&length>=width*1.4&&length<=width*2.1)wordBreaks.Add(i);
+                else if(Han(text[i])&&previous.Length>0&&!(spaced?UnfinishedBeforeSpace:OpenEnd).Contains(previous[^1])&&
+                    !WeakStart.Contains(text[i])&&!"著過嗎".Contains(text[i]))cuts[i]=.18;
             }
         }
-        if(cuts.Count is 0 or >36)return whole;
+        if(cuts.Count>36||cuts.Count==0&&wordBreaks.Count==0)return whole;
         var points=cuts.Keys.ToArray();
         var scaled=new Dictionary<int,double>{{0,0},{text.Length,length}};
-        foreach(var point in points)scaled[point]=measure(text[..point].TrimEnd());
+        var gaps=new Dictionary<int,double>{{0,0}};
+        foreach(var point in points)
+        {
+            var prefix=text[..point];
+            scaled[point]=measure(prefix.TrimEnd());
+            gaps[point]=char.IsWhiteSpace(prefix[^1])?Math.Max(0,measure(prefix)-scaled[point]):0;
+        }
         var best=double.PositiveInfinity;
         var bestFits=false;
+        var bestExplicit=false;
         int[]? choice=null;
         void Evaluate(int[] boundaries)
         {
             var n=boundaries.Length-1;
             var score=(n-2)*.48;
             var fits=true;
+            var explicitOnly=spaced;
             for(var j=0;j<n;j++)
             {
                 var a=boundaries[j];var b=boundaries[j+1];
-                var w=scaled[b]-scaled[a];
+                var w=scaled[b]-scaled[a]-gaps[a];
                 if(w>width)fits=false;
-                if(w<length/n*.52||!CanReadAlone(text[a..b].Trim()))return;
+                if((!spaced&&w<length/n*.52)||!CanReadAlone(text[a..b].Trim()))return;
                 if(seconds>0&&seconds*(b-a)/text.Length<.36)return;
-                if(a!=0)score+=cuts[a];
+                if(a!=0)
+                {
+                    if(!char.IsWhiteSpace(text[a-1]))explicitOnly=false;
+                    score+=cuts[a];
+                }
                 score+=Math.Pow(w*n/length-1,2)*1.8+Math.Pow(Math.Max(0,w/width-1),2)*5;
             }
             // Prefer three legible, stationary phrases to two that still have to scroll.
-            if(choice==null||fits&&!bestFits||fits==bestFits&&score<best)
-            {bestFits=fits;best=score;choice=boundaries;}
+            // For equally readable layouts, respect the lyricist's separators
+            // before trading them for more evenly sized inferred phrases.
+            if(choice==null||fits&&!bestFits||fits==bestFits&&
+                (explicitOnly&&!bestExplicit||explicitOnly==bestExplicit&&score<best))
+            {bestFits=fits;bestExplicit=explicitOnly;best=score;choice=boundaries;}
         }
         for(var i=0;i<points.Length;i++)
         {
             Evaluate([0,points[i],text.Length]);
             for(var j=i+1;j<points.Length;j++)Evaluate([0,points[i],points[j],text.Length]);
         }
-        if(choice==null)return whole;
+        // An early connector can yield an unreadably short fragment. Only
+        // fall back to ordinary word boundaries if both halves fit intact.
+        if(!bestFits&&wordBreaks.Count is >0 and <=36)
+        {
+            var balance=double.PositiveInfinity;
+            foreach(var point in wordBreaks)
+            {
+                var left=text[..point].TrimEnd();
+                var right=text[point..];
+                if(!CanReadAlone(left)||!CanReadAlone(right))continue;
+                if(seconds>0&&seconds*Math.Min(point,text.Length-point)/text.Length<.36)continue;
+                var a=measure(left);
+                if(a>width)continue;
+                var b=measure(right);
+                if(b>width||Math.Abs(a-b)>=balance)continue;
+                balance=Math.Abs(a-b);
+                choice=[0,point,text.Length];
+                bestFits=true;
+            }
+        }
+        if(choice==null||!bestFits&&slowOriginal&&english)return whole;
         return choice.Zip(choice.Skip(1),(a,b)=>new CapsuleLyricPage(a,text[a..b].TrimEnd())).ToArray();
     }
 

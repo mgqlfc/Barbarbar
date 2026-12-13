@@ -104,8 +104,11 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
     internal static bool LinesFitDuration(IReadOnlyList<LyricLine> lines,double duration,bool requireCoverage=false)
     {
         if(!double.IsFinite(duration)||duration<=0)return false;
-        var timed=lines.Where(line=>double.IsFinite(line.Seconds)&&!string.IsNullOrWhiteSpace(line.Text)&&
-            !TimedLyrics.IsCredit(line.Text)).Select(line=>line.Seconds).ToArray();
+        var vocals=lines.Where(line=>double.IsFinite(line.Seconds)&&!string.IsNullOrWhiteSpace(line.Text)&&
+            !IsHeader(line)&&!TimedLyrics.IsCredit(line.Text)).ToArray();
+        if(vocals.Any(line=>line.VocalEnd>duration+3||line.Words?.Any(word=>
+            word.Start<0||word.Start>duration+3||word.End>duration+3)==true))return false;
+        var timed=vocals.Select(line=>line.Seconds).ToArray();
         if(timed.Length==0)return false;
         var first=timed.Min();var last=timed.Max();
         if(first<0||first>=duration||last>duration+3)return false;
@@ -195,22 +198,59 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
     internal static List<LyricLine> WithoutTiming(IEnumerable<LyricLine> lines)=>
         lines.Select(line=>line with{Seconds=double.PositiveInfinity,Words=null,VocalEnd=null,ParagraphEnd=null}).ToList();
 
-    internal static int RankValue(LyricLibraryEntry track,LyricCandidate candidate,bool allowWordTiming=true)
+    // The catalog still needs a metadata-only percent before lyrics arrive.
+    // Keep it in adoption receipts. The picker and ranking use the same
+    // weighted result, without rounding each component before sorting.
+    internal readonly record struct Rating(double Recording,double Sync,double Words,double Translation,string? Notice)
     {
-        var score=Compare(track,candidate);
-        if(!SameVersion(track,candidate))return score.Percent-40;
-        if(!score.Automatic)return score.Percent;
-        var vocals=candidate.Lines.Where(line=>double.IsFinite(line.Seconds)&&
-            !string.IsNullOrWhiteSpace(line.Text)&&!IsHeader(line)&&!TimedLyrics.IsCredit(line.Text)).ToArray();
-        var hasWords=allowWordTiming&&HasWordCoverage(vocals);
-        var clockPrecision=hasWords?vocals.Count(HasWordTiming)*10/Math.Max(1,vocals.Length):
-            vocals.Select(line=>line.Seconds).Distinct().Count()*10/Math.Max(1,vocals.Length);
-        var translated=vocals.Count(line=>!string.IsNullOrWhiteSpace(line.Translation));
-        var richness=translated*5/Math.Max(1,vocals.Length);
-        // Reserve disjoint ranges so extra text never outranks trustworthy
-        // timing or better recording evidence within the same timing tier.
-        return (hasWords?20000:10000)+score.Percent*100+clockPrecision*8+richness;
+        internal int Rank=>(int)Math.Round((Recording+Sync+Words+Translation)*10000,MidpointRounding.AwayFromZero);
+        internal int Points=>(Rank+5000)/10000;
+        internal string Breakdown
+        {
+            get
+            {
+                // Round cumulative boundaries so the four integers always sum to Points.
+                var a=(int)Math.Round(Recording,MidpointRounding.AwayFromZero);
+                var b=(int)Math.Round(Recording+Sync,MidpointRounding.AwayFromZero);
+                var c=(int)Math.Round(Recording+Sync+Words,MidpointRounding.AwayFromZero);
+                return $"歌曲 {a} · 逐行 {b-a} · 逐字 {c-b} · 译文 {Points-c}";
+            }
+        }
     }
+
+    internal static Rating Rate(LyricLibraryEntry track,LyricCandidate candidate,bool allowWordTiming=true,
+        int? recordedMatch=null)
+    {
+        var match=Compare(track,candidate);
+        var recording=Math.Clamp(recordedMatch??match.Percent,0,100)*.6;
+        var lines=candidate.Lines.Where(line=>!string.IsNullOrWhiteSpace(line.Text)&&
+            !IsHeader(line)&&!TimedLyrics.IsCredit(line.Text)).ToArray();
+        var timed=lines.Where(line=>double.IsFinite(line.Seconds)).ToArray();
+        if(track.Excludes(candidate))return new(0,0,0,0,"已标错");
+        if(!match.Automatic||timed.Length==0)
+        {
+            var reason=timed.Length==0?"纯文本":!SameVersion(track,candidate)?"录音版本不同":
+                !LinesFitDuration(candidate.Lines,track.Duration)?"时间轴待核对":"歌曲信息待核对";
+            return new(recording,0,0,0,reason);
+        }
+
+        var sync=timed.Select(line=>line.Seconds).Distinct().Count()*20d/lines.Length;
+        var words=allowWordTiming&&HasWordCoverage(timed)?timed.Count(HasWordTiming)*19d/lines.Length:0;
+        var translations=timed.Count(line=>!string.IsNullOrWhiteSpace(line.Translation)&&
+            Identity(line.Translation) is {Length:>0} key&&key!=Identity(line.Text));
+        return new(recording,sync,words,translations/(double)lines.Length,null);
+    }
+
+    internal static Rating? DisplayRating(LyricLibraryEntry actual,LyricLibraryEntry reference,LyricCandidate candidate)
+    {
+        if(!LyricLocalVersions.IsCurrent(actual,candidate))return Rate(reference,candidate);
+        // A pinned local version cannot earn a perfect match by comparing to itself.
+        return actual.Adoption is {Percent:>=0 and <=100} saved
+            ?Rate(actual,candidate,recordedMatch:saved.Percent):null;
+    }
+
+    internal static int RankValue(LyricLibraryEntry track,LyricCandidate candidate,bool allowWordTiming=true)=>
+        Rate(track,candidate,allowWordTiming).Rank;
 
     internal static LyricMatchScore Compare(LyricLibraryEntry track,LyricCandidate candidate)
     {
@@ -277,10 +317,7 @@ internal sealed record LyricMatchScore(int Percent,bool Automatic,string Reason)
         {
             var source=OnlineLyricCatalog.SourceName(track.Source??"")??"LRCLIB";
             var cached=new LyricCandidate(track.Title,track.Artist,track.Album,track.Duration,source,previous);
-            currentRank=RankValue(track,cached,allowWordTiming);
-            // Preserve timing tiers and coverage, but do not grade a recording against its own metadata.
-            if(currentRank>=10000&&track.Adoption is {Percent:>=0 and <=100} receipt)
-                currentRank+=(receipt.Percent-Compare(track,cached).Percent)*100;
+            currentRank=Rate(track,cached,allowWordTiming,track.Adoption?.Percent).Rank;
         }
         return candidates.Where(item=>Compare(track,item).Automatic&&
                 (previous==null||PreservesTimingQuality(previous,item.Lines,allowWordTiming)))

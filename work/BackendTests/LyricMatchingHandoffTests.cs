@@ -176,6 +176,36 @@ internal static class LyricMatchingHandoffTests
             "Translated candidates outrank untranslated candidates with identical recording metadata");
         var richButLoose=translatedSame with{Duration=122.8};
         var preciseWords=primary with{Duration=120,Lines=lines.Select(line=>line with{Translation=null}).ToArray()};
+        var staffRoll=preciseWords with{Lines=[..preciseWords.Lines,
+            new(121,"制作行政 : Staff"),new(122,"第二小提琴：演奏者"),new(123,"吉他 : Player"),
+            new(124,"錄音師助理 : Staff"),new(125,"混音室：Studio"),new(126,"OP: Publishing"),new(127,"ISRC US-A75-05-00203")]};
+        var lateVocal=staffRoll with{Lines=[..staffRoll.Lines,new(129,"小提琴响起时我独自歌唱")]};
+        check(LyricMatchScore.Compare(track,staffRoll).Automatic&&!LyricMatchScore.Compare(track,lateVocal).Automatic&&
+            LyricMatchScore.PickAutomatic(track,[bare,staffRoll],true)==staffRoll,
+            "Production fields beyond the recording are not vocals, but genuine late lyrics still fail");
+        var outside=bare with{Lines=bare.Lines.Select(l=>l with{Words=[new(129,130,l.Text)],VocalEnd=130}).ToArray()};
+        var headers=bare with{Lines=[new(0,"Artist: Artiste"),new(10,"Album: Studio"),new(25,"歌手: Artiste")]};
+        check(!LyricMatchScore.Compare(track,outside).Automatic&&LyricMatchScore.Rate(track,outside).Points<80&&
+            !LyricMatchScore.Compare(track,headers).Automatic&&LyricMatchScore.PickAutomatic(track,[headers,outside,bare],true)==bare,
+            "Credits alone and out-of-track word clocks cannot beat valid vocal timestamps");
+        var pristine=LyricMatchScore.Rate(track,staffRoll);
+        var complete=preciseWords with{Lines=preciseWords.Lines.Select((l,i)=>l with{Translation="译文"+i}).ToArray()};
+        check(pristine.Points==99&&LyricMatchScore.Rate(track,bare).Points==80&&
+            LyricMatchScore.Rate(track,plain).Points==60&&LyricMatchScore.Rate(track,complete).Points==100&&
+            LyricMatchScore.Rate(track,translatedSame).Points==81&&LyricMatchScore.Rate(track,lateVocal).Points<80,
+            "Scores share a 100 point scale with 60 recording, 20 line, 19 word, 1 translation");
+        var fraction=bare with{Source="Partial",Lines=[bare.Lines[0] with{Translation="译文"},..bare.Lines.Skip(1)]};
+        check(LyricMatchScore.Rate(track,fraction).Points==80&&LyricMatchScore.RankValue(track,fraction)>LyricMatchScore.RankValue(track,bare)&&
+            LyricLocalVersions.Rank(track,track,[bare,fraction],false)[0]==fraction,
+            "Equal integer grades retain fractional coverage in the actual ordering");
+        var sameText=bare with{Lines=bare.Lines.Select(l=>l with{Translation=l.Text}).ToArray()};
+        check(LyricMatchScore.RankValue(track,sameText)==LyricMatchScore.RankValue(track,bare),
+            "A duplicate original is not a translation bonus");
+        var adopted=track with{Source="LRCLIB",Lines=bare.Lines,Adoption=LyricAdoption.Capture(track,bare)};
+        var pinned=LyricLocalVersions.Rank(adopted,adopted,[staffRoll],true);
+        check(pinned.Length==2&&LyricMatchScore.DisplayRating(adopted,adopted,pinned[0])?.Points==80&&
+            LyricMatchScore.DisplayRating(adopted,adopted,pinned[1])?.Points==99&&adopted.Adoption!.Percent==100,
+            "Current recording receipt stays intact while its visible grade includes lyric quality");
         var wronglyCreditedWords=preciseWords with{Artist="Other artist"};
         check(LyricMatchScore.RankValue(track,bare)>LyricMatchScore.RankValue(track,richButLoose)&&
             LyricMatchScore.RankValue(track,preciseWords)>LyricMatchScore.RankValue(track,translatedSame)&&

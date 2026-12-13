@@ -237,7 +237,7 @@ internal sealed class MusicCapsuleContent:Grid
         }
         else _lyrics?.SetActive(false);
     }
-    internal void UpdateSpectrum(float[]? levels=null){if(App.Instance.Prefs.Spectrum&&!_lite){var track=ContentTrack;_spectrum.Update(track?.Playing==true?(_preview?.Bands()??levels??App.Instance.Spectrum.Levels()):[],track?.Playing==true,App.Instance.Prefs.Sensitivity,ActualTheme==ElementTheme.Dark?ColorHelper.FromArgb(255,240,221,236):track?.Accent??Ui.Teal);}}
+    internal void UpdateSpectrum(float[]? levels=null){if(App.Instance.Prefs.Spectrum&&!_lite){var track=ContentTrack;_spectrum.Update(track?.Playing==true?(_preview?.Bands()??levels??App.Instance.Spectrum.DisplayLevels()):[],track?.Playing==true,App.Instance.Prefs.Sensitivity,ActualTheme==ElementTheme.Dark?ColorHelper.FromArgb(255,240,221,236):track?.Accent??Ui.Teal);}}
 }
 internal sealed class CapsuleWindow:SurfaceWindow
 {

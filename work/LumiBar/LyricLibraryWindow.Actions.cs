@@ -128,8 +128,12 @@ internal sealed partial class LyricLibraryWindow
             var status=Ui.Text("",12,.88);
             status.MaxLines=2;status.TextTrimming=TextTrimming.CharacterEllipsis;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(status,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-            var loading=new ProgressBar{IsIndeterminate=true,Visibility=Visibility.Collapsed};
-            var progress=Ui.Stack(4);progress.Children.Add(status);progress.Children.Add(loading);
+            // Put the indicator in the six-DIP row gap. Finishing a refresh
+            // must not move the score or change the height of the preview.
+            var loading=new ProgressBar{IsIndeterminate=true,Visibility=Visibility.Collapsed,
+                Height=3,VerticalAlignment=VerticalAlignment.Bottom,
+                RenderTransform=new Microsoft.UI.Xaml.Media.TranslateTransform{Y=4.5}};
+            var progress=new Grid();progress.Children.Add(status);progress.Children.Add(loading);
             var list=new ListView{SelectionMode=ListViewSelectionMode.Single,ItemTemplate=CandidateTemplate()};
             StyleLibraryList(list);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(list,"歌词候选版本");
@@ -188,7 +192,8 @@ internal sealed partial class LyricLibraryWindow
                 dialog.Resources["ButtonBackgroundPressed"]=Ui.AccentBrush(64);
             }
             dialog.SecondaryButtonText="导入文件";
-            ToolTipService.SetToolTip(status,"匹配度满分 100。排序分还计入录音版本、时间轴、逐字时间和译文。");
+            const string scoreGuide="综合评分满分 100。歌曲匹配 60 分，逐行同步 20 分，逐字覆盖 19 分，译文覆盖 1 分。\n歌曲和时间轴通过核对后计入同步与译文。分数显示为整数，同分时按未取整的分数排序。";
+            ToolTipService.SetToolTip(status,scoreGuide);
             dialog.IsPrimaryButtonEnabled=false;
             LyricCandidate[] candidates=[];
             var scoreReference=track;
@@ -232,13 +237,13 @@ internal sealed partial class LyricLibraryWindow
                     found.Where(x=>!LyricLocalVersions.IsCurrent(track,x)&&!track.Excludes(x)),Owner.Prefs.AutoWordLyrics);
                 list.ItemsSource=found.Select(candidate=>
                 {
-                    var score=LyricLocalVersions.IsCurrent(track,candidate)?null:LyricMatchScore.Compare(reference,candidate);
+                    var rating=LyricMatchScore.DisplayRating(track,reference,candidate);
                     var synced=candidate.Lines.Any(line=>double.IsFinite(line.Seconds));
                     var timing=LyricMatchScore.HasWordCoverage(candidate.Lines)?"逐字":synced?"逐行":"纯文本";
                     var translated=candidate.Lines.Any(line=>!string.IsNullOrWhiteSpace(line.Translation));
                     var current=LyricLocalVersions.IsCurrent(track,candidate);
-                    var label=track.Excludes(candidate)?"已标错":current?"现用版":ReferenceEquals(candidate,recommended)?"推荐":score!.Percent<35?"弱匹配":"吻合度";
-                    return new CandidateRow(current?track.Adoption?.Percent.ToString()??"—":$"{score!.Percent}",label,candidate.Title,
+                    var label=track.Excludes(candidate)?"已标错":current?"现用版":ReferenceEquals(candidate,recommended)?"推荐":rating?.Notice!=null?"待核对":"综合分";
+                    return new CandidateRow(track.Excludes(candidate)?"—":rating?.Points.ToString()??"—",label,candidate.Title,
                         string.Join(" · ",new[]{candidate.Source,candidate.Artist}.Where(value=>!string.IsNullOrWhiteSpace(value))),timing,translated);
                 }).ToArray();
             }
@@ -352,16 +357,16 @@ internal sealed partial class LyricLibraryWindow
                 var excluded=track.Excludes(candidate);
                 flag.Content=excluded?"撤销标错":"标错";
                 ToolTipService.SetToolTip(flag,excluded?"允许自动匹配这个版本":"仅这首歌跳过此版本，保留现用歌词");
-                var prior=track.Adoption is {} adopted?$"现用版当时的吻合度 {ShortSource(adopted.Source)} {adopted.Percent}/100":"现用版当时的吻合度未记录";
                 var current=LyricLocalVersions.IsCurrent(track,candidate);
-                var timing=LyricMatchScore.HasWordCoverage(candidate.Lines)?"逐字":candidate.Lines.Any(l=>double.IsFinite(l.Seconds))?"逐行":"纯文本";
-                var features=timing+(candidate.Lines.Any(l=>!string.IsNullOrWhiteSpace(l.Translation))?" · 有译文":"");
-                var summary=excluded?"已标错 · 自动匹配会跳过":current?"排序依据 · "+features+(track.Adoption==null?"":" · 沿用采用时记录"):
-                    "排序依据 · "+features+" · "+score!.Reason;
-                explanation.Text=current?$"{prior}\n{summary}":
-                    $"信息吻合度 {score!.Percent}/100 · {prior}\n{summary}";
-                ToolTipService.SetToolTip(explanation,(current?"现用歌词保留采用时的记录，不重新评分。":$"排序依据 · 录音核对、时间轴、逐字与译文覆盖\n本次匹配 · {score!.Reason}")+
-                    (track.Adoption is {} receipt?$"\n采用时 · {receipt.Source} · {receipt.Percent}/100 · {receipt.At.ToLocalTime():yyyy-MM-dd}\n{receipt.Reason}":""));
+                var rating=LyricMatchScore.DisplayRating(track,scoreReference,candidate);
+                var label=current?"现用版 · 置顶":"候选版本";
+                var summary=excluded?"已标错 · 自动匹配会跳过":
+                    rating is {} value?$"综合评分 {value.Points}/100 · {label}"+(value.Notice==null?"":" · "+value.Notice):
+                    "现用版 · 采用时的歌曲匹配度未记录";
+                explanation.Text=summary+"\n"+(excluded?"撤销标错后恢复评分":rating?.Breakdown??"排序依据 · 手动或本地版本保留原记录");
+                var evidence=current?track.Adoption?.Reason:score!.Reason;
+                ToolTipService.SetToolTip(explanation,scoreGuide+"\n"+(evidence??"未记录歌曲匹配依据")+
+                    (track.Adoption is {} receipt?$"\n现用版采用时的歌曲匹配度 · {receipt.Source} · {receipt.Percent}/100 · {receipt.At.ToLocalTime():yyyy-MM-dd}":""));
                 var rows=candidate.Lines.Select(line=>new LineRow(Clock(line.Seconds),line.Text,line.Translation,line.TranslationSource)).ToArray();
                 preview.ItemsSource=rows;
                 if(rows.Length>0)preview.ScrollIntoView(rows[0],ScrollIntoViewAlignment.Leading);
@@ -384,8 +389,11 @@ internal sealed partial class LyricLibraryWindow
                     var raw=candidates.Where(c=>c.OriginalLines!=null).Select(c=>c with{Lines=c.OriginalLines!}).ToArray();
                     candidates=candidates.Select(c=>c.OriginalLines==null?c:c with{
                         Lines=LyricTranslation.Fill(scoreReference,c with{Lines=c.OriginalLines},raw)}).ToArray();
+                    var selected=candidates[index];
+                    candidates=LyricLocalVersions.Rank(track,scoreReference,candidates,true);
                     BindResults(scoreReference,candidates);
-                    list.SelectedIndex=index;
+                    list.SelectedIndex=Array.FindIndex(candidates,c=>LyricDecisions.Key(c)==LyricDecisions.Key(selected));
+                    if(list.SelectedItem is {} active)list.ScrollIntoView(active,ScrollIntoViewAlignment.Leading);
                     status.Text=exclude?"已标错，自动匹配会跳过此版本。现用歌词保留。":"已撤销标错，自动匹配可选此版本。";
                 }
                 catch(LyricLibraryConflictException)

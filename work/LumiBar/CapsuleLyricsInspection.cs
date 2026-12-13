@@ -83,7 +83,7 @@ public partial class App
             MusicCapsule.ShowSurface(false,false);
             MusicCapsule.SetPresent(true);
             var spectrum=VisibleTree(MusicCapsule.Body).OfType<SpectrumBackdrop>().Single();
-            var peaks=Enumerable.Range(0,20).Select(i=>i%3==0?1f:.65f).ToArray();
+            var peaks=Enumerable.Range(0,SpectrumMotion.Count).Select(i=>i%3==0?1f:.65f).ToArray();
             double SpectrumOpacity()=>ElementCompositionPreview.GetElementVisual(spectrum).Opacity;
             void PlaySpectrum()=>spectrum.Update(peaks,Track?.Playing==true,1,
                 Prefs.Theme=="Dark"?Color.FromArgb(255,240,221,236):track.Accent);
@@ -264,6 +264,32 @@ public partial class App
                 spectrum.Visibility==Visibility.Visible&&peakBars&&lyricSpectrum is >.27 and <.29&&
                 Ink(singing.Text,"original")=="#FFEDBBC6"&&Ink(singing.Text,"secondary")=="#FFD6EFF6",
                 new{lyricSpectrum,peakBars,singing.Text});
+            // Read the actual WinUI bar geometry during a silent, synthetic beat.
+            var visualBars=(ShapeVisual)ElementCompositionPreview.GetElementChildVisual(spectrum);
+            var shapes=visualBars.Shapes.OfType<CompositionSpriteShape>()
+                .Select(s=>(CompositionRoundedRectangleGeometry)s.Geometry).ToArray();
+            float[] Heights()=>shapes.Select(s=>s.Size.Y/visualBars.Size.Y).ToArray();
+            var hit=Enumerable.Repeat(1f,SpectrumMotion.Count).ToArray();
+            spectrum.Update(hit,true,1,track.Accent);
+            var attack=Heights();
+            var decayFrames=new List<(long At,float[] Heights)>();
+            var releaseClock=System.Diagnostics.Stopwatch.StartNew();
+            while(releaseClock.ElapsedMilliseconds<220)
+            {
+                await Task.Delay(15);
+                spectrum.Update([],true,1,track.Accent);
+                decayFrames.Add((releaseClock.ElapsedMilliseconds,Heights()));
+            }
+            var isolated=new float[SpectrumMotion.Count];isolated[17]=1;
+            spectrum.Update(isolated,true,1,track.Accent);
+            var again=Heights();
+            var widest=decayFrames.Max(f=>f.Heights.Max()-f.Heights.Min());
+            Record("All 40 composition bars rise immediately, fall independently and accept a new peak on the next update",
+                attack.Length==40&&attack.All(v=>Math.Abs(v-1f)<.001f)&&decayFrames.Count>=4&&widest>.05f&&
+                again[17]>.999f&&again[16]<.55f&&again[18]<.55f&&
+                decayFrames.Zip(decayFrames.Skip(1)).All(f=>f.First.Heights.Zip(f.Second.Heights).All(p=>p.First>=p.Second)),
+                new{attack,widest,frames=decayFrames.Select(f=>new{f.At,first=f.Heights[0],second=f.Heights[1],min=f.Heights.Min(),max=f.Heights.Max()}),again});
+            PlaySpectrum();
             var laterInWord=await View("later in the same word",8.5);
             Record("the native highlight advances continuously within the same word",
                 Sweep(intro.Text)==0&&Sweep(singing.Text)>0&&Sweep(laterInWord.Text)>Sweep(singing.Text)+1,
@@ -763,6 +789,58 @@ public partial class App
                 Row(cnMid.Text,"secondary").Text=="我们沿着寂静的河岸"&&
                 Row(cnEnd.Text,"secondary").Text=="走过熟悉的路口走向远处的星光"&&
                 new[]{cnStart,cnMid,cnEnd}.All(v=>PagesFit(v.Text)),new{cnStart,cnMid,cnEnd});
+            const string cnLead="當清晨的第一班列車離開車站";
+            const string cnTail="窗外的雲跟著我們去旅行";
+            Lines=[new(1,cnLead+" "+cnTail),new(9.1,"下一句歌詞")];
+            var cnLeadView=await View("slow spaced LRC first phrase and preview",2);
+            var cnTailView=await View("slow spaced LRC second phrase",7.6);
+            var cnReturn=await View("return to the first Chinese phrase",1.1);
+            Record("Slow Chinese LRC gives two complete phrases with preview, advance and rewind",
+                LyricTexts(cnLeadView.Text).SequenceEqual(new[]{cnLead,cnTail})&&
+                LyricTexts(cnTailView.Text).SequenceEqual(new[]{cnTail,"下一句歌詞"})&&
+                LyricTexts(cnReturn.Text).SequenceEqual(new[]{cnLead,cnTail})&&
+                PagesFit(cnLeadView.Text)&&PagesFit(cnTailView.Text),new{cnLeadView,cnTailView,cnReturn});
+            Lines=[new(1,cnLead+"　"+cnTail,[new(1,5.8,cnLead),new(6,6.5,"　"+cnTail[..1]),
+                new(6.5,9,cnTail[1..])],9),new(9.1,"下一句歌詞")];
+            var cnHeld=await View("spaced Chinese before the second onset",5.99);
+            var cnOnset=await View("spaced Chinese on the second onset",6);
+            Record("Word-synced Chinese switches on the first syllable after a full-width space",
+                Has(cnHeld.Text,"original",cnLead)&&Has(cnOnset.Text,"original",cnTail),new{cnHeld,cnOnset});
+            const string cnShortA="清早月台的人群漸漸散去";
+            const string cnShortB="只剩遠方燈火";
+            var slight=cnShortA+" "+cnShortB;
+            const string middle="晚霞映在靜靜的海面";
+            Lines=[new(1,slight),new(13,cnLead+" "+middle),new(21,"下一句歌詞")];
+            var slightCn=await View("one slight and one large Chinese overflow",8.5);
+            var content=VisibleTree(MusicCapsule.Body).OfType<CapsuleLyricContent>().Single();
+            var readingWidth=MarqueeTitle.UnreservedReadableWidth(content.ActualWidth);
+            var measureLine=VisibleTree(content).OfType<MarqueeTitle>().First().MeasureLyricPages();
+            var measuredOverflow=(measureLine(slight)-readingWidth)*4/measureLine("汉字宽度");
+            var nextCn=await View("the long preview becomes the active row",13.2);
+            Record("A small overflow stays intact while a long upcoming line previews only its first phrase",
+                LyricTexts(slightCn.Text).SequenceEqual(new[]{slight,cnLead})&&
+                Row(slightCn.Text,"secondary") is {AutoScroll:false,Progress:0,Follow:0}&&
+                LyricTexts(nextCn.Text).SequenceEqual(new[]{cnLead,middle})&&PagesFit(nextCn.Text),new{slightCn,nextCn,readingWidth,measuredOverflow});
+            const string longA="清早月台的人群終於漸漸散去";
+            Lines=[new(1,longA+" "+middle),new(13,cnLead+" "+cnTail),new(21,"下一句歌詞")];
+            var twoRows=await View("two consecutive long Chinese rows",1.3);
+            var transitionCn=await View("upcoming long Chinese row already phrased",12.5);
+            var promotedCn=await View("preview becomes the sung phrase",13.2);
+            Record("Consecutive long Chinese rows stay still and promote precisely the previewed text",
+                LyricTexts(twoRows.Text).SequenceEqual(new[]{longA,middle})&&
+                LyricTexts(transitionCn.Text).SequenceEqual(new[]{middle,cnLead})&&
+                LyricTexts(promotedCn.Text).SequenceEqual(new[]{cnLead,cnTail})&&
+                PagesFit(twoRows.Text)&&PagesFit(transitionCn.Text)&&PagesFit(promotedCn.Text),
+                new{twoRows,transitionCn,promotedCn});
+            Lines=[new(1,ChineseFallback),new(10,ChineseFallback+"在远方"),new(20,"下一句歌詞")];
+            await View("two long rows with no usable boundary",2);
+            await Task.Delay(1950);
+            Jump(7.5);await Task.Delay(120);
+            var steadyPreview=Snapshot("unbreakable preview stays at its opening");
+            Record("An unbreakable next lyric never auto-scrolls under a moving sung line",
+                Row(steadyPreview.Text,"secondary") is {AutoScroll:false,Follow:0,Progress:0} nextFixed&&
+                nextFixed.GlyphWidth>nextFixed.ViewportWidth&&(!CanAnimate()||Row(steadyPreview.Text,"original").Progress>.5),
+                steadyPreview);
             const string jpA="海の見える小道を歩いていた";
             const string jpB="遠くに広がる夕暮れの空";
             const string zhA="沿着能看见大海的小路走";

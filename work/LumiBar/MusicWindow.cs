@@ -627,7 +627,7 @@ internal sealed class MusicWindow:SurfaceWindow
             _spectrumInk=SpectrumInk(sample,dark,App.Instance.Prefs.CoverSaturation);
         }
         var playing=App.Instance.Track?.Playing==true;
-        _spectrum.Update(levels??(playing?App.Instance.Spectrum.Levels():[]),playing,App.Instance.Prefs.ExpandedResponse,_spectrumInk);
+        _spectrum.Update(levels??(playing?App.Instance.Spectrum.DisplayLevels():[]),playing,App.Instance.Prefs.ExpandedResponse,_spectrumInk);
     }
     private static Windows.UI.Color SpectrumInk(Windows.UI.Color sample,bool dark,double saturation)
     {

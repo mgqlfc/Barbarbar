@@ -95,14 +95,6 @@ internal sealed class CapsuleLyricContent : Grid
             {
                 (original,translated)=pair;
                 spaced=true;
-                // Some providers put the separator on the next word. Its first
-                // sung character starts immediately, not halfway through the note.
-                if(frame.Sweep is {} token&&token.Start<token.End)
-                {
-                    var start=token.Start;
-                    while(start<token.End&&char.IsWhiteSpace(frame.Original[start]))start++;
-                    if(start!=token.Start)frame=frame with{Sweep=token with{Start=start}};
-                }
             }
             else if(!frame.SharedTranslation&&_clauses is {} clauses)
             {
@@ -113,6 +105,14 @@ internal sealed class CapsuleLyricContent : Grid
                     clauseTiming=true;
                 }
             }
+        }
+        // Some providers put the separator on the next word. Its first
+        // sung character starts immediately, not halfway through the note.
+        if(original.Length>1&&frame.Sweep is {} token&&token.Start<token.End)
+        {
+            var start=token.Start;
+            while(start<token.End&&char.IsWhiteSpace(frame.Original[start]))start++;
+            if(start!=token.Start)frame=frame with{Sweep=token with{Start=start}};
         }
         var cursor=frame.Sweep is {} word
             ?word.Start+(word.End-word.Start)*word.Fraction
@@ -345,7 +345,8 @@ internal sealed class CapsuleLyricContent : Grid
             _originalMarquee.LyricSeconds=frame.LineSeconds;
             _secondaryMarquee.LyricSeconds=frame.IsTranslation?frame.TranslationSeconds:0;
             _originalMarquee.SetScrollPaused(waiting);
-            _secondaryMarquee.SetScrollPaused(waiting);
+            // A preview stays at its opening words until it becomes the sung row.
+            _secondaryMarquee.SetScrollPaused(waiting||!frame.IsTranslation);
             _originalMarquee.SetTimedTravel(!waiting&&frame.Sweep==null?frame.LineProgress:null);
             _secondaryMarquee.SetTimedTravel(
                 !waiting&&frame.IsTranslation?frame.TranslationProgress??frame.LineProgress:null,linear:true);

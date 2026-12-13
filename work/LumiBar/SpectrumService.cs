@@ -160,11 +160,18 @@ internal sealed partial class SpectrumService : IDisposable
     {
         if(!ReferenceEquals(Volatile.Read(ref _current),session))return;
         var format=session.Format;var bytes=format.BitsPerSample/8;float[]? latest=null;
+        Span<float> bars=stackalloc float[SpectrumMotion.Count];
+        bars.Clear();
         for(var offset=0;offset+format.BlockAlign<=e.BytesRecorded;offset+=format.BlockAlign){
             float sum=0;for(var ch=0;ch<format.Channels;ch++)sum+=AudioSamples.Read(e.Buffer.AsSpan(offset+ch*bytes,bytes),format.BitsPerSample,session.Floating);
-            var levels=session.Analyzer.Add(sum/format.Channels,format.SampleRate);if(levels!=null)latest=levels;
+            var levels=session.Analyzer.Add(sum/format.Channels,format.SampleRate);
+            if(levels==null)continue;
+            latest=levels;
+            // Do not lose a short attack at the beginning of a batched callback.
+            var frame=session.Analyzer.Bars;
+            for(var i=0;i<bars.Length;i++)bars[i]=Math.Max(bars[i],frame[i]);
         }
-        if(latest!=null)_state.Publish(session.Token,latest,Environment.TickCount64);
+        if(latest!=null)_state.Publish(session.Token,latest,Environment.TickCount64,bars);
     }
     private void OnStopped(CaptureSession session,StoppedEventArgs e)
     {
@@ -179,6 +186,7 @@ internal sealed partial class SpectrumService : IDisposable
         }
     }
     public float[] Levels()=>_state.Read(Environment.TickCount64);
+    internal float[] DisplayLevels()=>_state.ReadBars(Environment.TickCount64);
     private void StopCore(string status){var session=Interlocked.Exchange(ref _current,null);_state.Reset(status);session?.Dispose();}
     private static void Release(Action release)
     {

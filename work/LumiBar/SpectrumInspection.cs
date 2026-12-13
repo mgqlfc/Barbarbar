@@ -5,10 +5,10 @@ namespace LumiBar;
 
 internal sealed partial class SpectrumService
 {
-    internal Action<float[]> BeginInspection()
+    internal Action<float[],SpectrumAnalyzer> BeginInspection()
     {
         if(!App.FrontendBackend||string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LUMIBAR_DATA_DIR"))||!Environment.GetCommandLineArgs().Contains("--inspect-spectrum-ipc"))throw new InvalidOperationException("Spectrum inspection requires isolated preview mode.");
-        var token=_state.Begin();return levels=>_state.Publish(token,levels,Environment.TickCount64);
+        var token=_state.Begin();return (levels,analyzer)=>_state.Publish(token,levels,Environment.TickCount64,analyzer.Bars);
     }
 }
 
@@ -24,7 +24,7 @@ public partial class App
             while(!Exiting&&await cadence.WaitForNextTickAsync()){
                 for(var i=0;i<960;i++,sample++){
                     var amplitude=.15+.1*Math.Sin(sample/5000d);var frame=analyzer.Add((float)(amplitude*Math.Sin(2*Math.PI*(400+200*Math.Sin(sample/7000d))*sample/48000)),48000);
-                    if(frame!=null)publish(frame);
+                    if(frame!=null)publish(frame,analyzer);
                 }
             }
         });

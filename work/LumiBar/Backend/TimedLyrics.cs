@@ -11,7 +11,13 @@ internal static class TimedLyrics
     private static readonly Regex Offset=new(@"^([0-9]+(?:\.[0-9]+)?)(ms|s|m|h)$",RegexOptions.CultureInvariant);
     private static readonly Regex Credit=new(@"^\s*(?:作[词詞曲]|编曲|編曲|制作人|製作人|制作|製作|录音|錄音|混音|母带|母帶|演唱|和声|和聲|词|詞|曲|lyrics by|written by|composed by|produced by|mixed by|recorded by)\s*[:：]",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
 
-    internal static bool IsCredit(string text)=>Credit.IsMatch(text);
+    // Some catalogs put a second-by-second staff roll after the track.
+    // Match explicit fields and well-formed recording codes, never arbitrary
+    // text after the song ends. A real out-of-range lyric still disqualifies it.
+    private static readonly Regex ProductionCredit=new(
+        @"^\s*(?:(?:[制製]作行政|[弦絃][乐樂][编編][写寫]|(?:第[一二12])?小提琴|[中大]提琴|低音提琴|吉他|[钢鋼]琴|[贝貝]斯|鼓手|和[声聲][编編][写寫]|[录錄]音(?:室|[师師](?:助理)?)|混音(?:室|[师師](?:助理)?)|母[带帶][师師]|OP|SP)\s*[:：]\s*\S|ISRC\s*[:：]?\s*[A-Z]{2}-?[A-Z0-9]{3}-?\d{2}-?\d{5}\s*$)",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    internal static bool IsCredit(string text)=>Credit.IsMatch(text)||ProductionCredit.IsMatch(text);
 
     internal static List<LyricLine> ParseTtml(string text,int maxLines=LyricDocument.MaxLines)
     {

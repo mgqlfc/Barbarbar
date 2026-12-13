@@ -1562,7 +1562,7 @@ internal sealed partial class LyricLibraryWindow : Window
                 Background=LyricBadgeFill(tag),Child=content};
             ToolTipService.SetToolTip(chip,caption);
             if(item.Adoption is {} saved&&item.Source!=null&&tag==ShortSource(item.Source))
-                ToolTipService.SetToolTip(chip,$"{saved.Source} · 采用时 {saved.Percent}/100 · {saved.At.ToLocalTime():yyyy-MM-dd}\n{saved.Reason}");
+                ToolTipService.SetToolTip(chip,$"{saved.Source} · 采用时的歌曲匹配度 {saved.Percent}/100 · {saved.At.ToLocalTime():yyyy-MM-dd}\n{saved.Reason}");
             if(tag=="译文")
             {
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chip,"有译文");

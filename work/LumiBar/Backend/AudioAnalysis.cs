@@ -26,6 +26,37 @@ internal sealed class SpectrumAnalyzer
     private const int Size=2048;
     private readonly double[] _real=new double[Size],_imag=new double[Size];
     private readonly float[] _samples=new float[Size];
+    private readonly int[] _edges=new int[SpectrumMotion.Count+1];
+    private readonly float[] _bars=new float[SpectrumMotion.Count];
+    private int _rate;
+    internal ReadOnlySpan<float> Bars=>_bars;
+    internal ReadOnlySpan<int> Edges=>_edges;
+
+    private void ConfigureBars(int rate)
+    {
+        _rate=rate;
+        var first=Math.Max(1,(int)Math.Ceiling(45d*Size/rate));
+        var end=Math.Min(Size/2,(int)Math.Ceiling(16000d*Size/rate));
+        // A pure logarithmic scale would reuse bass bins. Shift the origin and
+        // reserve one distinct FFT bin per bar, including at high sample rates.
+        var count=Math.Clamp(end-first,0,SpectrumMotion.Count);
+        Array.Fill(_edges,end);
+        if(count==0)return;
+        _edges[0]=first;
+        const double shift=5;
+        for(var i=1;i<count;i++)
+        {
+            var edge=(first+shift)*Math.Pow((end+shift)/(first+shift),i/(double)count)-shift;
+            _edges[i]=Math.Clamp((int)Math.Round(edge),_edges[i-1]+1,end-(count-i));
+        }
+    }
+
+    private float Peak(int start,int end)
+    {
+        double power=0;
+        for(var i=start;i<end;i++)power=Math.Max(power,_real[i]*_real[i]+_imag[i]*_imag[i]);
+        return (float)Math.Clamp((20*Math.Log10(Math.Sqrt(power)/Size+1e-9)+75)/65,0,1);
+    }
     private readonly double[] _window=Enumerable.Range(0,Size).Select(i=>.5*(1-Math.Cos(2*Math.PI*i/(Size-1)))).ToArray();
     private int _count;
     internal float[]? Add(float sample,int sampleRate)
@@ -53,12 +84,15 @@ internal sealed class SpectrumAnalyzer
                 }
             }
         }
-        var levels=new float[20];if(sampleRate<=0)return levels;
+        var levels=new float[20];
+        if(sampleRate<=0){Array.Clear(_bars);return levels;}
+        if(_rate!=sampleRate)ConfigureBars(sampleRate);
+        for(var i=0;i<_bars.Length;i++)_bars[i]=Peak(_edges[i],_edges[i+1]);
+        // Preserve the v1 plug-in and library meter's original 20 log bands.
         for(var band=0;band<20;band++){
             var low=45*Math.Pow(16000d/45,band/20d);var high=45*Math.Pow(16000d/45,(band+1)/20d);if(low>=sampleRate/2d)continue;
             var start=Math.Clamp((int)Math.Ceiling(low*Size/sampleRate),1,Size/2-1);var end=Math.Clamp((int)Math.Ceiling(high*Size/sampleRate),start+1,Size/2);
-            double magnitude=0;for(var i=start;i<end;i++)magnitude=Math.Max(magnitude,Math.Sqrt(_real[i]*_real[i]+_imag[i]*_imag[i])/Size);
-            levels[band]=(float)Math.Clamp((20*Math.Log10(magnitude+1e-9)+75)/65,0,1);
+            levels[band]=Peak(start,end);
         }
         return levels;
     }
@@ -66,7 +100,7 @@ internal sealed class SpectrumAnalyzer
 
 internal sealed class AudioCaptureState
 {
-    private sealed record Frame(long Session,long At,float[] Levels,string Status);
+    private sealed record Frame(long Session,long At,float[] Levels,string Status,float[]? Bars=null);
     private readonly object _gate=new();
     private long _sequence;
     private Frame _frame=new(0,0,new float[20],"等待音频");
@@ -80,13 +114,19 @@ internal sealed class AudioCaptureState
             return session;
         }
     }
-    internal bool Publish(long session,float[] levels,long monotonicMs)
+    internal bool Publish(long session,float[] levels,long monotonicMs,ReadOnlySpan<float> bars)
     {
         lock(_gate)
         {
-            if(session==0||session!=_frame.Session||levels.Length!=20)return false;
-            Volatile.Write(ref _frame,_frame with{At=monotonicMs,Levels=levels.Select(x=>float.IsFinite(x)?Math.Clamp(x,0,1):0).ToArray()});
+            if(session==0||session!=_frame.Session||levels.Length!=20||bars.Length!=SpectrumMotion.Count)return false;
+            Volatile.Write(ref _frame,_frame with{At=monotonicMs,Levels=Snapshot(levels),Bars=Snapshot(bars)});
             return true;
+        }
+        static float[] Snapshot(ReadOnlySpan<float> values)
+        {
+            var result=new float[values.Length];
+            for(var i=0;i<values.Length;i++)result[i]=float.IsFinite(values[i])?Math.Clamp(values[i],0,1):0;
+            return result;
         }
     }
     internal bool End(long session,string status)
@@ -103,5 +143,13 @@ internal sealed class AudioCaptureState
     {
         var frame=Volatile.Read(ref _frame);
         return frame.Session==0||monotonicMs-frame.At>300?new float[20]:(float[])frame.Levels.Clone();
+    }
+    internal float[] ReadBars(long monotonicMs)
+    {
+        var frame=Volatile.Read(ref _frame);
+        // Loopback can stop sending packets altogether in silence. Give the
+        // display a short grace period, then let its own motion handle decay.
+        return frame.Session==0||monotonicMs-frame.At>100||frame.Bars==null
+            ?new float[SpectrumMotion.Count]:(float[])frame.Bars.Clone();
     }
 }

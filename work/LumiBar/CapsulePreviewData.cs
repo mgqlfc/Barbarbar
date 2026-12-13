@@ -14,7 +14,7 @@ internal sealed class CapsulePreviewData
     private int _sample;
     private bool _forceSample;
     private byte[]? _sampleArt;private bool _artAttempted;
-    private readonly float[] _bands=new float[20];
+    private readonly float[] _bands=new float[SpectrumMotion.Count];
     internal event Action? Changed;
     internal void Sync()
     {
@@ -50,9 +50,9 @@ internal sealed class CapsulePreviewData
     internal void Step(int direction){_forceSample=true;_sample=Math.Max(0,_sample+direction);Sync();Changed?.Invoke();}
     internal float[] Bands()
     {
-        if(!IsSample)return App.Instance.Spectrum.Levels();
+        if(!IsSample)return App.Instance.Spectrum.DisplayLevels();
         var time=Ui.SystemAnimationsEnabled&&App.Instance.Prefs.Animations?Environment.TickCount64/900d:0;
-        for(var i=0;i<_bands.Length;i++)_bands[i]=(float)(.13+.48*Math.Abs(Math.Sin(time+i*.41))*Math.Exp(-i*.035));
+        for(var i=0;i<_bands.Length;i++)_bands[i]=(float)(.13+.48*Math.Abs(Math.Sin(time+i*.41))*Math.Exp(-i*.0175));
         return _bands;
     }
 }

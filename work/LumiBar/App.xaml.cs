@@ -302,7 +302,7 @@ public partial class App : Application
             {
                 MusicCapsule.UpdateLyrics();
                 var shared=Track?.Playing==true&&Prefs.Spectrum&&MusicWindow.IsOpen&&MusicCapsule.IsOpen&&!MusicCapsule.IsLite
-                    ?Spectrum.Levels():null;
+                    ?Spectrum.DisplayLevels():null;
                 MusicCapsule.UpdateSpectrum(shared);MusicWindow.UpdateSpectrum(shared);
                 if(SettingsWindow.IsOpen)SettingsWindow.UpdatePreview();
                 if(MusicWindow.IsOpen&&Track?.Playing==true)MusicWindow.UpdatePosition();
