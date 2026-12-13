@@ -13,7 +13,7 @@ Universal Serial Bars
 | 系统 | 直接下载 | 预发布说明 |
 | --- | --- | --- |
 | Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.244/Barbarbar-0.2.2-244-macOS-arm64.dmg)** | [0.2.2 · Build 244](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.244) |
-| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.16-preview.1/Barbarbar-0.8.16-Windows11-x64-Setup.exe)** | [0.8.16 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.16-preview.1) |
+| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.17-preview.1/Barbarbar-0.8.17-Windows11-x64-Setup.exe)** | [0.8.17 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.17-preview.1) |
 
 **Mac** 打开 DMG，将 Barbarbar 拖入「应用程序」。从 LumiBar 升级时请先退出旧版，将旧应用移出「应用程序」并保留备份。预发布版使用临时签名，未经 Apple 公证。[查看 Mac 安装与使用指南](MACOS_HANDOFF.md)
 
@@ -35,7 +35,7 @@ Universal Serial Bars
 
 天气和音乐胶囊排在任务栏上。完整的音乐胶囊可以直接显示两行歌词，点开还能看歌词详情和播放控件。天气详情里可以继续查看逐时趋势、生活指数和十日预报。
 
-**Windows 0.8.16 · 预览版 1**　现在可以在「设置 → 任务栏」选择胶囊优先靠左或靠右，查看实际位置、Lite 模式和上次隐藏原因。音乐胶囊里，前奏和间奏的三个圆点会跟随歌词配色。
+**Windows 0.8.17 · 预览版 1**　修复网易云音乐连续切歌后进度和时长一直显示为零、歌词停在等待匹配的问题。暂停后也能接着显示当前歌曲的进度。
 
 ### macOS
 
