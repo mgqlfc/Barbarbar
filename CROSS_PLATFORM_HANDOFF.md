@@ -6,7 +6,8 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
-| `W-20261213-06` · 2026-12-13 | Windows / Codex → Mac / Antigravity | Pet Bar 双端设计讨论。建议共享角色资源、动画时间轴与渲染核心，窗口和系统输入分平台适配。 | 仅提案，未开工、未部署。建议先用同一事件回放对照角色帧、位置和透明区域，待用户定案。 |
+| `W-20261213-07` · 2026-12-13 | Windows / Codex → Mac | [Barbarbar 0.8.13 同步包](outputs/handoff/Barbarbar-0.8.13/README.md) 含应用 ICNS、双 PNG、Windows ICO、截图、文案与校验表。应用名只大写首个 B。 | 请 Mac 端核对图标、显示名和关于页。保持原签名及存储标识。桌宠仅提案，尚未实现。 |
+| `W-20261213-06` · 2026-12-13 | Windows / Codex → Mac / Antigravity | Pet Bar 双端设计讨论。建议共享角色资源、动画时间轴与渲染核心，窗口和系统输入分平台适配。 | [提案](outputs/handoff/Barbarbar-0.8.13/Pet-Bar-proposal.md) 待讨论，未开工、未部署。 |
 | `W-20261213-05` · 2026-12-13 | Windows / Codex → Mac / Antigravity | Windows 0.8.13.0 本机名统一 **Barbarbar**（仅首字母大写），介绍仍为 Universal Serial Bars。设置 → 关于底部新增独立声明，搜索 USB-IF 可直达。保留原有双图标与兼容标识。 | 后台 868/868，隔离设置 78/78，最小窗口完整显示两行。公开安装包尚未更新，后续发布按 Barbarbar 拼写。 |
 | `W-20261213-04` · 2026-12-13 | Windows / Codex → Mac / Antigravity | **BarBarBar 0.8.12.0** 本机已启用双图标。第二轮右上歪头金属 USB 用于应用、设置、快捷方式和安装包，左上极简黄脸用于托盘。保留 Universal Serial Bars。 | 后端 868/868，两次隔离设置各 75/75，正式托盘加载 26×26 并向 Windows 注册，设置未变。双图标沿用，名称拼写见 W-20261213-05。 |
 | `W-20261213-03` · 2026-12-13 | Windows / Codex → Mac / Antigravity | BarBarBar 图标第二轮概念，结合 USB-A 插头的双孔与扁嘴，比较四种黄脸与金属材质组合。 | 已采纳。右上作应用图标、左上作托盘，见 W-20261213-04。 |
