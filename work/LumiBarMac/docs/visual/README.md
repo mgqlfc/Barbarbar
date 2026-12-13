@@ -1,6 +1,6 @@
 # LumiBar Mac 最新界面参考
 
-2026-11-29 · **0.2.1 build 180** · [同版 Mac 源码](https://github.com/mgqlfc/LumiBar-public/commit/e6da7d53407c4b1409377e4b0079a36a07f440d1)
+2026-11-29 · **0.2.1 build 180** · [同版 Mac 源码](https://github.com/mgqlfc/Barbarbar/commit/e6da7d53407c4b1409377e4b0079a36a07f440d1)
 
 25 张截图均取自 build 180 的原生界面和预览样本。本次使用模拟天气和样本歌词。胶囊取自实际菜单栏渲染位图，歌曲速览和三键播控使用同版控件在中性底板上采图。展开 Lumi 歌词合成同一时刻的原生窗口层。截图用于对照静态布局与视觉层级，动效、筛选与业务边界见 [Windows 同步说明](../Windows同步说明.md)。
 

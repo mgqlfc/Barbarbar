@@ -8,9 +8,9 @@
 
 | 核对对象 | 基线 |
 | --- | --- |
-| GitHub 上的 Mac 源码 | 公开仓库 `codex/macos-port`，**0.1.54 build 101**，`2521046`。[公开 Mac 源码](https://github.com/mgqlfc/LumiBar-public/commit/2521046b180259115289fc01d63584ef1c23a199) |
+| GitHub 上的 Mac 源码 | 公开仓库 `codex/macos-port`，**0.1.54 build 101**，`2521046`。[公开 Mac 源码](https://github.com/mgqlfc/Barbarbar/commit/2521046b180259115289fc01d63584ef1c23a199) |
 | 本机 Mac 正式版 | **0.2.1 build 180**，构建源 `50f2c96`，验收接力记录 `94dd64d`。从公开基线起的 **323 个提交、47 个变更文件**都收进[构建与提交索引](Mac更新逐提交索引.md)。 |
-| 已对照的 Windows 版 | 公开 `main`，**0.7.58**，`a83214e`。原仓库 `LumiBar/main` 的 README 标为 0.7.56，下面的「已有」以公开 0.7.58 源码和说明为准，公开 Releases 列出的包是 Windows 预发布 0.7.58-preview.1。Windows 本机和未公开改动由接手者补确认。[公开 Windows 源码](https://github.com/mgqlfc/LumiBar-public/commit/a83214efe4ffdbea285063589a44c72411736d28) · [0.7.58 验证记录](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/installer/RELEASE-QA-0.7.58.md) · [Windows 预发布](https://github.com/mgqlfc/LumiBar-public/releases/tag/v0.7.58-preview.1) |
+| 已对照的 Windows 版 | 公开 `main`，**0.7.58**，`a83214e`。原仓库 `LumiBar/main` 的 README 标为 0.7.56，下面的「已有」以公开 0.7.58 源码和说明为准，公开 Releases 列出的包是 Windows 预发布 0.7.58-preview.1。Windows 本机和未公开改动由接手者补确认。[公开 Windows 源码](https://github.com/mgqlfc/Barbarbar/commit/a83214efe4ffdbea285063589a44c72411736d28) · [0.7.58 验证记录](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/installer/RELEASE-QA-0.7.58.md) · [Windows 预发布](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.7.58-preview.1) |
 
 表内 **沿用** 表示公开代码已有可复用基础，**优先评估** 表示值得先验证差异或补安全边界，**可选** 表示根据 Windows 的布局和使用习惯决定，**Mac 专属** 表示实现留在 Mac，**历史** 表示曾试过、已替换的选择。建议接手时按 ID 回填「已有且实测通过 / 沿用并补边界 / 采用 / 暂缓 / Windows 不适用」，附 Windows 的文件、提交和验证结果。Windows 侧结论来自静态源码和仓库记录。
 
@@ -18,7 +18,7 @@
 
 ## 一、播放、同步和封面
 
-Windows 已有 GSMTC 播放会话、媒体属性与时间轴事件、播放能力位、会话切换、Seek、按曲缓存封面和回包键校验；播放详情已把进度和时间放在同一行。继续复用现有 `MediaService`、`MediaRules`、`TrackLyricTiming`、`MusicWindow`，同时覆盖内置前端和 Antigravity 前端。 [媒体和歌词服务](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/MediaService.cs) · [播放详情](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/MusicWindow.cs)
+Windows 已有 GSMTC 播放会话、媒体属性与时间轴事件、播放能力位、会话切换、Seek、按曲缓存封面和回包键校验；播放详情已把进度和时间放在同一行。继续复用现有 `MediaService`、`MediaRules`、`TrackLyricTiming`、`MusicWindow`，同时覆盖内置前端和 Antigravity 前端。 [媒体和歌词服务](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/MediaService.cs) · [播放详情](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/MusicWindow.cs)
 
 | ID | Mac 更新和边界 | 给 Windows 的建议 |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Mac 证据入口见 [Media.swift](../Sources/Media.swift)、[SystemMedia.swift](
 
 ## 二、歌词表现、来源和匹配
 
-Windows 公开内置版的 `LyricsService` 已有 LRCLIB、本地导入 LRC 和按曲缓存。原有偏移以曲目键寻址，音乐浮窗已有行高亮、焦点模式和导入入口。以下把这些入口当起点。Mac 在公开 build 101 已有部分多源和逐字能力，这类项目也列进来，方便 Windows 一并评估。 [Windows 歌词服务](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/MediaService.cs#L100) · [Windows 歌词时移](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/Backend/TrackLyricTiming.cs)
+Windows 公开内置版的 `LyricsService` 已有 LRCLIB、本地导入 LRC 和按曲缓存。原有偏移以曲目键寻址，音乐浮窗已有行高亮、焦点模式和导入入口。以下把这些入口当起点。Mac 在公开 build 101 已有部分多源和逐字能力，这类项目也列进来，方便 Windows 一并评估。 [Windows 歌词服务](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/MediaService.cs#L100) · [Windows 歌词时移](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/Backend/TrackLyricTiming.cs)
 
 | ID | Mac 更新和最终规则 | 给 Windows 的建议 |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Mac 证据入口见 [NotchLyricsPanel.swift](../Sources/NotchLyricsPanel.swift)�
 
 ## 三、歌词管理、编辑与文件
 
-公开 Windows 可播放、同步、按曲调整、导入 LRC，但已查的公开内置代码和 v1 契约未见与 Mac 对等的独立曲库窗口及候选、逐字编辑和批量操作通道。接手时可先核对本机分支是否已有对应能力，再选下面的增量。 [Windows 音乐窗口](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/MusicWindow.cs) · [Windows 前端契约](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/frontends/antigravity/contracts.d.ts)
+公开 Windows 可播放、同步、按曲调整、导入 LRC，但已查的公开内置代码和 v1 契约未见与 Mac 对等的独立曲库窗口及候选、逐字编辑和批量操作通道。接手时可先核对本机分支是否已有对应能力，再选下面的增量。 [Windows 音乐窗口](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/MusicWindow.cs) · [Windows 前端契约](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/frontends/antigravity/contracts.d.ts)
 
 | ID | Mac 现行行为 | 给 Windows 的建议 |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ Mac 代码入口见 [LyricLibraryView.swift](../Sources/LyricLibraryView.swift)�
 
 ## 四、天气、速览和气象数据中心
 
-Windows 已有紧凑城市栏、来源与更新时间靠右、天气图案居中、详情局部光效、逐时曲线、多日预报、一小时分钟降水、预警和收藏城市。0.7.58 验证了纵轴数字与 mm 同排以及数字等宽。Windows Antigravity 也有天气弹窗和一小时降水控件。 [Windows 天气窗口](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/WeatherWindow.cs) · [降水计算](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/Backend/Precipitation.cs) · [Windows Antigravity 结构](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/frontends/antigravity/README.md)
+Windows 已有紧凑城市栏、来源与更新时间靠右、天气图案居中、详情局部光效、逐时曲线、多日预报、一小时分钟降水、预警和收藏城市。0.7.58 验证了纵轴数字与 mm 同排以及数字等宽。Windows Antigravity 也有天气弹窗和一小时降水控件。 [Windows 天气窗口](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/WeatherWindow.cs) · [降水计算](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/Backend/Precipitation.cs) · [Windows Antigravity 结构](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/frontends/antigravity/README.md)
 
 | ID | Mac 更新和最终规则 | 给 Windows 的建议 |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ Mac 证据见 [Weather.swift](../Sources/Weather.swift)、[WeatherView.swift](..
 
 ## 五、任务栏胶囊、浮窗和外观
 
-Windows 已有任务栏预留、DPI、窗口层级、外点关闭、封面氛围与玻璃动画。Antigravity 也有双 Lite 和渲染租约，继续在现有架构上改动。 [Windows 程序目录](https://github.com/mgqlfc/LumiBar-public/tree/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar) · [前端租约与放置契约](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/frontends/antigravity/contracts.d.ts)
+Windows 已有任务栏预留、DPI、窗口层级、外点关闭、封面氛围与玻璃动画。Antigravity 也有双 Lite 和渲染租约，继续在现有架构上改动。 [Windows 程序目录](https://github.com/mgqlfc/Barbarbar/tree/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar) · [前端租约与放置契约](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/frontends/antigravity/contracts.d.ts)
 
 | ID | Mac 更新和最终规则 | 给 Windows 的建议 |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ Mac 代码见 [App.swift](../Sources/App.swift)、[SurfaceStyle.swift](../Source
 | S07 | 保持同一标识和签名，更新后复用定位、辅助功能和钥匙串身份。Apple Music 后台与旧式钥匙串不主动弹授权，设置保留显式恢复入口。CLT 下 Swift 6 构建兼容，预览独立标识和数据。 | **Mac 专属**。Windows 延续自己的签名和凭据。沿用主动申请和样本隔离的产品原则。 |
 | S08 | 原子提交，可独立回退。记录用于构建的提交，验收区分实机、隔离样本和静态检查。例行修改只做必要轻测。 | **优先评估**。复用 BackendTests、FrontendSupportTests、WinUI 实机预览及安装验证。 |
 
-源码见 [Mac 设置](../Sources/Appearance.swift)、[精确搜索](../Sources/SettingsSearchField.swift) 与 [Windows 设置](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/SettingsWindow.cs)。
+源码见 [Mac 设置](../Sources/Appearance.swift)、[精确搜索](../Sources/SettingsSearchField.swift) 与 [Windows 设置](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/SettingsWindow.cs)。
 
 ## 七、Antigravity 怎么接
 
@@ -150,9 +150,9 @@ Mac 代码见 [App.swift](../Sources/App.swift)、[SurfaceStyle.swift](../Source
 
 ### Windows 的分工和接口
 
-1. **两个前端先对一张表**。公开 v1 使用 Named Pipe JSON Lines，已有天气快照、一小时降水、定位状态、媒体能力及进度、当前曲逐行歌词、按曲偏移、频谱和任务栏渲染租约。Antigravity 当前公开插件配置 v7，歌词浮窗默认 512×384，以 `Sdk/PluginConfig.cs` 与 `antigravity-plugin.defaults.json` 为准。协议版本和插件配置版本分别处理。 [契约](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/frontends/antigravity/contracts.d.ts) · [插件交接](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/frontends/antigravity/README.md)
+1. **两个前端先对一张表**。公开 v1 使用 Named Pipe JSON Lines，已有天气快照、一小时降水、定位状态、媒体能力及进度、当前曲逐行歌词、按曲偏移、频谱和任务栏渲染租约。Antigravity 当前公开插件配置 v7，歌词浮窗默认 512×384，以 `Sdk/PluginConfig.cs` 与 `antigravity-plugin.defaults.json` 为准。协议版本和插件配置版本分别处理。 [契约](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/frontends/antigravity/contracts.d.ts) · [插件交接](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/frontends/antigravity/README.md)
 2. **业务规则由 Windows 后端共用**。实况时序、媒体资格、候选排序和锁定、时间轴、本地更新以及批量操作都走同一份后端。内置与 Antigravity 分别实现布局、交互和动效。确认分支已有的行为后，复用 Windows 的 bridge、lease、放置和回退，不复制 Mac 窗口代码。
-3. **按差异增量更新协议**。候选质量、录音键、逐字/译文和各自来源、扩展天气有效期等优先用可选字段和能力位。新前端连旧后端时收起不可用操作；旧客户端继续消费原字段。更新 C# DTO、TypeScript 契约、模拟快照和兼容测试。动作附目标曲目键，结果保留已有快照版本或变更订阅。日志只记录复验所需的脱敏信息。 [Windows 后端路由](https://github.com/mgqlfc/LumiBar-public/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/FrontendApi.cs)
+3. **按差异增量更新协议**。候选质量、录音键、逐字/译文和各自来源、扩展天气有效期等优先用可选字段和能力位。新前端连旧后端时收起不可用操作；旧客户端继续消费原字段。更新 C# DTO、TypeScript 契约、模拟快照和兼容测试。动作附目标曲目键，结果保留已有快照版本或变更订阅。日志只记录复验所需的脱敏信息。 [Windows 后端路由](https://github.com/mgqlfc/Barbarbar/blob/a83214efe4ffdbea285063589a44c72411736d28/work/LumiBar/FrontendApi.cs)
 4. **接力先定 owner 和文件范围**。Windows 维护者或 Codex 给共享逻辑、字段和快照，Antigravity 接插件并做视觉复检，最后分别验内置/插件和安装升级。每项报表中 ID、复用的现成代码、已验范围、是否采用以及所属提交。实际落地前以 Windows 本机最新版更新一次结论。
 
 ## 八、历史方案和验收顺序

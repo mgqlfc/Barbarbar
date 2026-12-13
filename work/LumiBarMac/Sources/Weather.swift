@@ -1204,7 +1204,7 @@ enum WeatherAPI {
     private static func get(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         request.setValue("LumiBar", forHTTPHeaderField: "X-LumiBar-Client")
-        request.setValue("LumiBar-macOS/0.1 (+https://github.com/mgqlfc/LumiBar)", forHTTPHeaderField: "User-Agent")
+        request.setValue("LumiBar-macOS/0.1 (+https://github.com/mgqlfc/Barbarbar)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               data.count <= 2_000_000 else { throw URLError(.badServerResponse) }

@@ -426,7 +426,7 @@ enum OnlineLyricCatalogs {
 
     private static var lyricClientUserAgent: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1"
-        return "LumiBar/\(version) (+https://github.com/mgqlfc/LumiBar)"
+        return "LumiBar/\(version) (+https://github.com/mgqlfc/Barbarbar)"
     }
 
     static func read(_ address: String, _ query: [(String, String)] = [], referer: String? = nil,

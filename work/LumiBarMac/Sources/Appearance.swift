@@ -1357,7 +1357,7 @@ struct SettingsView: View {
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 2)
-            Link(destination: URL(string: "https://github.com/mgqlfc/LumiBar-public")!) {
+            Link(destination: URL(string: "https://github.com/mgqlfc/Barbarbar")!) {
                 aboutExternalLinkLabel("GitHub")
             }
             .buttonStyle(.glassProminent).controlSize(.small)

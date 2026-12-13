@@ -19,7 +19,7 @@ Mac、Windows 内置版、Codex 与 Antigravity 统一使用仓库内的交接�
 1. **每次完成本项目的任何任务，都必须在交接本留痕**。覆盖开发、修复、移植、测试、文档、发布和核查。
 2. **统一登记入口**：在 [CROSS_PLATFORM_HANDOFF.md](CROSS_PLATFORM_HANDOFF.md) 的「最新交接」顶部追加新条目（编号规范：`M-YYYYMMDD-NN` / `W-YYYYMMDD-NN` / `A-YYYYMMDD-NN`），并在对应旧条目的「接收方结论 / 下一步」一列原位回填状态（待核对 / 已有 / 采纳 / 部分采纳 / 已修复待复测 / 暂缓 / 不适用）。
 3. **摘要与详报配套**：必要时同步更新 [COLLAB.md](COLLAB.md) 中的「下一棒」摘要；详细质检报告、复现链路、行号定位与实机日志证据沉淀到 `outputs/qa/` 目录并在交接表中链接。
-4. **接手先读、收尾必写**：任意一端（Codex / Antigravity / Mac / Windows 维护者）开始新任务前先读取 `CROSS_PLATFORM_HANDOFF.md` 与 `COLLAB.md`；结束时把已修项、测试/实机证据、遗留项和下一棒建议写回交接本，并同步到 `mgqlfc/LumiBar-public` 的 `codex/macos-port` 分支（本地无法直推时先落盘到本仓库交接本并在回复中附文件链接）。
+4. **接手先读、收尾必写**：任意一端（Codex / Antigravity / Mac / Windows 维护者）开始新任务前先读取 `CROSS_PLATFORM_HANDOFF.md` 与 `COLLAB.md`；结束时把已修项、测试/实机证据、遗留项和下一棒建议写回交接本，并同步到 `mgqlfc/Barbarbar` 的 `codex/macos-port` 分支（本地无法直推时先落盘到本仓库交接本并在回复中附文件链接）。
 
 ## 「接力」快捷指令
 

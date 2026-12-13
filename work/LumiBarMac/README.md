@@ -1,6 +1,6 @@
 # LumiBar for Mac
 
-**[下载 Mac 版 DMG](https://github.com/mgqlfc/LumiBar-public/releases/download/macos-v0.2.1-preview.241/LumiBar-0.2.1-241-macOS-arm64.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/LumiBar-public/releases/tag/macos-v0.2.1-preview.241)
+**[下载 Mac 版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.1-preview.241/LumiBar-0.2.1-241-macOS-arm64.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.1-preview.241)
 
 0.2.1 · Build 241 预发布版适用于 Apple 芯片和 macOS 27 或更高版本。安装包使用临时签名，未经 Apple 公证。
 
