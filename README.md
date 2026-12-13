@@ -1,6 +1,8 @@
 <img src="docs/images/Barbarbar.png" alt="Barbarbar" align="right" width="92">
 
-# Barbarbar(Universal Serial Bars)
+# Barbarbar
+
+Universal Serial Bars
 
 在 macOS 菜单栏和 Windows 任务栏看天气、切歌、跟着歌词唱。天气和音乐各占一枚小胶囊，想看逐时预报或控制播放时，点开就好。
 
@@ -15,7 +17,7 @@
 
 **Mac** 打开 DMG，将 Barbarbar 拖入「应用程序」。从 LumiBar 升级时请先退出旧版，将旧应用移出「应用程序」并保留备份。预发布版使用临时签名，未经 Apple 公证。[查看 Mac 安装与使用指南](MACOS_HANDOFF.md)
 
-**Windows** 运行下载的 `.exe` 安装包。从 LumiBar 升级时请先从系统托盘退出旧版，安装时保留原目录。此预发布版的安装包未签名。
+**Windows** 运行下载的 `.exe` 安装包。升级前请从系统托盘退出旧版，安装时保留原目录。此预发布版的安装包未签名。
 
 也可以在 [所有发布版本](https://github.com/mgqlfc/Barbarbar/releases) 中找到对应平台，展开 **Assets**，选择 `.dmg` 或 `.exe`。`Source code` 是源码压缩包。
 
