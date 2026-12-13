@@ -4,16 +4,18 @@
 
 在 macOS 菜单栏和 Windows 任务栏看天气、切歌、跟着歌词唱。天气和音乐各占一枚小胶囊，想看逐时预报或控制播放时，点开就好。
 
+项目原名 **LumiBar**。Mac 和 Windows 的新版都已更名为 **Barbarbar**。
+
 ## 下载安装包
 
 | 系统 | 直接下载 | 预发布说明 |
 | --- | --- | --- |
 | Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.244/Barbarbar-0.2.2-244-macOS-arm64.dmg)** | [0.2.2 · Build 244](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.244) |
-| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.10-preview.1/LumiBar-0.8.10-Windows11-x64-Setup.exe)** | [0.8.10 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.10-preview.1) |
+| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.13-preview.1/Barbarbar-0.8.13-Windows11-x64-Setup.exe)** | [0.8.13 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.13-preview.1) |
 
 **Mac** 打开 DMG，将 Barbarbar 拖入「应用程序」。从 LumiBar 升级时请先退出旧版，将旧应用移出「应用程序」并保留备份。预发布版使用临时签名，未经 Apple 公证。[查看 Mac 安装与使用指南](MACOS_HANDOFF.md)
 
-**Windows** 上表中的 0.8.10 安装包仍使用旧名 LumiBar。运行下载的 `.exe` 安装包。更新时沿用原安装位置即可。
+**Windows** 运行下载的 `.exe` 安装包。从 LumiBar 升级时请先从系统托盘退出旧版，安装时保留原目录。此预发布版的安装包未签名。
 
 也可以在 [所有发布版本](https://github.com/mgqlfc/Barbarbar/releases) 中找到对应平台，展开 **Assets**，选择 `.dmg` 或 `.exe`。`Source code` 是源码压缩包。
 
@@ -31,11 +33,13 @@
 
 天气和音乐胶囊排在任务栏上。完整的音乐胶囊可以直接显示两行歌词，点开还能看歌词详情和播放控件。天气详情里可以继续查看逐时趋势、生活指数和十日预报。
 
+**Windows 0.8.13 · 预览版 1**　开始菜单和设置里都能搜到 Barbarbar。应用和安装包换上了歪头小插头，系统托盘里是黄色小脸。升级后可以继续使用原来的城市收藏、歌词库和个人设置。
+
 ### macOS
 
 天气和音乐胶囊并排待在菜单栏。音乐胶囊悬停显示歌名、歌手和专辑，点封面打开三键播控。**Lumi 歌词**在屏幕顶部显示两行歌词，自动避开刘海。点左侧小箭头可展开查看更多歌词和播放进度。天气与歌词窗口采用 macOS 的液态玻璃风格。
 
-**Mac 0.2.2 · 预览版 244**　LumiBar 更名为 Barbarbar，换上了歪头金属 USB 图标。启动后看菜单栏，右键点击任一胶囊，橙黄色小脸旁边就是设置入口。在设置中搜索旧名也能找到新版关于页。
+**Mac 0.2.2 · 预览版 244**　新版换上歪头金属 USB 图标和琥珀色玻璃底座。启动后看菜单栏，右键点击任一胶囊，橙黄色小脸旁边就是设置入口。在设置中搜索旧名也能找到新版关于页。
 
 歌词的逐字高亮和译文取决于这首歌能匹配到的数据。天气预警和临近降水详情随地点与数据源而异。
 
