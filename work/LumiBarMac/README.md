@@ -1,12 +1,12 @@
-# LumiBar for Mac
+# Barbarbar for Mac
 
-**[下载 Mac 版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.1-preview.241/LumiBar-0.2.1-241-macOS-arm64.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.1-preview.241)
+**[下载 Barbarbar 244 预发布版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.244/Barbarbar-0.2.2-244-macOS-arm64.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.244)
 
-0.2.1 · Build 241 预发布版适用于 Apple 芯片和 macOS 27 或更高版本。安装包使用临时签名，未经 Apple 公证。
+0.2.2 · Build 244 预发布版适用于 Apple 芯片和 macOS 27 或更高版本。安装包使用临时签名，未经 Apple 公证。
 
-LumiBar 的 macOS 27 客户端。音乐和天气在系统菜单栏用一组相邻的紧凑圆角胶囊。音乐显示小封面，右侧在播放时显示频谱，暂停时显示播放键。悬停时，胶囊下方的小卡显示曲目信息。天气显示彩色天气图标和温度。天气详情沿用原版彩色天气图标、局部柔光、逐时温度曲线和逐日温差条。天气与歌词浮窗采用 SwiftUI 的 Liquid Glass。原版图集和 Geist 从仓库内复用，中文默认跟随 macOS 系统字体。天气保留三列速览和完整预报，歌词页保留上下渐隐、封面柔光、底部频谱和播放进度。
+Barbarbar 的 macOS 27 客户端。音乐和天气在系统菜单栏用一组相邻的紧凑圆角胶囊。音乐显示小封面，右侧在播放时显示频谱，暂停时显示播放键。悬停时，胶囊下方的小卡显示曲目信息。天气显示彩色天气图标和温度。天气详情沿用原版彩色天气图标、局部柔光、逐时温度曲线和逐日温差条。天气与歌词浮窗采用 SwiftUI 的 Liquid Glass。原版图集和 Geist 从仓库内复用，中文默认跟随 macOS 系统字体。天气保留三列速览和完整预报，歌词页保留上下渐隐、封面柔光、底部频谱和播放进度。
 
-本次预发布优化天气详情和设置导航。天气和音乐设置按用途分成标签，支持搜索直达。逐时趋势、三日生活指数和十日详报使用一致的选择样式。
+这是更名后的首个 Mac 预发布版。新版采用原生分层 USB 图标，右键菜单以彩色简脸标出设置入口。关于页支持搜索旧名和独立声明。从 LumiBar 升级前，请先退出旧版并将旧应用移出「应用程序」。
 
 [查看 macOS 更新记录](CHANGELOG.md) · [Mac ↔ Windows / Antigravity 对接表](../../CROSS_PLATFORM_HANDOFF.md)
 
@@ -16,13 +16,15 @@ LumiBar 的 macOS 27 客户端。音乐和天气在系统菜单栏用一组相�
 
 ```sh
 bash work/LumiBarMac/build.sh
-open work/LumiBarMac/build/LumiBar.app
+open work/LumiBarMac/build/Barbarbar.app
 bash work/LumiBarMac/package.sh
 ```
 
+检测到完整 Xcode 时用 Icon Composer 分层资源编译应用图标，金属插头与橙色底座使用透明 SVG，背景和外轮廓由系统生成。仅有 Command Line Tools 时使用同版浅色静态 ICNS。
+
 构建脚本按当前 Mac 架构生成应用，并沿用仓库中的应用图标和天气图集。也可以给构建、打包脚本传入输出目录，以便保留正在使用的版本。有本机签名配置时，构建复用登录钥匙串中的 LumiBar 专用证书。证书指纹保存在 `~/Library/Application Support/LumiBar/Signing/identity`，私钥由本机钥匙串管理。没有配置时，默认使用临时签名。可通过 `LUMIBAR_SIGN_IDENTITY` 明确指定签名身份。DMG 保存于 `work/LumiBarMac/build`，公开分发前需要 Developer ID 签名及 Apple 公证。
 
-本机部署请保留 `com.lumibar.macos` 和同一个签名证书。已有证书签名的安装版升级前，用 `codesign -d -r- <应用路径>` 对比候选包与安装版的指定要求。首次从临时签名迁移后，macOS 可能要求确认一次定位或钥匙串访问。隔离预览可用 `LUMIBAR_SIGN_IDENTITY=-` 构建，再为预览副本设置单独的应用标识。
+当前版本使用 `Barbarbar.app`。从 LumiBar 升级时退出旧版，保留可回退备份，避免在应用程序目录同时安装两个同标识的副本。部署请保留 `com.lumibar.macos` 和同一个签名证书。已有证书签名的安装版升级前，用 `codesign -d -r- <应用路径>` 对比候选包与安装版的指定要求。首次从临时签名迁移后，macOS 可能要求确认一次定位或钥匙串访问。隔离预览可用 `LUMIBAR_SIGN_IDENTITY=-` 构建，再为预览副本设置单独的应用标识。
 
 系统播控使用 BSD-3-Clause 的 [media-control](https://github.com/ungive/media-control)。构建会把可用的媒体桥接一同打包。可以从 Homebrew 安装 `media-control`，或用 `LUMIBAR_MEDIA_CONTROL_ROOT` 指向含有 `bin`、`lib` 和 `Frameworks` 的安装目录。
 
@@ -33,7 +35,7 @@ bash work/LumiBarMac/package.sh
 - 在带刘海的屏幕上，Lumi 歌词显示在摄像头下方。无刘海时，两行歌词贴顶居中，默认宽 196 pt、基础高度 48 pt，点击左侧小箭头展开。点击壁纸显示桌面或点击浮窗之外时，详情收回为紧凑歌词。展开后可查看歌词与播放进度，播放器支持跳转时可直接拖动进度。任一胶囊的右键菜单可立即隐藏或显示歌词。「显示设置」与右键菜单均提供暂停和全屏时自动隐藏的勾选项，暂停 5 秒后生效。
 - 在「Lumi 歌词」的「颜色与光效」中，可分别调节收起和展开的流光速度。两项默认都是各自的 1× 速度，可调范围为 0.5× 到 3×。
 - 在「天气胶囊」设置中可以添加、排序和移除收藏城市，也可以分别开关天气详情的实况、预警、预报及底部指标。风速可用 km/h、m/s 或按风速换算的蒲氏风级显示。
-- 「显示设置」可独立隐藏天气和音乐胶囊。两个都隐藏时，从「应用程序」打开 LumiBar 可回到设置。「天气胶囊」和「音乐胶囊」各有等尺寸预览，可分别调节流光、着色、强度与饱和度。天气页还可选择 Lite 模式，音乐页可设置实时频谱和频谱响应。
+- 「显示设置」可独立隐藏天气和音乐胶囊。两个都隐藏时，从「应用程序」打开 Barbarbar 可回到设置。「天气胶囊」和「音乐胶囊」各有等尺寸预览，可分别调节流光、着色、强度与饱和度。天气页还可选择 Lite 模式，音乐页可设置实时频谱和频谱响应。
 - 展开歌词后，悬停左上角的加减按钮可查看本曲时移。连续点按时，标签会随时移量一起更新。
 - 自带媒体桥接的构建优先订阅 macOS 正在播放会话，按系统时间戳和播放速率更新歌词。网易云和向系统报告播放状态的其他播放器可直接连接。跳转取决于播放器对系统命令的支持。缺少桥接时可继续使用原有播放器接入方式。
 - 同步歌词同时查询网易云、AMLL、酷狗、QQ 音乐、汽水音乐、Deezer、咪咕、LRCLIB、酷我和 Megalobiz。AMLL 可直接查询官方 TTML 词库，同时保留网易云 ID 索引作为补充。通过录音版本校验的候选按元数据、实际逐字时间轴和译文评分。可在「播放与歌词来源」查看本曲匹配并锁定候选，亦支持 UTF-8 LRC 导入和逐曲偏移。
@@ -56,12 +58,12 @@ bash work/LumiBarMac/package.sh
 打开菜单栏的交互样例：
 
 ```sh
-open -n work/LumiBarMac/build/LumiBar.app --args --preview --weather --lyrics
-open -n work/LumiBarMac/build/LumiBar.app --args --preview --weather-hover
+open -n work/LumiBarMac/build/Barbarbar.app --args --preview --weather --lyrics
+open -n work/LumiBarMac/build/Barbarbar.app --args --preview --weather-hover
 ```
 
 逐窗对照时可指定 `weather`、`weather-hover`、`weather-capsule`、`weather-lite`、`weather-wide`、`weather-alerts`、`music` 或 `settings`。默认浅色，带 `--dark` 时显示深色。
 
 ```sh
-open -n work/LumiBarMac/build/LumiBar.app --args --reference-case music --dark
+open -n work/LumiBarMac/build/Barbarbar.app --args --reference-case music --dark
 ```

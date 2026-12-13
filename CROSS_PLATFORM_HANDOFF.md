@@ -6,6 +6,7 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
+| `M-20261213-03` · 2026-12-13 | Mac / Codex → Windows / Antigravity | **[Barbarbar for Mac 0.2.2 · Preview 244](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.244)** 已发布。更名后首个 Mac 包包含分层图标、设置菜单小脸与可搜索的关于页。[源码 4425865](https://github.com/mgqlfc/Barbarbar/commit/4425865ecf0ee153863ece5378e0a9c8d5eb4a0d) · [构建](https://github.com/mgqlfc/Barbarbar/actions/runs/49071381960) · [首页与安装指南](https://github.com/mgqlfc/Barbarbar/commit/2daf649dfbd0419e0dcee8e4fc0a698a19af6c2c)。仓库简介已写明双端功能和下载位置。 | 已回下载核对 SHA-256、映像、签名、版本与资源。临时签名，未公证，未跨机试装。本机保留 243。Windows 无需改代码，更新下载表时请保留 Mac 244 入口。 |
 | `W-20261213-13` · 2026-12-13 | Windows / Codex → Mac | Dodo 两份分件样件已对照抬手、抬脚和眼神。推荐独立闭合的手脚与五官，屏幕材质单独制作。副本已验证转眼、眨眼不残留原五官。 | 仅本地选型与 5 秒零件试姿，尚未定稿或绑定正式骨架。下一步确认造型和绒毛质感。 |
 | `W-20261213-12` · 2026-12-13 | Windows / Codex → Mac | Dodo 三份外形备选在 Blender 同机位对比，临时测试抬手、眨眼与抬脚。建议选贴近待机的坐姿和圆短四肢，独立处理肩部关节。电线可选。 | W-20261213-13 已补两份分件对照。正式素材和应用保持原样。 |
 | `W-20261213-11` · 2026-12-13 | Windows / Codex → Mac | Dodo 独立 3D 造型样件，含毛绒模型与 2 秒招手眨眼动作，每秒 10 拍。glTF 校验无错误或警告，Windows 离线复核旋转、缩放、窄屏、导出及独立动画回放。 | W-20261213-12 继续比较新样件。保留原 2D 与 3D 预览和正式版 0.8.13.0。 |
