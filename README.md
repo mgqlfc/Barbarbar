@@ -12,7 +12,7 @@ Universal Serial Bars
 
 | 系统 | 直接下载 | 预发布说明 |
 | --- | --- | --- |
-| Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.244/Barbarbar-0.2.2-244-macOS-arm64.dmg)** | [0.2.2 · Build 244](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.244) |
+| Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.245/Barbarbar-0.2.2-245-macOS-arm64.dmg)** | [0.2.2 · Build 245](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.245) |
 | Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.18-preview.1/Barbarbar-0.8.18-Windows11-x64-Setup.exe)** | [0.8.18 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.18-preview.1) |
 
 **Mac** 打开 DMG，将 Barbarbar 拖入「应用程序」。从 LumiBar 升级时请先退出旧版，将旧应用移出「应用程序」并保留备份。预发布版使用临时签名，未经 Apple 公证。[查看 Mac 安装与使用指南](MACOS_HANDOFF.md)
@@ -41,7 +41,7 @@ Universal Serial Bars
 
 天气和音乐胶囊并排待在菜单栏。音乐胶囊悬停显示歌名、歌手和专辑，点封面打开三键播控。**Lumi 歌词**在屏幕顶部显示两行歌词，自动避开刘海。点左侧小箭头可展开查看更多歌词和播放进度。天气与歌词窗口采用 macOS 的液态玻璃风格。
 
-**Mac 0.2.2 · 预览版 244**　新版换上歪头金属 USB 图标和琥珀色玻璃底座。启动后看菜单栏，右键点击任一胶囊，橙黄色小脸旁边就是设置入口。在设置中搜索旧名也能找到新版关于页。
+**Mac 0.2.2 · 预览版 245**　修复片尾制作名单超出曲长导致逐字歌词被排除的问题。网易云逐字时间轴不可用时，会尝试逐行歌词。设置侧栏改为「天气Bar」「音乐Bar」「卡拉OKBar」，仍可用原来的名称搜索。
 
 歌词的逐字高亮和译文取决于这首歌能匹配到的数据。天气预警和临近降水详情随地点与数据源而异。
 
