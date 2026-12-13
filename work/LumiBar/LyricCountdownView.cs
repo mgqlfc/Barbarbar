@@ -13,7 +13,7 @@ internal sealed class LyricCountdownView : StackPanel
     private readonly RectangleGeometry[] _clips=new RectangleGeometry[3];
     private double _progress=-1;
 
-    internal LyricCountdownView(bool intro,Brush? fill=null)
+    internal LyricCountdownView(bool intro,Brush? fill=null,Brush? track=null)
     {
         Orientation=Orientation.Horizontal;Spacing=5;Height=22;Opacity=0;IsHitTestVisible=false;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(this,intro?"前奏倒计时":"间奏倒计时");
@@ -21,7 +21,7 @@ internal sealed class LyricCountdownView : StackPanel
         for(var i=0;i<_clips.Length;i++)
         {
             var dot=new Grid{Width=Size,Height=Size,VerticalAlignment=VerticalAlignment.Center};
-            dot.Children.Add(new Ellipse{Fill=Ui.Brush(ColorHelper.FromArgb(72,128,128,fill==null?(byte)128:(byte)142))});
+            dot.Children.Add(new Ellipse{Fill=track??Ui.Brush(ColorHelper.FromArgb(72,128,128,fill==null?(byte)128:(byte)142))});
             _clips[i]=new RectangleGeometry();
             circles[i]=new Ellipse{Fill=fill??Ui.Brush(ActualTheme==ElementTheme.Dark?Colors.White:Colors.Black),Clip=_clips[i]};
             dot.Children.Add(circles[i]);

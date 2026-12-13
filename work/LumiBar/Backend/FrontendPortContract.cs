@@ -11,7 +11,7 @@ internal static class FrontendPortContract
         "theme","accentColor","fontFamily","chineseFontFamily","westernFontFamily","coverGlow","coverSaturation","glow",
         "glassOpacity","animations","showWeather","showMusic","spectrum","hideInFullscreen","autoLyrics","strictBrowserLyrics",
         "autoWordLyrics","compactLyrics","hideCompactWhenPaused","weatherRefreshMinutes","weatherProvider","weatherProxyUrl",
-        "fahrenheit","windMetersPerSecond","windBeaufort","gap","musicWidth","lyricsFontSize","lyricsOffset","lyricsOffsetTrackKey","sensitivity"
+        "fahrenheit","windMetersPerSecond","windBeaufort","gap","taskbarPosition","musicWidth","lyricsFontSize","lyricsOffset","lyricsOffsetTrackKey","sensitivity"
     };
 
     internal static void ValidateSettings(JsonElement args)

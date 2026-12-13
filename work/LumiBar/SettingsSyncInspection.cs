@@ -13,6 +13,15 @@ internal sealed partial class SettingsWindow
     internal FrameworkElement InspectScrollArea()=>_pageScroll;
     internal bool InspectSaveWarning()=>_saveWarning.Visibility==Visibility.Visible&&_retrySave.IsEnabled&&_retrySave.IsLoaded;
     internal string InspectPage=>_selected;
+    internal string InspectTaskbarStatus=>_taskbarReadout is {} v?$"{v.Status.Text} / {v.Details.Text} / {v.History.Text}":"";
+    internal bool InspectTaskbarCard()
+    {
+        var card=_page.Children.OfType<Border>().First();
+        var bottom=card.TransformToVisual(_pageScroll).TransformPoint(new Windows.Foundation.Point(0,card.ActualHeight)).Y;
+        var texts=InspectSettingsElements(card).OfType<TextBlock>().ToArray();
+        return bottom<=_pageScroll.ActualHeight-_pageScroll.Padding.Bottom+1&&_pageScroll.VerticalOffset<1&&
+            texts.All(t=>!t.IsTextTrimmed)&&new[]{"当前状态","图标居中","图标靠左","空间不足"}.All(label=>texts.Any(t=>t.Text==label));
+    }
     internal void InspectInvokeButton(string name)
     {
         var button=InspectSettingsElements().OfType<Button>().Single(button=>AutomationProperties.GetName(button)==name);
@@ -449,6 +458,85 @@ public partial class App
             {
                 SettingsWindow.InspectSettingsPage(page);await Task.Delay(120);
                 var layout=SettingsWindow.InspectTablessSettings();
+                if(page=="任务栏")
+                {
+                    // Isolated frontend mode has no native reservation. Exercise the live
+                    // controls with the same slot transitions as the built-in renderer.
+                    var original=(Prefs.ShowWeather,Prefs.ShowMusic,Prefs.TaskbarPosition);
+                    Prefs.ShowWeather=Prefs.ShowMusic=true;
+                    Prefs.TaskbarPosition="Right";
+                    var bar=new ScreenRect(0,1000,1920,1048);
+                    CapsuleSlots Example(bool left,bool lite=false)=>SlotPlanner.Calculate(bar,left?160:1700,8,34,
+                        new(lite?64:104,lite?48:238,lite, lite?136:366,false),true,dockLeft:left);
+                    void Status(params string[] expected)
+                    {
+                        var actual=SettingsWindow.InspectTaskbarStatus;
+                        Record("Taskbar status · "+string.Join(" ",expected),expected.All(actual.Contains),new{actual,Prefs.TaskbarPosition,ActiveSlots?.State});
+                    }
+                    async Task CaptureTaskbar(string name)
+                    {
+                        await Task.Delay(145);
+                        Record("Taskbar card fits minimum window · "+name,SettingsWindow.InspectTaskbarCard(),new{SettingsWindow.InspectTaskbarStatus});
+                        await CaptureInspectionImage(SettingsWindow.Root,Path.Combine(Preferences.DataPath,"taskbar-"+name+".png"));
+                    }
+                    SetSlots(Example(false));
+                    Status("胶囊在右侧","完整模式","使用空白区","天气 104 px","音乐 238 px");
+                    await CaptureTaskbar("right");
+                    SetSlots(Example(false,true));
+                    Status("胶囊在右侧","Lite","使用空白区");
+                    SetSlots(Example(false,true),TaskbarState.Squeezed);
+                    Status("Lite","挤压中","系统预留位");
+                    await CaptureTaskbar("squeeze");
+                    SetSlots(Example(false),TaskbarState.Reserved);
+                    Status("完整模式","使用系统预留位");
+                    SetSlots(Example(false),TaskbarState.Retained);
+                    Status("沿用上次测量的位置");
+                    _activeDockLeft=true;
+                    SetSlots(Example(true));
+                    Status("右侧空间不足，已移至左侧");
+                    SettingsWindow.InspectInvokeButton("任务栏位置 · 任务栏左侧");await Task.Delay(180);
+                    Status("胶囊在左侧","完整模式");
+                    Record("Left taskbar choice persists",Preferences.Load().TaskbarPosition=="Left",new{Prefs.TaskbarPosition});
+                    await CaptureTaskbar("left");
+                    _activeDockLeft=false;
+                    SetSlots(Example(false));
+                    Status("左侧空间不足，已移至右侧");
+                    SettingsWindow.InspectInvokeButton("任务栏位置 · 任务栏右侧");await Task.Delay(180);
+                    Status("胶囊在右侧");
+                    Record("Right taskbar choice persists",Preferences.Load().TaskbarPosition=="Right",new{Prefs.TaskbarPosition});
+                    var hiddenSlots=new CapsuleSlots(new(null,"hidden"),new(null,"hidden"),"hidden");
+                    SetSlots(hiddenSlots,TaskbarState.NoSpace);
+                    Status("已隐藏","两侧都放不下 Lite");
+                    await CaptureTaskbar("hidden");
+                    SetSlots(hiddenSlots,TaskbarState.AutoHidden);
+                    Status("任务栏已自动收起");
+                    SetSlots(hiddenSlots,TaskbarState.BarHidden);
+                    Status("系统任务栏不可见");
+                    SetSlots(hiddenSlots,TaskbarState.Waiting);
+                    Status("等待系统预留位置");
+                    SetSlots(hiddenSlots,TaskbarState.Unmeasured);
+                    Status("暂时无法测量空位");
+                    SetSlots(Example(false));
+                    SetSlots(hiddenSlots,TaskbarState.Fullscreen);
+                    Status("全屏应用覆盖任务栏");
+                    SetSlots(Example(false));
+                    Status("上次隐藏","全屏应用覆盖任务栏","胶囊在右侧");
+                    await CaptureTaskbar("recovered");
+                    SetSlots(hiddenSlots with{State="unavailable"},TaskbarState.Unavailable);
+                    Status("暂时无法获取任务栏位置");
+                    Prefs.ShowWeather=false;
+                    var prevTrack=Track;Track=null;
+                    SetSlots(hiddenSlots with{State="full"});
+                    Status("等待播放音乐","天气 已关闭","音乐 未检测到播放会话");
+                    Track=prevTrack;
+                    Prefs.ShowMusic=false;
+                    SettingsWindow.UpdateTaskbarLayoutStatus();
+                    Status("两个胶囊均已关闭");
+                    (Prefs.ShowWeather,Prefs.ShowMusic,Prefs.TaskbarPosition)=original;
+                    ActiveSlots=null;
+                    LastTaskbarHide=null;
+                    Prefs.Save();
+                }
                 if(page=="插件")Record("Renderer registration, takeover and timeout refresh plugin controls",SettingsWindow.InspectPluginStates(),new{scope="isolated registry"});
                 Record($"{page} starts at usable content without a large heading or reserved header",
                     layout.HeaderRemoved&&layout.HasContent&&layout.LargeText.Length==0,

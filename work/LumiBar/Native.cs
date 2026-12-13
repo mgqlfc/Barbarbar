@@ -152,7 +152,7 @@ internal static partial class Native
         var scale=GetDpiForWindow(h)/96d; if(scale<=0) scale=1;
         var right=bar.Right-(int)(240*scale); var left=bar.Left+(int)(80*scale);
         var occupied=new List<(int left,int right)>();
-        var trayFound=false;var measured=false;DateTimeOffset? measuredAt=null;
+        var trayFound=false;var measured=false;DateTimeOffset? measuredAt=null;int leftZoneStart=bar.Left,leftZoneEnd=bar.Left;
         EnumChildWindows(h,(child,_)=>{
             var name=new StringBuilder(200); GetClassName(child,name,200);
             if(!IsWindowVisible(child)||!GetWindowRect(child,out var r)||r.Width<=0) return true;
@@ -161,7 +161,7 @@ internal static partial class Native
             if(name.ToString()=="WidBarRemotePreviewOverlay" && r.Top>=bar.Top-2 && r.Top<bar.Bottom) occupied.Add((r.Left,r.Right));
             return true;
         },0);
-        if(occupancy!=null){measured=occupancy.TrySpace(h,bar,out var space,out measuredAt);if(measured){left=space.Left;right=Math.Min(right,space.Right);}}
+        if(occupancy!=null){measured=occupancy.TrySpace(h,bar,out var space,out measuredAt);if(measured){left=space.Left;right=Math.Min(right,space.Right);leftZoneStart=space.LeftZoneStart;leftZoneEnd=Math.Min(right,space.LeftZoneEnd);}}
         var trayWidth=trayFound?bar.Right-right:(int?)null;
         // Respect existing WidBar previews instead of covering them during evaluation.
         foreach(var item in occupied.OrderByDescending(x=>x.right)) if(item.right<=right+4) right=Math.Min(right,item.left);
@@ -175,7 +175,7 @@ internal static partial class Native
             onScreen=autoHide?overlap>2:overlap>bar.Height*.6;
         }
         GetWindowThreadProcessId(h,out var explorerPid);
-        return new(bar,left,right,scale,IsWindowVisible(h)&&bar.Height>8&&onScreen,measured&&trayFound,measured&&trayFound?"measured":"unavailable",measuredAt,trayWidth,autoHide,screenBottom,explorerPid,workArea);
+        return new(bar,left,right,scale,IsWindowVisible(h)&&bar.Height>8&&onScreen,measured&&trayFound,measured&&trayFound?"measured":"unavailable",measuredAt,trayWidth,autoHide,screenBottom,explorerPid,workArea,leftZoneStart,leftZoneEnd);
     }
 
     internal static void Place(Window window,int x,int y,int width,int height)
@@ -225,4 +225,4 @@ internal static partial class Native
         return FullscreenPolicy.Covers(new(r.Left,r.Top,r.Right,r.Bottom),new(area.Bar.Left,area.Bar.Top,area.Bar.Right,Math.Min(area.Bar.Bottom,area.ScreenBottom)),name.ToString(),shellPid!=0&&foregroundPid==shellPid);
     }
 }
-internal record TaskbarArea(Native.Rect Bar,int Left,int Right,double Scale,bool Visible,bool GeometryVerified=false,string GeometryStatus="unmeasured",DateTimeOffset? MeasuredAt=null,int? TrayWidthPx=null,bool AutoHide=false,int ScreenBottom=int.MaxValue,uint ExplorerPid=0,ScreenRect? WorkArea=null);
+internal record TaskbarArea(Native.Rect Bar,int Left,int Right,double Scale,bool Visible,bool GeometryVerified=false,string GeometryStatus="unmeasured",DateTimeOffset? MeasuredAt=null,int? TrayWidthPx=null,bool AutoHide=false,int ScreenBottom=int.MaxValue,uint ExplorerPid=0,ScreenRect? WorkArea=null,int LeftZoneStart=0,int LeftZoneEnd=0);

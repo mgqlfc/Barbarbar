@@ -37,7 +37,7 @@ internal sealed class TaskbarOccupancy : IDisposable
                     // Windows 11 keeps a legacy MSTaskListWClass HWND whose bounds can end
                     // before the real app buttons. Read the actual XAML peers from Shell_TrayWnd.
                     var root=AutomationElement.FromHandle(taskbar);
-                    var cache=new CacheRequest();cache.Add(AutomationElement.BoundingRectangleProperty);cache.Add(AutomationElement.IsOffscreenProperty);cache.Add(AutomationElement.ClassNameProperty);
+                    var cache=new CacheRequest();cache.Add(AutomationElement.BoundingRectangleProperty);cache.Add(AutomationElement.IsOffscreenProperty);cache.Add(AutomationElement.ClassNameProperty);cache.Add(AutomationElement.AutomationIdProperty);
                     AutomationElementCollection items;
                     using(cache.Activate())items=root.FindAll(TreeScope.Descendants,new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ListItem),new PropertyCondition(AutomationElement.ClassNameProperty,"Taskbar.TaskbarFrameAutomationPeer")));
                     var frame=false;var visible=new List<TaskbarItem>();
@@ -45,6 +45,7 @@ internal sealed class TaskbarOccupancy : IDisposable
                     {
                         var current=item.Cached;var r=current.BoundingRectangle;
                         var className=current.ClassName??"";
+                        var automationId=current.AutomationId??"";
                         if(current.IsOffscreen||r.IsEmpty||r.Width<=0||r.Height<=0)continue;
                         if(className=="Taskbar.TaskbarFrameAutomationPeer"){frame=true;continue;}
                         if(!TaskbarSpace.TryRoundBounds(r.Left,r.Top,r.Right,r.Bottom,out var itemBounds))
@@ -52,7 +53,7 @@ internal sealed class TaskbarOccupancy : IDisposable
                             continue;
                         }
                         if(className.StartsWith("Taskbar.TaskListButton",StringComparison.Ordinal))frame=true;
-                        visible.Add(new(itemBounds,className.StartsWith("SystemTray.",StringComparison.Ordinal)));
+                        visible.Add(new(itemBounds,className.StartsWith("SystemTray.",StringComparison.Ordinal),automationId.Contains("Widgets",StringComparison.OrdinalIgnoreCase)||className.Contains("Widgets",StringComparison.OrdinalIgnoreCase)));
                     }
                     var measured=TaskbarSpace.Measure(new(bounds.Left,bounds.Top,bounds.Right,bounds.Bottom),visible,frame);
                     if(!_stop&&measured is {} space&&Native.GetWindowRect(taskbar,out var after)&&after.Equals(bounds)){

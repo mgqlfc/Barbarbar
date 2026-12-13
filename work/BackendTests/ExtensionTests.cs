@@ -79,6 +79,86 @@ internal static class ExtensionTests
         Check(unknown.Elevated,"A shell overlay without a previous measurement does not invent free space");
         var endGrace=startPolicy.Calculate(nativeBar,1900,1900,null,1,104,238,8,false,geometryVerified:false,explorerPid:42);
         Check(!endGrace.Elevated&&!endGrace.Capsules.Lite&&endGrace.Right==1700,"Context menu and search measurement gaps retain the verified layout without a foreground whitelist");
+        var centeredBar=new ScreenRect(0,1000,2560,1048);
+        var centeredSpace=TaskbarSpace.Measure(centeredBar,new TaskbarItem[]{
+            new(new(900,1000,948,1048),false),
+            new(new(952,1000,1200,1048),false),
+            new(new(2200,1000,2560,1048),true)},true);
+        Check(centeredSpace is {LeftZoneStart:0,LeftZoneEnd:900},"Centered taskbar exposes left blank zone before Start cluster");
+        var centeredWithWidgets=TaskbarSpace.Measure(centeredBar,new TaskbarItem[]{
+            new(new(8,1000,160,1048),false,LeftEdge:true),
+            new(new(900,1000,948,1048),false),
+            new(new(2200,1000,2560,1048),true)},true);
+        Check(centeredWithWidgets is {LeftZoneStart:160,LeftZoneEnd:900},"Centered taskbar with Widgets reserves space after left-edge button");
+        var leftAlignedSpace=TaskbarSpace.Measure(centeredBar,new TaskbarItem[]{
+            new(new(0,1000,48,1048),false),
+            new(new(52,1000,400,1048),false),
+            new(new(2200,1000,2560,1048),true)},true);
+        Check(leftAlignedSpace is {LeftZoneStart:0,LeftZoneEnd:0},"Left-aligned taskbar reports zero left blank space");
+        var leftFull=new PlacementPolicy().Calculate(0,900,104,238,8,1);
+        var leftSlots=SlotPlanner.Calculate(centeredBar,0,8,34,leftFull,true,dockLeft:true);
+        Check(leftSlots.WeatherSlot?.Rect?.Left==8&&leftSlots.WeatherSlot?.Rect?.Right+8==leftSlots.MusicSlot?.Rect?.Left&&leftSlots.MusicSlot?.Rect?.Right==358,"Left docking places Weather then Music rightward from left anchor");
+        var musicOnlyLeft=SlotPlanner.Calculate(centeredBar,160,8,34,new(0,238,false,254,false),true,dockLeft:true);
+        Check(musicOnlyLeft.WeatherSlot?.Mode=="hidden"&&musicOnlyLeft.MusicSlot?.Rect?.Left==168,"Left docking anchors Music alone directly after left zone offset");
+        var leftPolicy=new ReservationLayoutPolicy();
+        var leftRoomy=leftPolicy.CalculateLeft(centeredBar,0,900,1,104,238,8,explorerPid:42);
+        Check(!leftRoomy.Elevated&&!leftRoomy.Capsules.Lite&&leftRoomy.ReserveDip==0&&leftRoomy.Right==0,"Left docking on centered taskbar keeps full capsules without right-side reservation");
+        var leftTight=leftPolicy.CalculateLeft(centeredBar,0,300,1,104,238,8,explorerPid:42);
+        Check(!leftTight.Elevated&&leftTight.Capsules.Lite&&leftTight.ReserveDip==0,"Moderate left space switches to Lite before hitting centered Start button");
+        var leftOverlay=leftPolicy.CalculateLeft(centeredBar,0,0,1,104,238,8,geometryVerified:false,explorerPid:42);
+        Check(!leftOverlay.Elevated&&leftOverlay.Capsules.Lite&&leftOverlay.Right==0,"Shell overlay preserves verified left layout on the same Explorer instance");
+        var leftCramped=new ReservationLayoutPolicy().CalculateLeft(centeredBar,0,0,1,104,238,8,explorerPid:42);
+        Check(leftCramped.Elevated&&leftCramped.Capsules.Lite&&leftCramped.ReserveDip==0&&leftCramped.Right==0,"Left-aligned taskbar with no left room signals out-of-space for clean hiding");
+        var leftPidChanged=leftPolicy.CalculateLeft(centeredBar,0,0,1,104,238,8,geometryVerified:false,explorerPid:43);
+        Check(leftPidChanged.Elevated,"Explorer restart invalidates retained left taskbar geometry");
+        var untaggedWidgets=TaskbarSpace.Measure(centeredBar,new TaskbarItem[]{
+            new(new(8,1000,160,1048),false),
+            new(new(120,1000,152,1048),false),
+            new(new(900,1000,948,1048),false),
+            new(new(2200,1000,2560,1048),true)},true);
+        Check(untaggedWidgets is {LeftZoneStart:160,LeftZoneEnd:900},"Interval gap scan shifts left zone past untagged left Widgets and nested children");
+        var rightWidgets=TaskbarSpace.Measure(centeredBar,new TaskbarItem[]{
+            new(new(0,1000,91,1048),false),
+            new(new(461,1000,753,1048),false),
+            new(new(1750,1000,1920,1048),false),
+            new(new(2200,1000,2560,1048),true)},true);
+        Check(rightWidgets is {LeftZoneStart:753,LeftZoneEnd:1750},"Left-aligned taskbar with right-side Widgets exposes gap between apps and Widgets");
+        var squeezePolicy=new ReservationLayoutPolicy();
+        var narrowZone=ReservationLayoutPolicy.BlankZone(false,1550,1700,0,800,1);
+        var narrowPlan=new PlacementPolicy().Calculate(narrowZone.Left,narrowZone.Right,104,238,8,1);
+        var actualDock=new ReservationLayoutPolicy().CalculateResolved(centeredBar,1550,1700,0,800,null,1,104,238,8,false,false);
+        var actualZone=ReservationLayoutPolicy.BlankZone(actualDock.DockLeft,1550,1700,0,800,1);
+        Check(narrowPlan.RequiresReservation&&narrowZone==(1598,1700)&&actualDock.DockLeft&&actualZone==(0,752),"Hints and host agree on left fallback when 150px on right cannot fit Lite plus icon headroom");
+        Check(ReservationLayoutPolicy.BlankZone(false,1680,1700,0,800,1.5)==(1700,1700)&&ReservationLayoutPolicy.BlankZone(true,1680,1700,160,800,1.5)==(160,728),"DPI-scaled blank zones never invert or cover Widgets");
+        var leftAlignedSqueezed=squeezePolicy.CalculateResolved(centeredBar,1560,1564,0,0,new(1564,1000,1700,1048),1,104,238,8,true,preferLeft:false,explorerPid:42);
+        Check(!leftAlignedSqueezed.DockLeft&&!leftAlignedSqueezed.Elevated&&leftAlignedSqueezed.Capsules.Lite&&leftAlignedSqueezed.ReserveDip==136,"Left-aligned Start Menu with right anchor preserves native squeezing so Lite capsules stay right");
+        var fallbackLeft=new ReservationLayoutPolicy().CalculateResolved(centeredBar,1680,1700,0,800,null,1,104,238,8,false,preferLeft:false,explorerPid:42);
+        Check(fallbackLeft.DockLeft&&!fallbackLeft.Elevated&&!fallbackLeft.Capsules.Lite&&fallbackLeft.ReserveDip==0&&fallbackLeft.Right==0,"Right anchor with exhausted right space automatically moves to centered left blank zone");
+        var fallbackWidgets=new ReservationLayoutPolicy().CalculateResolved(centeredBar,1680,1700,160,800,null,1,104,238,8,false,preferLeft:false,explorerPid:42);
+        Check(fallbackWidgets.DockLeft&&!fallbackWidgets.Elevated&&fallbackWidgets.ReserveDip==0&&fallbackWidgets.Right==160,"Right-to-left overflow shifts anchor right past Windows Widgets");
+        var bothExhausted=new ReservationLayoutPolicy().CalculateResolved(centeredBar,1680,1700,0,0,null,1,104,238,8,false,preferLeft:false,explorerPid:42);
+        Check(leftAlignedSqueezed.DisplayState(true)==TaskbarState.Squeezed&&fallbackLeft.DisplayState(true)==TaskbarState.Blank,"Only a layout that depends on a native reservation reports squeezing");
+        Check(bothExhausted.DisplayState(true)==TaskbarState.NoSpace&&bothExhausted.DisplayState(false)==TaskbarState.Unmeasured,"Missing geometry never reports measured space pressure");
+        var nativeFull=new ReservationLayoutPolicy().CalculateResolved(centeredBar,600,1700,0,500,new(1300,1000,1700,1048),1,104,238,8,true,false);
+        Check(nativeFull.DisplayState(true)==TaskbarState.Reserved&&!nativeFull.Capsules.Lite,"A native slot with ample space does not report squeezing");
+        Check(bothExhausted.Elevated&&!bothExhausted.DockLeft,"Exhausting both sides triggers out-of-space hide without leaving right anchor");
+        var leftFallbackRight=new ReservationLayoutPolicy().CalculateResolved(centeredBar,750,1900,0,0,null,1,104,238,8,false,preferLeft:true,explorerPid:42);
+        Check(!leftFallbackRight.DockLeft&&!leftFallbackRight.Elevated&&!leftFallbackRight.Capsules.Lite&&leftFallbackRight.ReserveDip==0,"Left anchor without left room falls back to open right space without squeezing");
+        var leftBothExhausted=new ReservationLayoutPolicy().CalculateResolved(centeredBar,1680,1700,0,0,null,1,104,238,8,false,preferLeft:true,explorerPid:42);
+        Check(leftBothExhausted.Elevated&&leftBothExhausted.ReserveDip==0,"Left anchor exhausting both sides hides cleanly without reserving right space");
+        var hysteresisPolicy=new ReservationLayoutPolicy();
+        var rightSqueezedLite=hysteresisPolicy.CalculateResolved(centeredBar,1560,1564,0,800,new(1564,1000,1700,1048),1,104,238,8,true,preferLeft:false,explorerPid:42);
+        var leftRoomyFull=hysteresisPolicy.CalculateResolved(centeredBar,1680,1700,0,800,null,1,104,238,8,false,preferLeft:false,explorerPid:42);
+        Check(rightSqueezedLite.Capsules.Lite&&!leftRoomyFull.Capsules.Lite&&leftRoomyFull.DockLeft,"Independent hysteresis prevents right-side Lite state from shrinking roomy left fallback");
+        var leftCachePolicy=new ReservationLayoutPolicy();
+        var leftPrimary=leftCachePolicy.CalculateResolved(centeredBar,750,1900,0,170,null,1,104,0,8,false,preferLeft:true,explorerPid:42);
+        var leftLostFallbackRight=leftCachePolicy.CalculateResolved(centeredBar,1850,1880,0,0,null,1,104,238,8,false,preferLeft:true,geometryVerified:false,explorerPid:42);
+        Check(leftPrimary.DockLeft&&!leftLostFallbackRight.DockLeft&&!leftLostFallbackRight.Elevated,"Left mode keeps right-side blank cache fresh when content grows during UIA loss");
+        var normalizedLeft=new Preferences{TaskbarPosition="left"};normalizedLeft.Normalize();
+        var normalizedInvalid=new Preferences{TaskbarPosition="Center"};normalizedInvalid.Normalize();
+        Check(new Preferences().TaskbarPosition=="Right"&&normalizedLeft.TaskbarPosition=="Left"&&normalizedInvalid.TaskbarPosition=="Right","TaskbarPosition defaults to Right and normalizes Left/Right values");
+        var contractValid=true;try{FrontendPortContract.ValidateSettings(JsonDocument.Parse("{\"taskbarPosition\":\"Left\"}").RootElement);}catch{contractValid=false;}
+        Check(contractValid,"FrontendPortContract allows patching taskbarPosition");
         return results;
     }
 }

@@ -27,12 +27,15 @@ internal sealed record CapsuleSlot(ScreenRect? Rect,string Mode);
 internal sealed record CapsuleSlots(CapsuleSlot? MusicSlot,CapsuleSlot? WeatherSlot,string State);
 internal static class SlotPlanner
 {
-    internal static CapsuleSlots Calculate(ScreenRect bar,int right,int gap,int height,CapsulePlacement layout,bool visible,int verticalOffset=0)
+    internal static CapsuleSlots Calculate(ScreenRect bar,int anchor,int gap,int height,CapsulePlacement layout,bool visible,int verticalOffset=0,bool dockLeft=false)
     {
         if(!visible)return new(new(null,"hidden"),new(null,"hidden"),"hidden");
         if(layout.RequiresReservation)return new(null,null,"reservation-required");
         height=Math.Clamp(height,1,Math.Max(1,bar.Bottom-bar.Top));var top=Math.Clamp(bar.Top+(bar.Bottom-bar.Top-height)/2+verticalOffset,bar.Top,Math.Max(bar.Top,bar.Bottom-height));
-        var weatherX=right-gap-layout.WeatherWidth;var musicX=weatherX-(layout.WeatherWidth>0&&layout.MusicWidth>0?gap:0)-layout.MusicWidth;
+        var weatherX=dockLeft?anchor+gap:anchor-gap-layout.WeatherWidth;
+        var musicX=dockLeft
+            ?weatherX+(layout.WeatherWidth>0&&layout.MusicWidth>0?gap:0)+layout.WeatherWidth
+            :weatherX-(layout.WeatherWidth>0&&layout.MusicWidth>0?gap:0)-layout.MusicWidth;
         var mode=layout.Lite?"lite":"full";
         return new(layout.MusicWidth>0?new(new(musicX,top,musicX+layout.MusicWidth,top+height),mode):new(null,"hidden"),layout.WeatherWidth>0?new(new(weatherX,top,weatherX+layout.WeatherWidth,top+height),mode):new(null,"hidden"),mode);
     }

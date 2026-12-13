@@ -244,11 +244,38 @@ internal sealed partial class FrontendApi : IDisposable
         var mp=Dimension("musicPreferredDip",_app.Prefs.MusicWidth,32,600);var mm=Dimension("musicMinDip",48,32,600);var wp=Dimension("weatherPreferredDip",104,32,400);var wm=Dimension("weatherMinDip",64,32,400);var hd=Dimension("heightDip",34,24,64);
         if(mm>mp||wm>wp)throw new FrontendApiException("invalid_params","最小宽度不能大于期望宽度。");
         var policy=requested.ValueKind==JsonValueKind.Undefined?_placement:new PlacementPolicy(requested.TryGetProperty("wasLite",out _)?Boolean(requested,"wasLite"):false);
-        CapsulePlacement? layout=area?.GeometryVerified==true?policy.Calculate(area.Left,area.Right,_app.Prefs.ShowWeather?(int)Math.Ceiling(wp*area.Scale):0,_app.Prefs.ShowMusic&&_app.Track!=null?(int)Math.Ceiling(mp*area.Scale):0,(int)Math.Ceiling(_app.Prefs.Gap*area.Scale),area.Scale,mm,wm):null;
-        CapsuleSlots? slots=layout is {} plan&&area!=null?SlotPlanner.Calculate(new(area.Bar.Left,area.Bar.Top,area.Bar.Right,area.Bar.Bottom),area.Right,(int)Math.Ceiling(_app.Prefs.Gap*area.Scale),Math.Min((int)Math.Ceiling(hd*area.Scale),area.Bar.Height-4),plan,area.Visible&&!(_app.Prefs.HideInFullscreen&&Native.ForegroundCoversTaskbar(area)),(int)Math.Round(CapsuleGeometry.TaskbarVerticalOffset*area.Scale)):null;
-        if(requested.ValueKind==JsonValueKind.Undefined&&!App.FrontendBackend){slots=_app.ActiveSlots??slots;layout=_app.ActivePlacement??layout;}
-        return new{coordinateSpace="physical-screen-pixels",recommendedGapDip=10,popupSizeOwnedBy="frontend",taskbar=area==null?null:new{left=area.Bar.Left,top=area.Bar.Top,right=area.Bar.Right,bottom=area.Bar.Bottom,scale=area.Scale,visible=area.Visible},weatherAnchor=Bounds(_app.WeatherCapsule),musicAnchor=Bounds(_app.MusicCapsule),popups=new{weather=Bounds(_app.WeatherWindow),music=Bounds(_app.MusicWindow)},
-            blankZoneRect=area?.GeometryVerified==true?new{left=Math.Min(area.Left,area.Right),top=area.Bar.Top,right=area.Right,bottom=area.Bar.Bottom,visible=area.Visible}:null,
+        var dockLeft=_app.Prefs.TaskbarPosition=="Left";
+        (int Left,int Right) Zone(bool left)=>area==null?default:
+            ReservationLayoutPolicy.BlankZone(left,area.Left,area.Right,area.LeftZoneStart,area.LeftZoneEnd,area.Scale);
+        var (zoneLeft,zoneRight)=Zone(dockLeft);
+        CapsulePlacement? layout=null;
+        if(area?.GeometryVerified==true)
+        {
+            var ww=_app.Prefs.ShowWeather?(int)Math.Ceiling(wp*area.Scale):0;
+            var mw=_app.Prefs.ShowMusic&&_app.Track!=null?(int)Math.Ceiling(mp*area.Scale):0;
+            var gapPx=(int)Math.Ceiling(_app.Prefs.Gap*area.Scale);
+            layout=policy.Calculate(zoneLeft,zoneRight,ww,mw,gapPx,area.Scale,mm,wm);
+            if(layout is {RequiresReservation:true})
+            {
+                var altDockLeft=!dockLeft;
+                var (altLeft,altRight)=Zone(altDockLeft);
+                var altLayout=new PlacementPolicy().Calculate(altLeft,altRight,ww,mw,gapPx,area.Scale,mm,wm);
+                if(!altLayout.RequiresReservation)
+                {
+                    dockLeft=altDockLeft;zoneLeft=altLeft;zoneRight=altRight;layout=altLayout;
+                }
+            }
+        }
+        var anchor=dockLeft?zoneLeft:zoneRight;
+        CapsuleSlots? slots=layout is {} plan&&area!=null?SlotPlanner.Calculate(new(area.Bar.Left,area.Bar.Top,area.Bar.Right,area.Bar.Bottom),anchor,(int)Math.Ceiling(_app.Prefs.Gap*area.Scale),Math.Min((int)Math.Ceiling(hd*area.Scale),area.Bar.Height-4),plan,area.Visible&&!(_app.Prefs.HideInFullscreen&&Native.ForegroundCoversTaskbar(area)),(int)Math.Round(CapsuleGeometry.TaskbarVerticalOffset*area.Scale),dockLeft):null;
+        if(requested.ValueKind==JsonValueKind.Undefined&&!App.FrontendBackend)
+        {
+            slots=_app.ActiveSlots??slots;
+            layout=_app.ActivePlacement??layout;
+            if(_app.ActiveSlots!=null)(zoneLeft,zoneRight)=Zone(_app.ActiveDockLeft);
+        }
+        return new{coordinateSpace="physical-screen-pixels",recommendedGapDip=10,popupSizeOwnedBy="frontend",taskbarPosition=_app.Prefs.TaskbarPosition,taskbar=area==null?null:new{left=area.Bar.Left,top=area.Bar.Top,right=area.Bar.Right,bottom=area.Bar.Bottom,scale=area.Scale,visible=area.Visible},weatherAnchor=Bounds(_app.WeatherCapsule),musicAnchor=Bounds(_app.MusicCapsule),popups=new{weather=Bounds(_app.WeatherWindow),music=Bounds(_app.MusicWindow)},
+            blankZoneRect=area?.GeometryVerified==true?new{left=Math.Min(zoneLeft,zoneRight),top=area.Bar.Top,right=zoneRight,bottom=area.Bar.Bottom,visible=area.Visible}:null,
             geometryStatus=area?.GeometryStatus??"unavailable",measuredAt=area?.MeasuredAt,layoutRecommendation=layout,musicSlot=slots?.MusicSlot,weatherSlot=slots?.WeatherSlot,layoutState=slots?.State??"unavailable",trayWidthPx=area?.TrayWidthPx,reservationSupported=!App.FrontendBackend&&_app.Reservation?.Snapshot.Compatible==true,nativeReservation=_app.Reservation?.Snapshot,renderingOwner=_app.RenderingOwner,slotsVersion=_app.SlotsVersion,renderer=_app.RendererStatus()};
     }
     private static object Bounds(SurfaceWindow window)

@@ -57,5 +57,18 @@ public partial class App
     }
     internal object RendererStatus()=>new{owner=RenderingOwner,lease=RendererLeases.Current is {} l?new{leaseId=l.Id,rendererId=l.RendererId,pid=l.Pid,phase=l.Active?"active":"pending",expiresInMs=Math.Max(0,l.Deadline-Environment.TickCount64),leaseDurationMs=RendererLeaseStore.LeaseMs,renewAfterMs=RendererLeaseStore.HeartbeatMs,sizes=l.Sizes}:null,lastReleaseReason=RendererLeases.LastReleaseReason};
     internal object RendererResponse(RendererLease lease,bool includeToken=false)=>new{leaseId=lease.Id,leaseToken=includeToken?lease.Token:null,phase=lease.Active?"active":"pending",leaseDurationMs=RendererLeaseStore.LeaseMs,renewAfterMs=RendererLeaseStore.HeartbeatMs,expiresInMs=Math.Max(0,lease.Deadline-Environment.TickCount64),slotsVersion=SlotsVersion,slots=ActiveSlots,renderingOwner=RenderingOwner};
-    private void SetSlots(CapsuleSlots slots){if(ActiveSlots==slots)return;ActiveSlots=slots;SlotsVersion++;_frontendApi?.Notify("windows");}
+    internal TaskbarState DisplayState {get;private set;}
+    internal (DateTime Time,TaskbarState Reason)? LastTaskbarHide {get;private set;}
+    private void SetSlots(CapsuleSlots slots,TaskbarState state=TaskbarState.Blank)
+    {
+        // A reason can change without changing the public slot geometry.
+        var changed=ActiveSlots!=slots;
+        if(!changed&&DisplayState==state)return;
+        if(slots.State=="hidden"&&ActiveSlots?.State!="hidden"&&
+           (ActiveSlots?.WeatherSlot?.Rect!=null||ActiveSlots?.MusicSlot?.Rect!=null))
+            LastTaskbarHide=(DateTime.Now,state);
+        DisplayState=state;
+        if(changed){ActiveSlots=slots;SlotsVersion++;_frontendApi?.Notify("windows");}
+        if(SettingsWindow?.IsOpen==true)SettingsWindow.UpdateTaskbarLayoutStatus();
+    }
 }

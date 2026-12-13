@@ -1,8 +1,8 @@
 namespace LumiBar;
 
 internal readonly record struct ScreenRect(int Left,int Top,int Right,int Bottom);
-internal readonly record struct TaskbarItem(ScreenRect Bounds,bool Tray);
-internal readonly record struct TaskbarSpaceResult(int Left,int Right);
+internal readonly record struct TaskbarItem(ScreenRect Bounds,bool Tray,bool LeftEdge=false);
+internal readonly record struct TaskbarSpaceResult(int Left,int Right,int LeftZoneStart=0,int LeftZoneEnd=0);
 internal static class TaskbarSpace
 {
     internal static bool TryRoundBounds(double left,double top,double right,double bottom,out ScreenRect bounds)
@@ -22,6 +22,28 @@ internal static class TaskbarSpace
         if(tray.Count==0||buttons.Count==0)return null;
         var right=Math.Clamp(tray.Min(x=>x.Bounds.Left),bar.Left,bar.Right);
         var left=Math.Clamp(buttons.Max(x=>x.Bounds.Right),bar.Left,bar.Right);
-        return new(Math.Min(left,right),right);
+        var sorted=buttons.OrderBy(x=>x.Bounds.Left).ToList();
+        var bestStart=bar.Left;
+        var bestEnd=Math.Clamp(sorted[0].Bounds.Left,bar.Left,right);
+        var runningRight=Math.Clamp(sorted[0].Bounds.Right,bar.Left,right);
+        var sawLeftEdge=sorted[0].LeftEdge;
+        for(var i=1;i<sorted.Count;i++)
+        {
+            var itemLeft=Math.Clamp(sorted[i].Bounds.Left,bar.Left,right);
+            var gapWidth=itemLeft-runningRight;
+            if(gapWidth>bestEnd-bestStart&&(gapWidth>=64||sawLeftEdge))
+            {
+                bestStart=runningRight;
+                bestEnd=itemLeft;
+            }
+            var itemRight=Math.Clamp(sorted[i].Bounds.Right,bar.Left,right);
+            if(itemRight>runningRight)
+            {
+                runningRight=itemRight;
+                sawLeftEdge=sorted[i].LeftEdge;
+            }
+            else sawLeftEdge|=sorted[i].LeftEdge;
+        }
+        return new(Math.Min(left,right),right,bestStart,Math.Max(bestStart,bestEnd));
     }
 }

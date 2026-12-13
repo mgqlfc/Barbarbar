@@ -36,6 +36,7 @@ internal sealed partial class SettingsWindow
     private TextBlock? _settingsSearchStatus;
     private SearchItem[] _settingsSearchMatches=[];
     private static readonly string[] ThemeOptions=["跟随系统","浅色","深色"];
+    private static readonly string[] TaskbarPositionOptions=["任务栏右侧","任务栏左侧"];
     private static readonly string[] TemperatureOptions=["摄氏度 °C","华氏度 °F"];
     private static readonly string[] WindOptions=["km/h","m/s","蒲氏风级"];
     private static readonly string[] WeatherSourceOptions=["和风天气","备用来源"];
@@ -58,6 +59,7 @@ internal sealed partial class SettingsWindow
         new("外观","封面饱和度","颜色 饱和",1),
         new("外观","中文字体","OPPO Sans 苹方 思源 font",2),
         new("外观","西文字体","英文字体 Geist font",2),
+        new("任务栏","任务栏位置",Options(TaskbarPositionOptions,"状态 位置 隐藏 消失 Lite 挤压 空间 左侧 右侧 居中 靠左 图标 开始菜单 小组件 widgets position dock left right")),
         new("任务栏","全屏时隐藏","Fullscreen"),
         new("任务栏","胶囊间距","间隔"),
         new("任务栏","Windows 任务栏设置","系统 托盘"),

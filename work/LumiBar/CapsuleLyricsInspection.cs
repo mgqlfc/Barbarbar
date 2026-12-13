@@ -303,6 +303,60 @@ public partial class App
                 FrozenRows(interlude.Text)&&FrozenRows(interludeLater.Text)&&
                 LyricTexts(interlude.Text).SequenceEqual(LyricTexts(interludeLater.Text)),
                 new{interlude,interludeLater});
+            (Color Track,Color Fill)[] ReadCapsuleDotColors()
+            {
+                var countdown=VisibleTree(MusicCapsule.Body).OfType<LyricCountdownView>()
+                    .FirstOrDefault(d=>Equals(d.Tag,"capsule-countdown")&&d.Opacity>0);
+                return countdown==null?[]:countdown.Children.OfType<Grid>()
+                    .Select(g=>(
+                        ((g.Children[0] as Microsoft.UI.Xaml.Shapes.Ellipse)?.Fill as SolidColorBrush)?.Color??default,
+                        ((g.Children[1] as Microsoft.UI.Xaml.Shapes.Ellipse)?.Fill as SolidColorBrush)?.Color??default))
+                    .ToArray();
+            }
+            var darkRedDots=ReadCapsuleDotColors();
+            var lyricContent=VisibleTree(MusicCapsule.Body).OfType<CapsuleLyricContent>().Single();
+            var pendingRed=(lyricContent.PendingInk as SolidColorBrush)?.Color??default;
+            var sungRed=(lyricContent.SungInk as SolidColorBrush)?.Color??default;
+            var darkRedDotOk=darkRedDots.Length==3&&darkRedDots.All(d=>
+                d.Track==pendingRed&&d.Fill==sungRed&&d.Track!=d.Fill&&
+                d.Track.A==255&&d.Fill.A==255&&
+                d.Track.R>d.Track.G&&d.Track.R>d.Track.B&&d.Fill.R>d.Fill.G);
+            var blueTrack=track with{Key="capsule-blue-dots",Accent=Color.FromArgb(255,45,130,235)};
+            Track=blueTrack with{Position=18};
+            MusicCapsule.Refresh();
+            MusicCapsule.UpdateLyrics();
+            await Task.Delay(120);
+            var darkBlueDots=ReadCapsuleDotColors();
+            var pendingDarkBlue=(lyricContent.PendingInk as SolidColorBrush)?.Color??default;
+            var sungDarkBlue=(lyricContent.SungInk as SolidColorBrush)?.Color??default;
+            var darkBlueDotOk=darkBlueDots.Length==3&&darkBlueDots.All(d=>
+                d.Track==pendingDarkBlue&&d.Fill==sungDarkBlue&&d.Track!=d.Fill&&
+                d.Track.A==255&&d.Fill.A==255&&
+                d.Track.B>d.Track.R&&d.Track.B>d.Track.G&&d.Fill.B>d.Fill.R);
+            Prefs.Theme="Light";
+            ApplyTheme(true);
+            await Task.Delay(150);
+            var lightBlueDots=ReadCapsuleDotColors();
+            var pendingLightBlue=(lyricContent.PendingInk as SolidColorBrush)?.Color??default;
+            var sungLightBlue=(lyricContent.SungInk as SolidColorBrush)?.Color??default;
+            var lightBlueDotOk=lightBlueDots.Length==3&&lightBlueDots.All(d=>
+                d.Track==pendingLightBlue&&d.Fill==sungLightBlue&&d.Track!=d.Fill&&
+                d.Track.A==255&&d.Fill.A==255&&
+                d.Track.B>d.Track.R&&d.Track.B>d.Track.G&&d.Fill.B>d.Fill.R);
+            Prefs.Theme="Dark";
+            ApplyTheme(true);
+            Track=track;
+            MusicCapsule.Refresh();
+            MusicCapsule.UpdateLyrics();
+            await Task.Delay(120);
+            Record("capsule interlude unplayed and played dots tint with cover accent in dark and light themes",
+                darkRedDotOk&&darkBlueDotOk&&lightBlueDotOk,
+                new
+                {
+                    darkRedDots=darkRedDots.Select(d=>new{Track=d.Track.ToString(),Fill=d.Fill.ToString()}).ToArray(),
+                    darkBlueDots=darkBlueDots.Select(d=>new{Track=d.Track.ToString(),Fill=d.Fill.ToString()}).ToArray(),
+                    lightBlueDots=lightBlueDots.Select(d=>new{Track=d.Track.ToString(),Fill=d.Fill.ToString()}).ToArray()
+                });
             var next=await View("following",23.5);
             Record("the following row uses the waiting lyric color",
                 !next.Dots&&Begins(next.Text,"original",interludeOriginal)&&

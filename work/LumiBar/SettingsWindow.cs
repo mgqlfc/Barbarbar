@@ -241,6 +241,7 @@ internal sealed partial class SettingsWindow:SurfaceWindow
         _syncLocationSetting=null;
         _dependencies.Clear();
         _diagnosticStatus=null;
+        _taskbarReadout=null;
         _diagnosticButton=null;
         _pluginRows.Clear();
         _pluginOwner=null;
@@ -315,14 +316,17 @@ internal sealed partial class SettingsWindow:SurfaceWindow
             AddDiagnosticExport();
             Action(Brand.QuitLabel,a.Quit);break;
         case "任务栏":
+            SettingsGroup("显示位置",()=>
+            {
+                Choice("任务栏位置",TaskbarPositionOptions,p.TaskbarPosition=="Left"?1:0,i=>p.TaskbarPosition=i==1?"Left":"Right");
+                AddTaskbarReadout();
+            });
             SettingsGroup(null,()=>
             {
                 Toggle("全屏时隐藏","退出全屏后恢复胶囊",p.HideInFullscreen,v=>p.HideInFullscreen=v);
                 Range("胶囊间距",p.Gap,4,24,1,v=>p.Gap=(int)Math.Round(v),enabled:()=>p.ShowMusic&&p.ShowWeather);
             });
             Action("Windows 任务栏设置",()=>_=Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:taskbar")));
-            _page.Children.Add(Ui.Text("任务栏拥挤时，自动切换精简样式，保留天气和音乐入口。",12,.75));
-            _page.Children.Add(Ui.Text(a.Reservation?.Snapshot.Reserved==true?"任务栏布局已就绪":"正在适配任务栏布局…",12,.75));
             break;
         case "天气":
             switch(_activeSettingsTab)
@@ -662,15 +666,19 @@ internal sealed partial class SettingsWindow:SurfaceWindow
         reset.Click+=async(_,_)=>{var draft=input.Text;input.Text=WeatherProxyAddress.Default;await Connect(WeatherProxyAddress.Default);if(app.Prefs.WeatherProxyUrl!=WeatherProxyAddress.Default){input.Text=draft;_weatherProxyDraft=draft;}};
         var actions=Ui.Row(8);actions.Children.Add(apply);actions.Children.Add(reset);group.Children.Add(actions);group.Children.Add(status);_dependencies.Add((group,()=>app.Prefs.WeatherProvider!="Public"&&_weatherHealthRequest==null));_page.Children.Add(group);
     }
+
     internal void ApplyPreview()
     {
         RefreshDependencies();
         _syncLocationSetting?.Invoke();
+        UpdateTaskbarLayoutStatus();
         RefreshIndependentPreview();
     }
     internal void UpdatePreview()
     {
-        if(IsOpen)UpdateIndependentPreview();
+        if(!IsOpen)return;
+        if(_taskbarReadout!=null&&Environment.TickCount64>=_nextAlignmentRead)UpdateTaskbarLayoutStatus();
+        UpdateIndependentPreview();
     }
     private void AddFontPicker(string title,string? selected,Action<string?> update)
     {

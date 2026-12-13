@@ -38,6 +38,7 @@ internal sealed class Preferences
     public bool ShowMusic {get;set;}=PreferenceDefaults.Get(nameof(ShowMusic),true);
     public bool Spectrum {get;set;}=PreferenceDefaults.Get(nameof(Spectrum),true);
     public bool HideInFullscreen {get;set;}=PreferenceDefaults.Get(nameof(HideInFullscreen),true);
+    public string TaskbarPosition {get;set;}=PreferenceDefaults.Get(nameof(TaskbarPosition),"Right");
     public bool AutoLyrics {get;set;}=PreferenceDefaults.Get(nameof(AutoLyrics),true);
     public bool StrictBrowserLyrics {get;set;}
     public bool BrowserPlaybackFallback {get;set;}
@@ -94,6 +95,7 @@ internal sealed class Preferences
         Favorites=(Favorites??[]).Where(Valid).DistinctBy(c=>(Math.Round(c.Latitude,4),Math.Round(c.Longitude,4))).Take(30).ToList();
         EnabledPlugins=(EnabledPlugins??[]).Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).Take(50).ToList();
         if(Theme is not ("System" or "Light" or "Dark"))Theme=PreferenceDefaults.Get(nameof(Theme),"System");
+        if(TaskbarPosition is not ("Right" or "Left"))TaskbarPosition=string.Equals(TaskbarPosition?.Trim(),"Left",StringComparison.OrdinalIgnoreCase)?"Left":PreferenceDefaults.Get(nameof(TaskbarPosition),"Right");
         AccentColor=AccentPalettes.Normalize(AccentColor);
         FontFamily=FontFamily?.Trim();if(string.IsNullOrEmpty(FontFamily)||FontFamily.Length>128||FontFamily.Any(char.IsControl)||FontFamily.IndexOfAny([':', '/', '\\'])>=0)FontFamily=null;
         static string? CleanFont(string? name){name=name?.Trim();return string.IsNullOrEmpty(name)||name.Length>128||name.Any(char.IsControl)||name.IndexOfAny([':', '/', '\\'])>=0?null:name;}

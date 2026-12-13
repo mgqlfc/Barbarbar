@@ -23,6 +23,7 @@
   "Fahrenheit": false,
   "WindMetersPerSecond": false,
   "Gap": 4,
+  "TaskbarPosition": "Right",
   "MusicWidth": 238,
   "LyricsFontSize": 22,
   "Sensitivity": 1.2
