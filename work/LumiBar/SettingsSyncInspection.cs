@@ -144,8 +144,8 @@ internal sealed partial class SettingsWindow
         var elements=InspectSettingsElements(_page);
         var version=$" ({typeof(App).Assembly.GetName().Version?.ToString(3)})";
         var heading=elements.OfType<TextBlock>().FirstOrDefault(text=>
-            text.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().FirstOrDefault()?.Text=="LumiBar");
-        var links=elements.OfType<Button>().Where(button=>AutomationProperties.GetName(button)=="在 GitHub 查看 LumiBar").ToArray();
+            text.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().FirstOrDefault()?.Text=="Barbarbar");
+        var links=elements.OfType<Button>().Where(button=>AutomationProperties.GetName(button)=="在 GitHub 查看 Barbarbar").ToArray();
         var card=links.Length==1&&VisualTreeHelper.GetParent(links[0]) is Grid hero&&
             Grid.GetColumn(links[0])==1&&InspectSettingsElements(hero).Contains(heading!);
         return(heading?.Inlines.OfType<Microsoft.UI.Xaml.Documents.Run>().Any(run=>run.Text==version)==true,card,
@@ -339,7 +339,18 @@ public partial class App
             SettingsWindow.InspectInvokeButton("下一首");await Task.Delay(130);
             var offered=sample.Text=="样例"&&SettingsWindow.InspectSettingsElements().OfType<Button>()
                 .Any(button=>AutomationProperties.GetName(button)=="回到当前歌曲"&&button.Visibility==Visibility.Visible&&button.ActualWidth>0);
-            await CaptureInspectionImage(SettingsWindow.Root,Path.Combine(Preferences.DataPath,"settings-preview-sample.png"));
+            var sampleLabel=SettingsWindow.InspectSettingsElements().OfType<Button>().Select(item=>AutomationProperties.GetName(item)??"")
+                .FirstOrDefault(label=>label.EndsWith(" · Barbarbar",StringComparison.Ordinal));
+            Record("Music preview announces the new sample artist",sampleLabel!=null,new{sampleLabel});
+            // Marquee text has off-screen measuring visuals. Bound the test bitmap to the window.
+            var bounds=SettingsWindow.Root;
+            var previousClip=bounds.Clip;
+            try
+            {
+                bounds.Clip=new RectangleGeometry{Rect=new Windows.Foundation.Rect(0,0,bounds.ActualWidth,bounds.ActualHeight)};
+                await CaptureInspectionImage(bounds,Path.Combine(Preferences.DataPath,"settings-preview-sample.png"));
+            }
+            finally{bounds.Clip=previousClip;}
             SettingsWindow.InspectInvokeButton("回到当前歌曲");await Task.Delay(130);
             var follows=SettingsWindow.InspectSettingsElements().OfType<Button>().Any(button=>AutomationProperties.GetName(button)=="试听曲目 · 设置验收");
             Record("Preview next and return leave the original track untouched",offered&&follows&&ReferenceEquals(Track,source)&&!SettingsWindow.NeedsPreviewFrames,
@@ -374,6 +385,10 @@ public partial class App
             foreach(var item in new[]{
                 (Query:"蒲氏风级",Name:"风速单位",Page:"天气",Tab:0),
                 (Query:"m/s",Name:"风速单位",Page:"天气",Tab:0),
+                (Query:"Universal Serial Bars",Name:"在 GitHub 查看 Barbarbar",Page:"关于",Tab:0),
+                (Query:"USB-IF",Name:"独立声明",Page:"关于",Tab:0),
+                (Query:"LumiBar",Name:"在 GitHub 查看 Barbarbar",Page:"关于",Tab:0),
+                (Query:"退出 Barbarbar",Name:"退出 Barbarbar",Page:"常规",Tab:0),
                 (Query:"刷新列表",Name:"刷新列表",Page:"插件",Tab:0),
                 (Query:"动态光效",Name:"界面动画",Page:"外观",Tab:1),
                 (Query:"薄荷绿",Name:"强调色",Page:"外观",Tab:0),
@@ -387,6 +402,11 @@ public partial class App
                 (Query:"自动补逐字歌词",Name:"自动补逐字歌词",Page:"音乐与歌词",Tab:1)})
             {
                 var route=SettingsWindow.InspectSettingsSearch(item.Query,item.Name);await Task.Delay(180);
+                if(item.Query=="USB-IF")
+                {
+                    var position=SettingsWindow.InspectSearchPosition();
+                    Record("USB-IF search highlights the entire declaration",position.Rounded&&position.Whole,new{position.Rounded,position.Whole,position.Top,position.Bottom});
+                }
                 Record($"Sidebar search routes {item.Name} to its exact tab",route.Found&&route.Page==item.Page&&route.Tab==item.Tab,new{route.Found,route.Page,route.Tab});
             }
             var rowsBefore=SettingsWindow.InspectSettingsSearchLayout().Rows;
@@ -437,19 +457,34 @@ public partial class App
             foreach(var page in new[]{("外观",1),("天气",2),("音乐与歌词",1),("关于",0)})
             {
                 SettingsWindow.InspectSettingsPage(page.Item1,page.Item2);await Task.Delay(140);
+                if(page.Item1=="关于")
+                {
+                    ((ScrollViewer)SettingsWindow.InspectScrollArea()).ChangeView(null,0,null,true);
+                    await Task.Delay(150);
+                    await CaptureInspectionImage(SettingsWindow.Root,Path.Combine(Preferences.DataPath,"settings-about.png"));
+                }
                 SettingsWindow.InspectSettingsScrollBottom();await Task.Delay(140);
                 var end=SettingsWindow.InspectSettingsBodyEnd();
                 Record($"{page.Item1} final content remains reachable at desktop minimum",end.Reachable&&end.Viewport>=120,new{end.Reachable,end.Height,end.Viewport,end.Offset,end.Scrollable});
             }
+            await CaptureInspectionImage(SettingsWindow.Root,Path.Combine(Preferences.DataPath,"settings-about-notice.png"));
+            var notice=SettingsWindow.InspectSettingsElements().OfType<TextBlock>().SingleOrDefault(t=>t.Text==Brand.IndependenceNotice);
+            Record("About displays the full USB-IF notice at minimum width",
+                notice is {ActualHeight:>0,IsTextTrimmed:false,TextWrapping:TextWrapping.Wrap}&&
+                notice.Text.StartsWith("Barbarbar（Universal Serial Bars）")&&notice.Text.EndsWith("USB Implementers Forum（USB-IF）无任何关联、授权或赞助关系。"),
+                new{notice?.ActualHeight,notice?.IsTextTrimmed});
             var authors=SettingsWindow.InspectSettingsElements().OfType<TextBlock>().Select(t=>t.Text).ToArray();
             Record("About names all three contributors",new[]{"Ma Guanqun","Codex","Antigravity"}.All(authors.Contains),new{authors=authors.Where(t=>t is "Ma Guanqun" or "Codex" or "Antigravity").ToArray()});
             var assets=Path.Combine(AppContext.BaseDirectory,"Assets","Fonts");
             var font=new System.Windows.Media.GlyphTypeface(new Uri(Path.Combine(assets,"OPPOSans4.ttf")));
             Record("About credits OPPO Sans 4.0 and the bundled Windows font contains Chinese glyphs",
-                authors.Contains("使用 OPPO Sans 4.0 字体")&&font.FamilyNames.Values.Contains("OPPO Sans 4.0")&&
+                SettingsWindow.InspectSettingsElements().OfType<Expander>().Any(e=>e.Content is StackPanel panel&&
+                    panel.Children.OfType<TextBlock>().Any(t=>t.Text=="默认字体 · 中文 OPPO Sans 4.0，西文 Geist"))&&font.FamilyNames.Values.Contains("OPPO Sans 4.0")&&
                 "中文雨雪".All(character=>font.CharacterToGlyphMap.ContainsKey(character))&&
                 File.Exists(Path.Combine(assets,"OPPOSans4-LICENSE.txt")),
                 new{families=font.FamilyNames.Values.ToArray(),font.CharacterToGlyphMap.Count});
+            Record("About uses the public name and standalone tagline",SettingsWindow.Title=="Barbarbar 设置"&&
+                authors.Count(t=>t=="Universal Serial Bars")==1&&!authors.Any(t=>t.Contains("LumiBar")),new{SettingsWindow.Title});
             var about=SettingsWindow.InspectAboutHero();
             Record("About places the bracketed version beside the product and has one external GitHub button",
                 about.InlineVersion&&about.SingleGitHub&&about.ExternalIcon,about);

@@ -22,7 +22,7 @@ public partial class App
     internal RendererLease RegisterRenderer(int pid,string rendererId,long music,long weather,RendererSizes sizes)
     {
         CheckRenderer();
-        if(FrontendBackend)throw new FrontendApiException("preview_only","预览后端不接管真实任务栏，请连接正常运行的 LumiBar。");
+        if(FrontendBackend)throw new FrontendApiException("preview_only",$"预览后端不接管真实任务栏，请连接正常运行的 {Brand.Name}。");
         if(Reservation?.Snapshot.Compatible!=true)throw new FrontendApiException("reservation_unavailable","当前任务栏没有可用的原生预留空间。");
         if(pid==Environment.ProcessId||!RendererWindows.Owned(music,pid)||!RendererWindows.Owned(weather,pid))throw new FrontendApiException("window_owner_mismatch","胶囊窗口必须属于当前管道客户端进程，且为两个顶层窗口。");
         if(Native.IsWindowVisible((nint)music)||Native.IsWindowVisible((nint)weather))throw new FrontendApiException("windows_must_be_hidden","注册前请隐藏两个胶囊窗口。");

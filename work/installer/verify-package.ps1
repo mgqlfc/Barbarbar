@@ -8,7 +8,7 @@ $oldData=$env:LUMIBAR_DATA_DIR
 $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $oldRun=(Get-ItemProperty -LiteralPath $runKey -Name LumiBar -ErrorAction SilentlyContinue).LumiBar
 $shortcutHashes=@{};$programs=[Environment]::GetFolderPath('Programs')
-foreach($path in @((Join-Path $programs 'LumiBar.lnk'),(Join-Path $programs 'LumiBar\LumiBar.lnk'))){if(Test-Path -LiteralPath $path){$shortcutHashes[$path]=(Get-FileHash -LiteralPath $path).Hash}}
+foreach($path in @((Join-Path $programs 'Barbarbar.lnk'),(Join-Path $programs 'Barbarbar\Barbarbar.lnk'),(Join-Path $programs 'LumiBar.lnk'),(Join-Path $programs 'LumiBar\LumiBar.lnk'))){if(Test-Path -LiteralPath $path){$shortcutHashes[$path]=(Get-FileHash -LiteralPath $path).Hash}}
 if(Test-Path -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{5F98F556-86DE-48A8-B81B-5296D2A1C9A4}_is1'){throw 'Existing installed LumiBar found; use a separate test account for isolated installation QA.'}
 $results=[Collections.Generic.List[object]]::new();$server=$null
 function Check([bool]$Ok,[string]$Name){$results.Add([pscustomobject]@{pass=$Ok;name=$Name});if(-not $Ok){throw "FAIL: $Name"}}

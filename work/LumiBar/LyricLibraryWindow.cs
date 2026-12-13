@@ -150,7 +150,7 @@ internal sealed partial class LyricLibraryWindow : Window
 
     internal LyricLibraryWindow()
     {
-        Title="LumiBar · 歌词管理";
+        Title=$"{Brand.Name} · 歌词管理";
         SystemBackdrop=new DesktopAcrylicBackdrop();
         _usesCustomTitleBar=AppWindowTitleBar.IsCustomizationSupported();
         if(_usesCustomTitleBar)ExtendsContentIntoTitleBar=true;

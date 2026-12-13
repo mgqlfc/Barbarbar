@@ -29,7 +29,7 @@ internal sealed class MusicWindow:SurfaceWindow
     private readonly Button _lyricsSlower,_lyricsFaster,_moreButton,_lyricSourceButton;
     private readonly TextBlock _mediaNotice=Ui.Text("",11,.86);
     private readonly FadingLyricsHost _lyricsHost;private readonly StackPanel _lyrics=Ui.Stack(32);private readonly ScrollViewer _scroll=new();private readonly TextBlock _status=Ui.Text("歌词",11,.7),_title=Ui.Text("",19),_artist=Ui.Text("",13,.8),_albumName=Ui.Text("",11,.65),_time=Ui.Text("",12,.8);private readonly Image _cover=new(){Width=58,Height=58,Stretch=Stretch.UniformToFill};private readonly Slider _seek=new(){Minimum=0,Maximum=222,MinHeight=24};private readonly Button _play,_previous,_next;private readonly AlbumAtmosphere _atmosphere=new();private readonly SpectrumBackdrop _spectrum=new(){Height=150,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(24,0,24,100),Opacity=.22};private readonly List<FrameworkElement> _lineViews=[];private bool _updating,_dragging;private int _active=-2;private bool _needsCenter=true,_allLyrics,_lyricsDirty=true;
-    internal MusicWindow():base("LumiBar · 音乐")
+    internal MusicWindow():base($"{Brand.Name} · 音乐")
     {
         _keyboardSeekTimer=DispatcherQueue.CreateTimer();
         _keyboardSeekTimer.Interval=TimeSpan.FromMilliseconds(130);

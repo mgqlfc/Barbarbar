@@ -4,7 +4,11 @@
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>LumiBar</RootNamespace>
-    <Version>0.8.10</Version>
+    <Version>0.8.13</Version>
+    <Product>Barbarbar</Product>
+    <AssemblyTitle>Barbarbar</AssemblyTitle>
+    <Description>Universal Serial Bars</Description>
+    <Company>Ma Guanqun</Company>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/LumiBar.ico</ApplicationIcon>
     <Platforms>x64</Platforms>
@@ -35,7 +39,7 @@
     <Content Include="$(OppoSansLicense)" Link="Assets/Fonts/OPPOSans4-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Remove="Assets/weather-atlas.png;Assets/Weather/**" />
     <Content Update="Assets/weather-icons-clean.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Update="Assets/LumiBar.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Update="Assets/LumiBar.ico;Assets/BarBarBarTray.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="Assets/LumiBar.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../TaskbarBridge/build/LumiBar.TaskbarBridge.v6.dll" Link="LumiBar.TaskbarBridge.v6.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />

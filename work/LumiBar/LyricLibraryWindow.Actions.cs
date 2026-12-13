@@ -666,7 +666,7 @@ internal sealed partial class LyricLibraryWindow
         using var cancellation=new CancellationTokenSource();
         try
         {
-            var content=Ui.Text($"将《{BatchNames(entries)}》移入「已删除」，并清除 LumiBar 保存的歌词、缓存和同步偏移。播放器里的歌曲会保留。",13);
+            var content=Ui.Text($"将《{BatchNames(entries)}》移入「已删除」，并清除 {Brand.Name} 保存的歌词、缓存和同步偏移。播放器里的歌曲会保留。",13);
             var confirmation=Dialog(entries.Count==1?"删除此曲信息？":"删除所选歌曲信息？",content,"删除");
             if(await ShowDialog(confirmation)!=ContentDialogResult.Primary)return;
             if(entries.Count>1){_batch=cancellation;ShowBatchStop(true);}

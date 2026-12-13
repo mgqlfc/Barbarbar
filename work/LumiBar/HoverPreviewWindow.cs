@@ -9,7 +9,7 @@ internal sealed class HoverPreviewWindow:SurfaceWindow
     internal const int WeatherHeight=160;
     private readonly bool _layoutInspection=Environment.GetCommandLineArgs().Contains("--inspect-hover-layout");
     private readonly bool _music;private readonly AlbumAtmosphere? _album;private readonly WeatherAtmosphere? _weather;private readonly Grid _weatherHost=new(){Width=240,Height=180,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(-50,-30,0,0)};private int _request,_renderRevision;
-    internal HoverPreviewWindow(bool music):base(music?"LumiBar · 音乐速览":"LumiBar · 天气速览")
+    internal HoverPreviewWindow(bool music):base(music?$"{Brand.Name} · 音乐速览":$"{Brand.Name} · 天气速览")
     {
         _music=music;KeepOpen=true;
         Body.Padding=music?new Thickness(16):new Thickness(14,16,14,16);

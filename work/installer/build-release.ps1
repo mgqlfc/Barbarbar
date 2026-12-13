@@ -1,4 +1,4 @@
-param([string]$Version='0.7.58',[switch]$IncludeAntigravity,[switch]$OfflineFrontend,[switch]$NoRestore,[string]$IsccPath)
+param([string]$Version='0.8.13',[switch]$IncludeAntigravity,[switch]$OfflineFrontend,[switch]$NoRestore,[string]$IsccPath)
 $ErrorActionPreference='Stop'
 $workspace=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $suffix=if($IncludeAntigravity){'-with-antigravity'}else{''}
@@ -22,6 +22,11 @@ if(-not$NoRestore){
 }
 & dotnet publish (Join-Path $workspace 'work\LumiBar\LumiBar.csproj') -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:DebugType=None -p:DebugSymbols=false -p:NuGetAudit=false -o $payload --no-restore -v:minimal
 if($LASTEXITCODE -ne 0){throw 'Publish failed'}
+foreach($icon in @('LumiBar.png','LumiBar.ico','BarBarBarTray.ico')){
+    if(-not(Test-Path -LiteralPath (Join-Path $payload "Assets\$icon") -PathType Leaf)){
+        throw "Publish is missing $icon"
+    }
+}
 foreach($fontAsset in @('OPPOSans4.ttf','OPPOSans4-LICENSE.txt','Geist-OFL.txt')){
     if(-not(Test-Path -LiteralPath (Join-Path $payload "Assets\Fonts\$fontAsset") -PathType Leaf)){
         throw "Publish is missing $fontAsset"
@@ -38,6 +43,6 @@ if($forbidden){throw 'Publish contains development or user data files'}
 $defines=@("/DAppVersion=$Version","/DPayloadDir=$payload");if($IncludeAntigravity){$defines+='/DIncludeAntigravity=1'}
 & $IsccPath @defines (Join-Path $PSScriptRoot 'LumiBar.iss')
 if($LASTEXITCODE -ne 0){throw 'Installer build failed'}
-$setup=Join-Path $workspace "outputs\安装包\LumiBar-$Version-windows-x64$suffix-setup.exe"
+$setup=Join-Path $workspace "outputs\安装包\Barbarbar-$Version-windows-x64$suffix-setup.exe"
 Get-Item -LiteralPath $setup | Select-Object FullName,Length
 Get-FileHash -LiteralPath $setup -Algorithm SHA256

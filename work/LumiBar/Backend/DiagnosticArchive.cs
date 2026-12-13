@@ -29,7 +29,7 @@ internal static class DiagnosticArchive
                         await Entry("日志/"+name,DiagnosticPrivacy.Redact(text));
                     }catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){await Entry("日志/"+name+".status.txt","日志暂时无法读取。");}
                 }
-                await Entry("说明.txt","LumiBar 诊断包\n\n包含运行状态、最近日志与相关 Windows 崩溃事件。\n导出时会过滤常见凭据字段、用户路径及媒体文字内容。\n没有收集完整设置、城市缓存、歌词文件、封面、环境变量或内存转储。\n");
+                await Entry("说明.txt",$"{Brand.Name} 诊断包\n\n包含运行状态、最近日志与相关 Windows 崩溃事件。\n导出时会过滤常见凭据字段、用户路径及媒体文字内容。\n没有收集完整设置、城市缓存、歌词文件、封面、环境变量或内存转储。\n");
             }
             ct.ThrowIfCancellationRequested();File.Move(temporary,destination,true);
         }finally{AtomicStore.RemoveTemporary(temporary);}

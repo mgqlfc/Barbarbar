@@ -43,11 +43,12 @@ internal sealed partial class SettingsWindow
     private static string Options(string[] options,string aliases)=>string.Join(" ",options)+" "+aliases;
     private static readonly SearchItem[] SearchItems=
     [
+        new("关于",Brand.GitHubLabel,"开源 仓库 LumiBar "+Brand.Tagline),
         new("常规","登录后启动","自启动 开机 startup"),
         new("常规","关闭设置后留在托盘","后台 退出"),
         new("常规","导出诊断","日志 bug"),
         new("常规","打开数据目录","日志 文件夹 配置"),
-        new("常规","退出 LumiBar","关闭程序"),
+        new("常规",Brand.QuitLabel,"关闭程序 LumiBar"),
         new("外观","主题",Options(ThemeOptions,"界面主题 暗色 亮色 dark light")),
         new("外观","强调色",Options(AccentPalettes.All.Select(palette=>palette.Name).ToArray(),"配色 糖果 accent")),
         new("外观","玻璃密度","透明度 亚克力",1),
@@ -87,7 +88,7 @@ internal sealed partial class SettingsWindow
         new("插件","打开前端扩展目录","插件目录 打开文件夹"),
         new("插件","打开旧版插件目录","旧插件目录"),
         new("关于","制作人","作者 制作团队 Ma Guanqun Codex Antigravity"),
-        new("关于","在 GitHub 查看 LumiBar","开源 仓库"),
+        new("关于","独立声明","USB-IF USB Implementers Forum 关联 授权 赞助"),
     ];
 
     private void AddSettingsSearch(Grid host)

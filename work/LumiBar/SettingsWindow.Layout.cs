@@ -37,7 +37,7 @@ internal sealed partial class SettingsWindow
         brand.Margin=new Thickness(20,0,0,0);
         brand.VerticalAlignment=VerticalAlignment.Center;
         brand.Children.Add(SettingsMark(20));
-        var name=Ui.Text("LumiBar 设置",16);
+        var name=Ui.Text(Brand.SettingsTitle,16);
         name.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
         brand.Children.Add(name);
         drag.Children.Add(brand);
@@ -244,13 +244,13 @@ internal sealed partial class SettingsWindow
         var name=Ui.Stack(5);
         var product=Ui.Text("",16);
         product.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
-        product.Inlines.Add(new Run{Text="LumiBar"});
+        product.Inlines.Add(new Run{Text=Brand.Name});
         var version=typeof(App).Assembly.GetName().Version?.ToString(3);
         if(!string.IsNullOrEmpty(version))
             product.Inlines.Add(new Run{Text=$" ({version})",FontSize=12,FontWeight=Microsoft.UI.Text.FontWeights.Normal});
         name.Children.Add(product);
-        name.Children.Add(Ui.Text("任务栏天气、音乐与歌词",13,.75));
-        name.Children.Add(Ui.Text($"使用 {FontDefaults.Chinese} 字体",12,.8));
+        name.Children.Add(Ui.Text(Brand.Tagline,13,.78));
+        name.VerticalAlignment=VerticalAlignment.Center;
         intro.Children.Add(name);
         var hero=new Grid();
         hero.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
@@ -262,9 +262,9 @@ internal sealed partial class SettingsWindow
         githubLabel.Children.Add(Ui.Icon("\uE8A7",12));
         github.Content=githubLabel;
         github.VerticalAlignment=VerticalAlignment.Center;
-        AutomationProperties.SetName(github,"在 GitHub 查看 LumiBar");
-        ToolTipService.SetToolTip(github,"在浏览器中打开 LumiBar 项目");
-        github.Click+=(_,_)=>_=Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/mgqlfc/Barbarbar"));
+        AutomationProperties.SetName(github,Brand.GitHubLabel);
+        ToolTipService.SetToolTip(github,Brand.GitHubLabel);
+        github.Click+=(_,_)=>_=Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/mgqlfc/LumiBar-public"));
         Grid.SetColumn(github,1);
         hero.Children.Add(github);
         _page.Children.Add(Ui.DataCard(hero,18,12));
@@ -297,5 +297,13 @@ internal sealed partial class SettingsWindow
         sources.Children.Add(Ui.Text($"默认字体 · 中文 {FontDefaults.Chinese}，西文 {FontDefaults.Western}",13));
         sources.Children.Add(Ui.Text("OPPO Sans 字体版权归 OPPO 广东移动通信有限公司所有。",12,.8));
         _page.Children.Add(new Expander{Header="数据来源与字体",Content=sources,HorizontalAlignment=HorizontalAlignment.Stretch});
+
+        SettingsGroup("独立声明",()=>
+        {
+            var notice=Ui.Text(Brand.IndependenceNotice,13,.88);
+            notice.IsTextSelectionEnabled=true;
+            AutomationProperties.SetName(notice,"独立声明");
+            _page.Children.Add(notice);
+        });
     }
 }

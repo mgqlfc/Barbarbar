@@ -32,7 +32,7 @@ internal static partial class Native
             AppendMenu(root,0,1,"天气");AppendMenu(root,0,2,"音乐与歌词");AppendMenu(root,0,3,"设置");
             var menus=App.Instance.PluginMenuViews().Select(x=>(Menu:x,Items:PluginMenuRegistry.ForLocation(x.Items,"tray"))).Where(x=>x.Items.Length>0).ToArray();
             if(menus.Length>0){AppendMenu(root,0x800,0,null);foreach(var (plugin,items) in menus)AddSubmenu(root,plugin,items,plugin.DisplayName);}
-            AppendMenu(root,0x800,0,null);AppendMenu(root,0,4,"退出 LumiBar");
+            AppendMenu(root,0x800,0,null);AppendMenu(root,0,4,Brand.QuitLabel);
             GetCursorPos(out var pointer);var hwnd=WinRT.Interop.WindowNative.GetWindowHandle(host);SetForegroundWindow(hwnd);
             var selected=TrackPopupMenu(root,0x100|2,pointer.X,pointer.Y,0,hwnd,0);PostMessage(hwnd,0,0,0);
             if(commands.TryGetValue(selected,out var command)){App.Instance.InvokePluginMenu(command.Menu,command.Item,"tray");return 0;}return selected;

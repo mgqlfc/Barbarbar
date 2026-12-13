@@ -46,15 +46,28 @@ internal sealed class TrayIcon : IDisposable
         _dispatcher=host.DispatcherQueue;
         _displayChanged=displayChanged;
         _action=action;_taskbarCreated=RegisterWindowMessage("TaskbarCreated");_proc=Callback;
-        var iconPath=Path.Combine(AppContext.BaseDirectory,"Assets","LumiBar.ico");
-        var icon=File.Exists(iconPath)?LoadImage(0,iconPath,1,GetSystemMetrics(49),GetSystemMetrics(50),0x10):0;_ownIcon=icon!=0;
-        _data=new(){Size=(uint)Marshal.SizeOf<Data>(),Window=WinRT.Interop.WindowNative.GetWindowHandle(host),Id=1,Flags=1|2|4,Callback=0x8001,Icon=icon!=0?icon:LoadIcon(0,(nint)32512),Tip="LumiBar · 天气与音乐\n左键打开设置，右键快捷菜单",Info="",InfoTitle=""};
+        var icon=LoadTrayIcon();
+        _ownIcon=icon!=0;
+        _data=new(){Size=(uint)Marshal.SizeOf<Data>(),Window=WinRT.Interop.WindowNative.GetWindowHandle(host),Id=1,Flags=1|2|4,Callback=0x8001,Icon=icon!=0?icon:LoadIcon(0,(nint)32512),Tip=$"{Brand.Name} · {Brand.Tagline}\n左键打开设置，右键快捷菜单",Info="",InfoTitle=""};
         _subclassed=SetWindowSubclass(_data.Window,_proc,1,0);
         if(_subclassed)
         {
             _displayRegistration=RegisterPowerSettingNotification(_data.Window,in SessionDisplayStatus,0);
             Shell_NotifyIcon(0,ref _data);
         }
+    }
+    private static nint LoadTrayIcon()
+    {
+        var width=GetSystemMetrics(49);
+        var height=GetSystemMetrics(50);
+        foreach(var file in new[]{"BarBarBarTray.ico","LumiBar.ico"})
+        {
+            var icon=LoadImage(0,Path.Combine(AppContext.BaseDirectory,"Assets",file),1,width,height,0x10);
+            if(icon==0)continue;
+            App.Trace("tray-icon",$"{file} {width}x{height}");
+            return icon;
+        }
+        return 0;
     }
     private bool TryBounds(out Native.Rect rect)
     {

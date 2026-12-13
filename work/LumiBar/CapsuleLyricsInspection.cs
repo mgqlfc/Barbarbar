@@ -66,7 +66,7 @@ public partial class App
             var handle=WinRT.Interop.WindowNative.GetWindowHandle(MusicCapsule);
             if(hold)
             {
-                MusicCapsule.Title="LumiBar · 胶囊歌词验收";
+                MusicCapsule.Title=$"{Brand.Name} · 胶囊歌词验收";
                 MusicCapsule.AppWindow.IsShownInSwitchers=true;
                 Native.SetWindowLong(handle,-20,(nint)((long)Native.GetWindowLong(handle,-20)&~0x80L));
             }

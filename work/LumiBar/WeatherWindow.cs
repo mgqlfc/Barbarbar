@@ -57,7 +57,7 @@ internal sealed class WeatherWindow : SurfaceWindow
     internal int PreferredWidth=>488;
     private readonly AnimatedReveal _searchReveal;private bool _renderPending,_renderQueued,_rendering;private TextBlock? _status;private Button? _refresh;
     private readonly StackPanel _content=Ui.Stack(8);private readonly StackPanel _searchArea=Ui.Stack(10);private readonly TextBox _search=new(){PlaceholderText="搜索城市，例如：天津 / Tianjin"};private readonly StackPanel _results=Ui.Stack(6);private readonly TextBlock _searchStatus=Ui.Text("",12,.7);private int _searchVersion;
-    internal WeatherWindow():base("LumiBar · 天气")
+    internal WeatherWindow():base($"{Brand.Name} · 天气")
     {
         // Atmospheric colour belongs to the glass surface, never to icon pixels.
         LightHost.Children.Add(_weatherLight);_atmosphere=new WeatherAtmosphere(_weatherLight,expanded:true);

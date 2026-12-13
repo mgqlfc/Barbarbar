@@ -33,7 +33,7 @@ internal sealed class CapsulePreviewData
         }
         var playing=_playing??true;
         var seconds=Ui.SystemAnimationsEnabled&&app.Prefs.Animations?Environment.TickCount64/1000d%24:8;
-        Track=new(_sample%2==0?"City Lights":"A Quiet Morning","LumiBar","预览样例","LumiBar",playing,seconds,24,_sampleArt,
+        Track=new(_sample%2==0?"City Lights":"A Quiet Morning",Brand.Name,"预览样例",Brand.Name,playing,seconds,24,_sampleArt,
             ColorHelper.FromArgb(255,145,156,239),"settings-preview-"+_sample,new(true,true,true,false),SecondaryAccent:ColorHelper.FromArgb(255,210,165,227));
         if(Lines.Count!=3||!Lines[0].Text.StartsWith("The city",StringComparison.Ordinal))
             Lines=[new(0,"The city lights are calling",[new(0,3,"The city "),new(3,6,"lights "),new(6,8,"are calling")],8,"听见城市灯火的呼唤","预览样例"),new(8,"A little light along the way",VocalEnd:16,Translation:"点亮沿途的一点微光",TranslationSource:"预览样例"),new(16,"Stay here for a little while",VocalEnd:24,Translation:"在这里再停留片刻",TranslationSource:"预览样例")];

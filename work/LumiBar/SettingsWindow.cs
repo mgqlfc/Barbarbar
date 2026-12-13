@@ -25,7 +25,7 @@ internal sealed partial class SettingsWindow:SurfaceWindow
     private readonly List<Button> _navButtons=[];
     private string _selected="外观";
 
-    internal SettingsWindow():base("LumiBar · 设置")
+    internal SettingsWindow():base(Brand.SettingsTitle)
     {
         var dragRegion=BuildSettingsShell();
         InitializeDesktopChrome(dragRegion);
@@ -310,10 +310,10 @@ internal sealed partial class SettingsWindow:SurfaceWindow
                     DispatcherQueue.TryEnqueue(()=>{if(IsOpen&&_selected=="常规")Render("常规");});
                 }
             });
-            Toggle("关闭设置后留在托盘","用关闭按钮或 Alt+F4 关闭设置时，LumiBar 继续在托盘运行",p.CloseToTray,v=>p.CloseToTray=v);
+            Toggle("关闭设置后留在托盘",$"用关闭按钮或 Alt+F4 关闭设置时，{Brand.Name} 继续在托盘运行",p.CloseToTray,v=>p.CloseToTray=v);
             Action("打开数据目录",()=>{Directory.CreateDirectory(Preferences.DataPath);_=Windows.System.Launcher.LaunchFolderPathAsync(Preferences.DataPath);});
             AddDiagnosticExport();
-            Action("退出 LumiBar",a.Quit);break;
+            Action(Brand.QuitLabel,a.Quit);break;
         case "任务栏":
             SettingsGroup(null,()=>
             {
@@ -463,8 +463,8 @@ internal sealed partial class SettingsWindow:SurfaceWindow
         _pluginOwner.Text=lease switch
         {
             {Active:true}=>$"当前界面 · {lease.RendererId}",
-            {}=>$"当前界面 · LumiBar 内置，正切换至 {lease.RendererId}",
-            _=>"当前界面 · LumiBar 内置"
+            {}=>$"当前界面 · {Brand.Name} 内置，正切换至 {lease.RendererId}",
+            _=>$"当前界面 · {Brand.Name} 内置"
         };
         RefreshDependencies();
         foreach(var (id,launch,status) in _pluginRows)
@@ -589,7 +589,7 @@ internal sealed partial class SettingsWindow:SurfaceWindow
             if(_diagnosticBusy)return;_diagnosticBusy=true;button.IsEnabled=false;
             var previousKeepOpen=KeepOpen;KeepOpen=true;
             try{
-                FlushPendingSettings();var picker=new Windows.Storage.Pickers.FileSavePicker{SuggestedFileName=$"LumiBar-诊断-{DateTime.Now:yyyyMMdd-HHmmss}",SuggestedStartLocation=Windows.Storage.Pickers.PickerLocationId.Desktop};
+                FlushPendingSettings();var picker=new Windows.Storage.Pickers.FileSavePicker{SuggestedFileName=$"{Brand.Name}-诊断-{DateTime.Now:yyyyMMdd-HHmmss}",SuggestedStartLocation=Windows.Storage.Pickers.PickerLocationId.Desktop};
                 picker.FileTypeChoices.Add("诊断压缩包",new List<string>{".zip"});WinRT.Interop.InitializeWithWindow.Initialize(picker,WinRT.Interop.WindowNative.GetWindowHandle(this));
                 var file=await picker.PickSaveFileAsync();if(file==null){Report("已取消导出。");return;}
                 Report("正在整理诊断…");var snapshot=Diagnostics.Capture(App.Instance);await Diagnostics.Export(file.Path,snapshot,App.Instance.ShutdownCancellation);

@@ -1,4 +1,4 @@
-﻿namespace LumiBar;
+namespace LumiBar;
 
 internal readonly record struct ReservationPlan(CapsulePlacement Capsules,double ReserveDip,bool Elevated,int Right);
 internal sealed class ReservationLayoutPolicy

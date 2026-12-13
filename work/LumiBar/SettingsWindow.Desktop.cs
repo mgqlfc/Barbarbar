@@ -21,7 +21,7 @@ internal sealed partial class SettingsWindow
     {
         if(_desktopChromeInitialized)return;
         _desktopChromeInitialized=true;
-        Title="LumiBar 设置";
+        Title=Brand.SettingsTitle;
         if(AppWindowTitleBar.IsCustomizationSupported())
         {
             ExtendsContentIntoTitleBar=true;
