@@ -93,6 +93,7 @@ internal sealed partial class LyricLibraryWindow
         if(OperationInProgress||_editor!=null)return;
         SetBusy(true);
         var import=false;
+        var restoreRequested=false;
         var openedSession=Owner.Track?.SessionStart;
         var openedOffset=Owner.OffsetRevision(track.Key);
         try
@@ -108,12 +109,13 @@ internal sealed partial class LyricLibraryWindow
             fields.Children.Add(title);Grid.SetColumn(artist,1);fields.Children.Add(artist);
             var reload=new Button{Content="本地版本"};
             var online=new Button{Content="刷新来源"};
-            var autoMatch=new Button{Content="自动匹配"};
+            var canRestore=!temporary&&!track.Deleted&&track.IsAdjusted(0);
+            var autoMatch=new Button{Content=canRestore?"恢复自动匹配":"自动匹配"};
             var automaticHelp=new Border{Background=new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(0,0,0,0)),
                 Child=autoMatch};
             ConfigureButton(reload,"查看已缓存或导入的歌词");
             ConfigureButton(online,"重新查找在线歌词");
-            ConfigureButton(autoMatch,"按当前歌曲信息查找并选用评分最高的歌词");
+            ConfigureButton(autoMatch);
             var searchButtons=new Grid{ColumnSpacing=6};
             foreach(var button in new[]{online,autoMatch,reload})
             {
@@ -223,11 +225,12 @@ internal sealed partial class LyricLibraryWindow
             {
                 loading.Visibility=Visibility.Collapsed;
                 reload.IsEnabled=online.IsEnabled=true;
-                autoMatch.IsEnabled=CanAutoApply();
-                var help=temporary?"先保存这首歌，再自动匹配。":
+                autoMatch.IsEnabled=canRestore||CanAutoApply();
+                var help=canRestore?"保留当前歌词，解除锁定和手动选择。":
+                    temporary?"先保存这首歌，再自动匹配。":
                     autoMatch.IsEnabled?"重新查找并选用评分最高的歌词":
                     TrackLyricTiming.Get(Owner.Prefs.LyricsOffsets,track.Key)!=0?"先将歌词偏移归零，或手动选版本。":
-                    track.Instrumental?"先取消纯音乐标记，或手动选版本。":"先恢复自动匹配，或手动选版本。";
+                    track.Instrumental?"先取消纯音乐标记，或手动选版本。":"先恢复已删除的歌曲。";
                 ToolTipService.SetToolTip(autoMatch,help);
                 ToolTipService.SetToolTip(automaticHelp,help);
             }
@@ -259,7 +262,8 @@ internal sealed partial class LyricLibraryWindow
                 resultsCurrent=false;
                 dialog.IsPrimaryButtonEnabled=false;
                 loading.Visibility=Visibility.Visible;
-                reload.IsEnabled=online.IsEnabled=autoMatch.IsEnabled=false;
+                reload.IsEnabled=online.IsEnabled=false;
+                autoMatch.IsEnabled=canRestore;
                 status.Text=autoApply?"正在按原曲信息自动匹配…":remote?"正在查询在线歌词…":"正在读取本地版本…";
                 guidanceText.Text="正在查找歌词版本…";
                 try
@@ -339,7 +343,14 @@ internal sealed partial class LyricLibraryWindow
             AttachTextShortcut(artist,Windows.System.VirtualKey.Enter,"刷新来源",()=>Search(true));
             reload.Click+=async(_,_)=>await Search(false);
             online.Click+=async(_,_)=>await Search(true);
-            autoMatch.Click+=async(_,_)=>await Search(true,autoApply:true);
+            autoMatch.Click+=async(_,_)=>
+            {
+                if(savingFlag||restoreRequested)return;
+                if(!canRestore){await Search(true,autoApply:true);return;}
+                restoreRequested=true;
+                Cancel();
+                dialog.Hide();
+            };
             void UpdatePreview()
             {
                 var index=list.SelectedIndex;
@@ -410,6 +421,7 @@ internal sealed partial class LyricLibraryWindow
                 }
             };
             list.SelectionChanged+=(_,_)=>UpdatePreview();
+            SetSearchIdle();
             dialog.Opened+=async(_,_)=>await Search(true);
             dialog.Closed+=(_,_)=>Cancel();
             var dialogResult=await ShowDialog(dialog,xamlRoot=>
@@ -431,19 +443,22 @@ internal sealed partial class LyricLibraryWindow
                     AutomaticMatchRevision=LyricMatchScore.AutomaticMatchRevision},$"已自动匹配：{matched.Source}",reloadPlayback);
                 return;
             }
-            if(dialogResult!=ContentDialogResult.Primary)return;
-            var index=list.SelectedIndex;
-            if(index<0||index>=candidates.Length)return;
-            var chosen=candidates[index];
-            if(track.Excludes(chosen)||LyricLocalVersions.IsCurrent(track,chosen))return;
-            var expected=await ResolveExplicitTrack(track,temporary,openedSession);
-            await CommitExplicitChoice(expected,expected with{Lines=chosen.Lines,Adoption=LyricAdoption.Capture(scoreReference,chosen),Source=LyricsService.LyricStatus(chosen),
-                ManualSource=true,Locked=true,Instrumental=false,AutomaticMatchingRestored=false},"已选用并锁定歌词",reloadPlayback);
+            if(!restoreRequested&&dialogResult==ContentDialogResult.Primary)
+            {
+                var index=list.SelectedIndex;
+                if(index<0||index>=candidates.Length)return;
+                var chosen=candidates[index];
+                if(track.Excludes(chosen)||LyricLocalVersions.IsCurrent(track,chosen))return;
+                var expected=await ResolveExplicitTrack(track,temporary,openedSession);
+                await CommitExplicitChoice(expected,expected with{Lines=chosen.Lines,Adoption=LyricAdoption.Capture(scoreReference,chosen),Source=LyricsService.LyricStatus(chosen),
+                    ManualSource=true,Locked=true,Instrumental=false,AutomaticMatchingRestored=false},"已选用并锁定歌词",reloadPlayback);
+            }
         }
         catch(LyricLibraryConflictException){RefreshAfterConflict("切换歌词");}
         catch(Exception ex){Fail("切换歌词失败",ex);}
         finally{SetBusy(false);}
-        if(import)await Import(track,temporary,reloadPlayback,openedSession);
+        if(restoreRequested)await RestoreAutomatic(track);
+        else if(import)await Import(track,temporary,reloadPlayback,openedSession);
     }
 
     private Task<LyricLibraryEntry> ResolveExplicitTrack(LyricLibraryEntry track,bool temporary,DateTimeOffset? openedSession)

@@ -66,9 +66,23 @@ internal static class LyricViewport088
             check(Parts(marginCn,marginCn.Length-4,7,translated).Length==1&&
                 Parts(marginCn,marginCn.Length-5,7,translated).Length==2,
                 $"Chinese keeps a four-character overhang and pages a fifth (translation={translated})");
-            check(Parts(marginEn,marginEn.Length-8,9,translated).Length==1&&
-                Parts(marginEn,marginEn.Length-10,9,translated).Length==2,
-                $"English keeps one short trailing word but pages a larger overflow (translation={translated})");
+            check(Parts(marginEn,marginEn.Length-6,9,translated).Length==1&&
+                Parts(marginEn,marginEn.Length-7,9,translated).Length==2&&
+                Parts(marginEn,marginEn.Length-8,9,translated).Length==2,
+                $"English keeps six overflowing letters but pages seven or eight (translation={translated})");
+            const string shortTail="We crossed the river and turned around";
+            check(Parts(shortTail,shortTail.Length-7,9,translated).Length==1,
+                $"A separator before six trailing letters does not count as a seventh letter (translation={translated})");
+            const string twoWords="We crossed the river and went by";
+            check(Parts(shortTail+"!",shortTail.Length-6,9,translated).Length==1&&
+                Parts(twoWords,twoWords.Length-7,9,translated).Length==1&&
+                Parts(marginEn+"!",marginEn.Length-7,9,translated).Length==2,
+                $"Punctuation and spaces do not use the six-letter budget (translation={translated})");
+            const string ordinary="Golden rain fills empty streets";
+            var split=Parts(ordinary,ordinary.Length-7,9,translated);
+            check(Parts(ordinary,ordinary.Length-6,9,translated).Length==1&&split.Length==2&&
+                string.Join(" ",split.Select(page=>page.Text))==ordinary&&split.All(page=>page.Text.Length<=ordinary.Length-7),
+                $"Seven extra letters permit a whole-word break below 1.4 widths (translation={translated})");
         }
         check(CapsuleLyricPages.ForDisplay("清早月台的人群漸漸散去 只剩遠方燈火",172,12,false,
             s=>s.Sum(c=>c==' '?3.5:13)).Length==1,

@@ -11,6 +11,7 @@ internal static partial class CapsuleLyricPages
     private static readonly HashSet<string> Incomplete=new(StringComparer.OrdinalIgnoreCase)
         {"a","an","the","of","to","at","by","my","your","our","their","his","her","some","for","this","these","those","that","i","you","we","they","he","she","it","am","is","are","was","were","be","been","have","has","will","would","could","should","can","not","don't","it's","i'm","i'll","you're","so","no"};
     private static readonly string[] ChineseLinks={"可是","但是","于是","因为","所以","如果","虽然","直到","然后","然而","而且","却又","当我","当你","而我","而你","我们","你们","他们","她们","它们","大家","我会","我想","我在","你在","你却","我却","只要","就算","哪怕","即使","曾经","再也","从此","依然","终于","仍然","走过","穿过","望着","看着","听见","看见","沿着","回到","带着","向着"};
+    private const int EnglishTailLimit=6;
     private const string OpenEnd="的得地与和把被向跟将从在为于对让却就还也很或着比到只又再而没我你他她它们";
     private const string UnfinishedBeforeSpace="的得地与和把被向跟将从在为于对让却就还也很或着比到只又再而没與將從為於對讓卻還沒著";
     private const string WeakStart="的得地了着过呢啊吧吗呀哦，。？、！；：";
@@ -38,10 +39,16 @@ internal static partial class CapsuleLyricPages
             if(han&&length-width<4.5*measure("汉字宽度")/4)return whole;
             if(english)
             {
-                var tail=text.LastIndexOf(' ')+1;
-                if(tail>0&&text.Length-tail<=8&&measure(text[..tail].TrimEnd())<=width)return whole;
-                if(text.Length>=8&&measure(text[..^8])<=width&&
-                    (translation||!text.AsSpan(text.Length-8).Trim().Contains(' ')))return whole;
+                // Separators and punctuation take up space, but do not spend
+                // the letter budget. Measure through the seventh letter from the end.
+                var remaining=EnglishTailLimit;
+                var prefix=text.Length;
+                while(prefix>0)
+                {
+                    if(char.IsAsciiLetterOrDigit(text[prefix-1])&&remaining--==0)break;
+                    prefix--;
+                }
+                if(prefix==0||measure(text[..prefix])<=width)return whole;
             }
         }
         var punctuated=Split(text,width,measure);
@@ -88,7 +95,7 @@ internal static partial class CapsuleLyricPages
                     var following=text[(i+word.Length)..].TrimStart().Split(' ',2)[0];
                     if(!Links.Contains(following))cuts[i]=.27;
                 }
-                else if(english&&length>=width*1.4&&length<=width*2.1)wordBreaks.Add(i);
+                else if(english&&length<=width*2.1)wordBreaks.Add(i);
                 else if(Han(text[i])&&previous.Length>0&&!(spaced?UnfinishedBeforeSpace:OpenEnd).Contains(previous[^1])&&
                     !WeakStart.Contains(text[i])&&!"著過嗎".Contains(text[i]))cuts[i]=.18;
             }

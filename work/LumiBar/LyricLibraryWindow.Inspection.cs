@@ -128,7 +128,7 @@ internal sealed partial class LyricLibraryWindow
                     var content=(FrameworkElement)dialog.Content;
                     await WaitForInspection(()=>content.ActualWidth>0);
                     var buttons=InspectionTree(content).OfType<Button>().Where(button=>
-                        InspectionButtonLabel(button) is "刷新来源" or "自动匹配" or "本地版本").ToArray();
+                        InspectionButtonLabel(button) is "刷新来源" or "恢复自动匹配" or "本地版本").ToArray();
                     await WaitForInspection(()=>buttons.All(button=>button.ActualWidth>0));
                     var bounds=buttons.Select(button=>
                     {
@@ -366,6 +366,64 @@ internal sealed partial class LyricLibraryWindow
                     (dialog??InspectionPopup())?.Hide();
                     await opening.WaitAsync(TimeSpan.FromSeconds(5));
                     _candidateSearchInspection=previousSearch;
+                }
+            });
+
+            await Step("选词弹窗恢复自动匹配",async()=>
+            {
+                var current=Service.Library.Find(music.Key)!;
+                var manual=Service.Library.Replace(current,current with{ManualSource=true,Locked=true});
+                TrackLyricTiming.Set(Owner.Prefs.LyricsOffsets,music.Key,.6);
+                async Task OpenPicker(bool? confirm,bool offset=false)
+                {
+                    var operation=CandidateDialog(Service.Library.Find(music.Key)!);
+                    try
+                    {
+                        var label=confirm.HasValue?"恢复自动匹配":"自动匹配";
+                        Button? action=null;
+                        var visible=await WaitForInspection(()=>InspectionPopup() is {Content:FrameworkElement body}&&
+                            FindInspectionButton(body,"本地版本") is {IsEnabled:true}&&
+                            (action=FindInspectionButton(body,label)) is {ActualWidth:>0});
+                        if(!visible||action==null)throw new InvalidOperationException($"找不到{label}");
+                        if(!confirm.HasValue)
+                        {
+                            Record(offset?"偏移单独保护，自动匹配仍不可用":"归零后原位显示可用的自动匹配",
+                                action.IsEnabled==!offset&&(!offset||ToolTipService.GetToolTip(action)?.ToString()?.Contains("偏移")==true));
+                            return;
+                        }
+                        InvokeInspectionButton(action);
+                        ContentDialog? prompt=null;
+                        if(!await WaitForInspection(()=>(prompt=InspectionPopup()) is {Title:"恢复自动匹配",ActualWidth:>0})||prompt==null)
+                            throw new InvalidOperationException("未打开恢复确认框");
+                        var choice=FindInspectionButton(prompt,confirm.Value?prompt.PrimaryButtonText:prompt.CloseButtonText);
+                        InvokeInspectionButton(choice!);
+                        await operation.WaitAsync(TimeSpan.FromSeconds(6));
+                    }
+                    finally
+                    {
+                        InspectionPopup()?.Hide();
+                        await operation.WaitAsync(TimeSpan.FromSeconds(6));
+                    }
+                }
+                try
+                {
+                    await OpenPicker(false);
+                    Record("取消恢复保留手选和锁定",ReferenceEquals(Service.Library.Find(music.Key),manual));
+                    await OpenPicker(true);
+                    var restored=Service.Library.Find(music.Key)!;
+                    Record("确认恢复保留歌词、来源和偏移，解除手选和锁定",
+                        restored is {ManualSource:false,Locked:false,AutomaticMatchingRestored:true}&&
+                        restored.Source==manual.Source&&manual.Lines is {Length:>0}&&restored.Lines?.SequenceEqual(manual.Lines)==true&&
+                        TrackLyricTiming.Get(Owner.Prefs.LyricsOffsets,music.Key)==.6);
+                    await OpenPicker(null,offset:true);
+                    Owner.Prefs.LyricsOffsets.Remove(music.Key);
+                    await OpenPicker(null);
+                }
+                finally
+                {
+                    Owner.Prefs.LyricsOffsets.Remove(music.Key);
+                    var latest=Service.Library.Find(music.Key)!;
+                    entry=Service.Library.Replace(latest,latest with{Locked=true,ManualSource=false,AutomaticMatchingRestored=false});
                 }
             });
 

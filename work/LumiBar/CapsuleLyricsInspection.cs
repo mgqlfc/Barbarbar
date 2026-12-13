@@ -816,6 +816,14 @@ public partial class App
             var readingWidth=MarqueeTitle.UnreservedReadableWidth(content.ActualWidth);
             var measureLine=VisibleTree(content).OfType<MarqueeTitle>().First().MeasureLyricPages();
             var measuredOverflow=(measureLine(slight)-readingWidth)*4/measureLine("汉字宽度");
+            const string englishLine="Golden rain fills empty streets";
+            var sixWidth=measureLine(englishLine[..^6]);
+            var sevenWidth=measureLine(englishLine[..^7]);
+            var six=CapsuleLyricPages.ForDisplay(englishLine,sixWidth,9,false,measureLine);
+            var seven=CapsuleLyricPages.ForDisplay(englishLine,sevenWidth,9,false,measureLine);
+            Record("Capsule typography keeps six extra letters and splits seven at a complete word",
+                six.Length==1&&seven.Length==2&&seven.All(p=>measureLine(p.Text)<=sevenWidth)&&
+                string.Join(" ",seven.Select(p=>p.Text))==englishLine,new{sixWidth,sevenWidth,six,seven});
             var nextCn=await View("the long preview becomes the active row",13.2);
             Record("A small overflow stays intact while a long upcoming line previews only its first phrase",
                 LyricTexts(slightCn.Text).SequenceEqual(new[]{slight,cnLead})&&
