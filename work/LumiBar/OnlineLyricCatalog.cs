@@ -12,7 +12,7 @@ internal static partial class OnlineLyricCatalog
     static OnlineLyricCatalog()
     {
         var version=typeof(OnlineLyricCatalog).Assembly.GetName().Version;
-        Client.DefaultRequestHeaders.UserAgent.ParseAdd($"LumiBar/{version?.ToString(3)??"1.0"} (+https://github.com/mgqlfc/LumiBar-public)");
+        Client.DefaultRequestHeaders.UserAgent.ParseAdd($"LumiBar/{version?.ToString(3)??"1.0"} (+https://github.com/mgqlfc/Barbarbar)");
     }
 
     internal static string? SourceName(string source)=>

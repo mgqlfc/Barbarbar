@@ -8,14 +8,14 @@ Barbarbar 把天气、音乐控制和同步歌词放在 Windows 任务栏和 mac
 
 | 系统 | 直接下载 | 预发布说明 |
 | --- | --- | --- |
-| Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/LumiBar-public/releases/download/macos-v0.2.1-preview.241/LumiBar-0.2.1-241-macOS-arm64.dmg)** | [0.2.1 · Build 241](https://github.com/mgqlfc/LumiBar-public/releases/tag/macos-v0.2.1-preview.241) |
-| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/LumiBar-public/releases/download/v0.8.10-preview.1/LumiBar-0.8.10-Windows11-x64-Setup.exe)** | [0.8.10 · Preview 1](https://github.com/mgqlfc/LumiBar-public/releases/tag/v0.8.10-preview.1) |
+| Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.1-preview.241/LumiBar-0.2.1-241-macOS-arm64.dmg)** | [0.2.1 · Build 241](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.1-preview.241) |
+| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.10-preview.1/LumiBar-0.8.10-Windows11-x64-Setup.exe)** | [0.8.10 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.10-preview.1) |
 
 **Mac** 打开 DMG，将 LumiBar 拖到「应用程序」。此预发布版使用临时签名，未经 Apple 公证，首次打开时可能被系统拦截。[查看 Mac 安装与使用指南](MACOS_HANDOFF.md)
 
 **Windows** 运行下载的 `.exe` 安装包。更新时沿用原安装位置即可。
 
-也可以在 [所有发布版本](https://github.com/mgqlfc/LumiBar-public/releases) 中找到对应平台，展开 **Assets**，选择 `.dmg` 或 `.exe`。`Source code` 是源码压缩包。
+也可以在 [所有发布版本](https://github.com/mgqlfc/Barbarbar/releases) 中找到对应平台，展开 **Assets**，选择 `.dmg` 或 `.exe`。`Source code` 是源码压缩包。
 
 ## 两个版本都能做什么
 
@@ -39,7 +39,7 @@ Barbarbar 把天气、音乐控制和同步歌词放在 Windows 任务栏和 mac
 
 歌词的逐字高亮和译文取决于这首歌能匹配到的数据。天气预警和临近降水详情随地点与数据源而异。
 
-[反馈问题](https://github.com/mgqlfc/LumiBar-public/issues) · [Mac 构建说明](https://github.com/mgqlfc/LumiBar-public/blob/codex/macos-port/work/LumiBarMac/README.md#构建)
+[反馈问题](https://github.com/mgqlfc/Barbarbar/issues) · [Mac 构建说明](https://github.com/mgqlfc/Barbarbar/blob/codex/macos-port/work/LumiBarMac/README.md#构建)
 
 制作者 Ma Guanqun · Codex · Antigravity
 

@@ -264,7 +264,7 @@ internal sealed partial class SettingsWindow
         github.VerticalAlignment=VerticalAlignment.Center;
         AutomationProperties.SetName(github,"在 GitHub 查看 LumiBar");
         ToolTipService.SetToolTip(github,"在浏览器中打开 LumiBar 项目");
-        github.Click+=(_,_)=>_=Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/mgqlfc/LumiBar-public"));
+        github.Click+=(_,_)=>_=Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/mgqlfc/Barbarbar"));
         Grid.SetColumn(github,1);
         hero.Children.Add(github);
         _page.Children.Add(Ui.DataCard(hero,18,12));
