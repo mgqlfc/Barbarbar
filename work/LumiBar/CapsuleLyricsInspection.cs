@@ -763,6 +763,33 @@ public partial class App
                 Row(cnMid.Text,"secondary").Text=="我们沿着寂静的河岸"&&
                 Row(cnEnd.Text,"secondary").Text=="走过熟悉的路口走向远处的星光"&&
                 new[]{cnStart,cnMid,cnEnd}.All(v=>PagesFit(v.Text)),new{cnStart,cnMid,cnEnd});
+            const string jpA="海の見える小道を歩いていた";
+            const string jpB="遠くに広がる夕暮れの空";
+            const string zhA="沿着能看见大海的小路走";
+            const string zhB="远方铺开黄昏时的天空";
+            Lines=[new(3,jpA+" "+jpB,[new(3,7.01,jpA[..^1]),new(7.01,8.70,jpA[^1]+" "),
+                new(8.70,8.86,jpB[..1]),new(8.86,12.314,jpB[1..])],12.314,zhA+" "+zhB),new(12.32,"Next line")];
+            var holdJp=await View("held Japanese syllable before the space",8.699);
+            await CaptureInspectionImage(MusicCapsule.Body,Path.Combine(Preferences.DataPath,"jp-before.png"));
+            var onsetJp=await View("Japanese second clause onset",8.70);
+            var pauseJp=await View("Japanese second clause paused",11.797,playing:false);
+            var lateJp=await View("Japanese second clause resumed",11.797);
+            await CaptureInspectionImage(MusicCapsule.Body,Path.Combine(Preferences.DataPath,"jp-after.png"));
+            var backJp=await View("Japanese paired rewind",6.5);
+            Record("Japanese spacing holds both first phrases until the second onset",
+                LyricTexts(holdJp.Text).SequenceEqual(new[]{jpA,zhA})&&
+                LyricTexts(onsetJp.Text).SequenceEqual(new[]{jpB,zhB}),new{holdJp,onsetJp});
+            Record("Japanese paired phrases follow a pause and backward seek",
+                Has(pauseJp.Text,"title",track.Title)&&
+                LyricTexts(lateJp.Text).SequenceEqual(new[]{jpB,zhB})&&
+                LyricTexts(backJp.Text).SequenceEqual(new[]{jpA,zhA}),new{lateJp,backJp});
+            Lines=[new(3,jpA+"　"+jpB,[new(3,8.5,jpA),new(8.7,8.86,"　"+jpB[..1]),
+                new(8.86,12.314,jpB[1..])],12.314,zhA+"  "+zhB),new(12.32,"Next line")];
+            var stillJp=await View("Japanese gap after completed word",8.65);
+            var leadingJp=await View("Japanese leading full-width space on sung word",8.70);
+            Record("Japanese leading spaces neither advance a silent gap nor delay the next note",
+                LyricTexts(stillJp.Text).SequenceEqual(new[]{jpA,zhA})&&
+                LyricTexts(leadingJp.Text).SequenceEqual(new[]{jpB,zhB}),new{stillJp,leadingJp});
             const string lineA="We met in Paris in the rain,";
             const string lineB="we left London on a train";
             const string transA="我们初次在雨中的Paris相遇，";

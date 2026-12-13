@@ -66,6 +66,7 @@ internal sealed class CapsuleLyricContent : Grid
     private CapsuleLyricPage[]? _pairedOriginal,_pairedTranslation;
     private bool _pairable,_inverted;
     private CapsuleLyricPage[]? _clauses;
+    private (CapsuleLyricPage[] Original,CapsuleLyricPage[] Translation)? _spacedPair;
 
     private (CapsuleLyricFrame Page,bool OriginalChanged) PageFrame(CapsuleLyricFrame frame)
     {
@@ -75,6 +76,7 @@ internal sealed class CapsuleLyricContent : Grid
         var (original,sameOriginalPlan)=_originalPages.Get(width,frame.Original,_current.OriginalRow,frame.LineSeconds,false,frame.Pauses);
         CapsuleLyricPage[] translated=[];
         var clauseTiming=false;
+        var spaced=false;
         var pivot=0d;
         if(frame.IsTranslation)
         {
@@ -84,10 +86,25 @@ internal sealed class CapsuleLyricContent : Grid
                 _pairedOriginal=original;_pairedTranslation=translated;
                 _pairable=CapsuleLyricPages.CanPair(original,translated);
                 _inverted=translated.Length>1&&CapsuleLyricPages.ConflictingOrder(frame.Original,frame.Secondary);
+                _spacedPair=_inverted||_originalPages.Fits&&_secondaryPages.Fits||width<=0?null:
+                    CapsuleLyricPages.JapaneseSpacePair(frame.Original,frame.Secondary,frame.LineSeconds);
                 _clauses=_originalPages.Fits||_inverted||_pairable?null:
                     CapsuleLyricPages.SubjectPair(frame.Original,frame.Secondary,translated);
             }
-            if(!frame.SharedTranslation&&_clauses is {} clauses)
+            if(!frame.SharedTranslation&&_spacedPair is {} pair)
+            {
+                (original,translated)=pair;
+                spaced=true;
+                // Some providers put the separator on the next word. Its first
+                // sung character starts immediately, not halfway through the note.
+                if(frame.Sweep is {} token&&token.Start<token.End)
+                {
+                    var start=token.Start;
+                    while(start<token.End&&char.IsWhiteSpace(frame.Original[start]))start++;
+                    if(start!=token.Start)frame=frame with{Sweep=token with{Start=start}};
+                }
+            }
+            else if(!frame.SharedTranslation&&_clauses is {} clauses)
             {
                 pivot=frame.ClauseProgress??clauses[1].Start/(double)frame.Original.Length;
                 if(pivot*frame.LineSeconds>=.36&&(1-pivot)*frame.LineSeconds>=.36*(translated.Length-1))
@@ -117,7 +134,7 @@ internal sealed class CapsuleLyricContent : Grid
         }
         else if(translated.Length>1&&!_inverted)
         {
-            paired=(!frame.SharedTranslation&&_pairable)||clauseTiming;
+            paired=spaced||(!frame.SharedTranslation&&_pairable)||clauseTiming;
             var partIndex=index;
             if(!paired||clauseTiming&&index>0)
             {

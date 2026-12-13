@@ -42,6 +42,37 @@ internal static class LyricViewport088
         check(!CapsuleLyricPages.CanPair(a,Two("离开巴黎，","我们爱伦敦")),"equal number of clauses cannot prove semantic alignment");
         check(!CapsuleLyricPages.CanPair(Two("We spoke at 10","we left at 10"),Two("10点交谈","10点离开")),"repeated timing markers do not imply order");
         check(CapsuleLyricPages.CanPair(Two("We met in 1997","we left in 2009"),Two("1997年相遇","2009年离开")),"distinct years preserve order");
+        const string jp="海へと続く道を歩いて 空を見上げる";
+        const string zh="走在通往大海的小路上 抬头望着天空";
+        var aligned=CapsuleLyricPages.JapaneseSpacePair(jp,zh,9);
+        check(aligned is {} pair&&pair.Original[1].Start==jp.IndexOf('空')&&pair.Translation[1].Text=="抬头望着天空",
+            "Japanese kana and matching Chinese clauses can pair through held notes");
+        var wide=CapsuleLyricPages.JapaneseSpacePair(jp.Replace(" ","　 "),zh.Replace(" ","  "),9);
+        check(wide is {} gap&&gap.Original[1].Start==jp.IndexOf('空')+1&&gap.Translation[1].Start==zh.IndexOf('抬')+1,
+            "Multiple full-width and half-width spaces preserve the UTF-16 offsets of both lines");
+        check(CapsuleLyricPages.JapaneseSpacePair("春を探して 夏を追って 秋を迎えた","寻找春天 追逐夏天 迎接秋天",5)?.Original.Length==3,
+            "Three distinct spaced clauses keep their original sequence");
+        check(CapsuleLyricPages.JapaneseSpacePair("春を探して いつかきっと きみのもとへ","寻找春天 回到你身边 总有一天",5)==null,
+            "One matching phrase cannot establish the order of three clauses");
+        check(CapsuleLyricPages.JapaneseSpacePair(jp,"抬头望着天空 走在通往大海的小路上",9)==null,
+            "Reversed Japanese and Chinese anchors cannot force a paired switch");
+        check(CapsuleLyricPages.JapaneseSpacePair(jp,zh.Replace(" ",""),9)==null&&
+            CapsuleLyricPages.JapaneseSpacePair(jp,zh+" 喝一杯水",9)==null,
+            "Unmatched spaces leave the independent phrase plans intact");
+        check(CapsuleLyricPages.JapaneseSpacePair("「海へ続く坂を 空へ歩く」",zh,9)==null&&
+            CapsuleLyricPages.JapaneseSpacePair(jp,zh,.57)==null&&
+            CapsuleLyricPages.JapaneseSpacePair("朝の海へと歩いて 空",zh,9)==null,
+            "Quoted phrases, blink-long spans and single-character tails stay intact");
+        check(CapsuleLyricPages.JapaneseSpacePair("ここからずっと ほほえんで","四周一片寂静 微笑看着我",8)==null&&
+            CapsuleLyricPages.JapaneseSpacePair("右手に花を 左手に夢を","左手捧着梦 右手举着花",8)==null,
+            "No shared anchor or a repeated character across both clauses cannot establish order");
+        check(CapsuleLyricPages.JapaneseSpacePair("右手に花を 左手に夢を","右手举着花  左手捧着梦",8)!=null,
+            "A repeated character does not mask two other distinct anchors");
+        var separated=new CapsuleLyricTimeline([new(1,jp,[new(1,4,jp.Split(' ')[0]),new(4,4.5," "),
+            new(4.5,8,jp.Split(' ')[1])],8,zh)]);
+        check(separated.Read(4.49,0,9)?.Sweep is {Fraction:1}&&
+            separated.Read(4.5,0,9)?.Sweep?.Start==jp.IndexOf('空'),
+            "An independent whitespace token waits for the next sung word");
         check(Parts("彩虹下的游乐场悄无声息渐渐消失",6,.2,true).Length==1,"no safe Chinese pivot keeps the whole line");
         check(Parts("A complete thought then another sentence",12,.45).Length==1,"a very short span should not flash separate phrases");
         check(LyricViewport.Travel(.24,70,4,true)==.24&&LyricViewport.Travel(1,70,4,true)==1,

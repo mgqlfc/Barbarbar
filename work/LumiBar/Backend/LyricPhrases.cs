@@ -115,6 +115,61 @@ internal static partial class CapsuleLyricPages
         return choice.Zip(choice.Skip(1),(a,b)=>new CapsuleLyricPage(a,text[a..b].TrimEnd())).ToArray();
     }
 
+    // One or two matching spaces in Japanese and Chinese lyrics can be explicit
+    // phrase markers, even when the singer holds a note right up to the next onset.
+    internal static (CapsuleLyricPage[] Original,CapsuleLyricPage[] Translation)? JapaneseSpacePair(
+        string text,string meaning,double seconds)
+    {
+        static bool Kana(char c)=>c is >= 'ぁ' and <= 'ゖ' or >= 'ァ' and <= 'ヺ';
+        if(text.Length is 0 or >1024||meaning.Length is 0 or >1024||!text.Any(Kana)||
+            meaning.Any(Kana)||!meaning.Any(Han)||!text.Any(char.IsWhiteSpace)||!meaning.Any(char.IsWhiteSpace))return null;
+
+        static CapsuleLyricPage[]? Phrases(string line)
+        {
+            var chunks=Regex.Matches(line,@"\S+");
+            if(chunks.Count is <2 or >3)return null;
+            var pages=new CapsuleLyricPage[chunks.Count];
+            var depth=0;
+            for(var i=0;i<chunks.Count;i++)
+            {
+                var part=chunks[i];
+                if(!CanReadAlone(part.Value)||part.Length<line.Length*.52/chunks.Count)return null;
+                foreach(var c in part.Value)
+                {
+                    if(Opening.Contains(c))depth++;
+                    else if(Closing.Contains(c))depth--;
+                }
+                if(depth!=0)return null;
+                pages[i]=new(part.Index,part.Value);
+            }
+            return pages;
+        }
+
+        if(Phrases(text) is not {} a||Phrases(meaning) is not {} b||a.Length!=b.Length||
+            ConflictingOrder(text,meaning))return null;
+        for(var i=0;i<a.Length;i++)
+        {
+            var portion=a[i].Text.Length/(double)text.Length;
+            if(seconds*portion<.36||Math.Abs(portion-b[i].Text.Length/(double)meaning.Length)>.20||
+               b[i].Text.Count(Han)<4)return null;
+        }
+        // Only use characters that identify a single phrase on each side.
+        // Repeated characters (e.g. 手 in both 左手 and 右手) cannot indicate order.
+        var anchored=new HashSet<int>();
+        var conflicts=0;
+        foreach(var c in text.Where(Han).Distinct())
+        {
+            var source=Array.FindIndex(a,p=>p.Text.Contains(c));
+            var target=Array.FindIndex(b,p=>p.Text.Contains(c));
+            if(target<0||a.Skip(source+1).Any(p=>p.Text.Contains(c))||b.Skip(target+1).Any(p=>p.Text.Contains(c)))continue;
+            if(source==target)anchored.Add(source);
+            else conflicts++;
+        }
+        // A single incidental character (見上げる / 小路上) should not outweigh
+        // two matching clauses. Three clauses need at least two ordered anchors.
+        return anchored.Count>=a.Length-1&&anchored.Count>conflicts?(a,b):null;
+    }
+
     // A bilingual clause can be longer in one language. Keep the same subject
     // on both sides of a single explicit break, then page inside that clause.
     internal static int ClauseBreak(string text)
