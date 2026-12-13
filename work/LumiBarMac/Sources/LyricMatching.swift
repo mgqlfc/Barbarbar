@@ -254,11 +254,24 @@ struct LyricCandidate: Sendable, Identifiable {
         Self.timedLines(in: lines, for: track)
     }
 
-    private static func timedLines(in lines: [Lyric], for track: Track) -> [Lyric]? {
+    // Some providers append one timestamp per production credit, even after the audio ends.
+    // Only skip an explicit credit suffix. A sung line beyond the limit still rejects the take.
+    private static func isClosingCredit(_ line: Lyric) -> Bool {
+        guard line.words.count <= 1 else { return false }
+        let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if Lyric.isCreditText(text) { return true }
+        if text.wholeMatch(of: /ISRC\s*[:：]?\s*[A-Z]{2}-?[A-Z0-9]{3}-?\d{2}-?\d{5}/.ignoresCase()) != nil {
+            return true
+        }
+        return text.firstMatch(of: /^(?:[制製]作行政|弦[乐樂][编編][写寫]|第[一二]小提琴|[小中大]提琴|吉他|吉它|和[声聲][编編][写寫]|[录錄]音室|[录錄]音[师師]助理|混音室|OP|SP)\s*[:：]\s*\S/.ignoresCase()) != nil
+    }
+
+    static func timedLines(in lines: [Lyric], for track: Track) -> [Lyric]? {
         guard let first = Lyric.firstVocal(in: lines, for: track) else { return nil }
-        let vocalLines = lines[first.index...].filter {
+        var vocalLines = lines[first.index...].filter {
             $0.time.isFinite && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
+        while let last = vocalLines.last, isClosingCredit(last) { vocalLines.removeLast() }
         if track.duration.isFinite, track.duration > 0 {
             guard first.time < track.duration, vocalLines.allSatisfy({ $0.time <= track.duration + 2 }) else { return nil }
         }

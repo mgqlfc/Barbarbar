@@ -141,10 +141,19 @@ final class AppearanceModel {
 struct SettingsView: View {
     private enum Page: String, CaseIterable {
         case general = "界面外观"
-        case weather = "天气与气象"
-        case music = "音乐与播放"
-        case lyrics = "Lumi 歌词"
+        case weather = "天气Bar"
+        case music = "音乐Bar"
+        case lyrics = "卡拉OKBar"
         case about = "关于"
+
+        var searchAliases: String {
+            switch self {
+            case .weather: "天气与气象"
+            case .music: "音乐与播放"
+            case .lyrics: "Lumi 歌词 Lumi歌词 卡拉OK 卡拉 OK K歌"
+            case .general, .about: ""
+            }
+        }
 
         var symbol: String {
             switch self {
@@ -558,7 +567,8 @@ struct SettingsView: View {
         }
         let query = words.joined(separator: " ")
         let ranked: [(SearchResult, Int)] = index.compactMap { entry in
-            let text = "\(entry.title) \(entry.aliases) \(entry.destination.page.rawValue)"
+            let page = entry.destination.page
+            let text = "\(entry.title) \(entry.aliases) \(page.rawValue) \(page.searchAliases)"
             guard words.allSatisfy({ text.localizedStandardContains($0) }) else { return nil }
             var result = entry
             switch entry.id {
@@ -745,7 +755,7 @@ struct SettingsView: View {
                     if showsMusic {
                         if page == .general {
                             Button { selectPage(.music) } label: { musicCapsuleSample(at: musicTime) }
-                                .buttonStyle(.plain).accessibilityLabel("打开音乐与播放设置")
+                                .buttonStyle(.plain).accessibilityLabel("打开\(Page.music.rawValue)设置")
                         } else {
                             musicCapsuleSample(at: musicTime)
                         }
@@ -755,7 +765,7 @@ struct SettingsView: View {
                             Button { selectPage(.weather) } label: {
                                 weatherCapsuleSample(lite: weather.liteCapsule || music.showMusic, at: weatherTime)
                             }
-                            .buttonStyle(.plain).accessibilityLabel("打开天气与气象设置")
+                            .buttonStyle(.plain).accessibilityLabel("打开\(Page.weather.rawValue)设置")
                         } else {
                             weatherCapsuleSample(lite: weatherPreviewMode == .current
                                 ? weather.liteCapsule || (music.showMusic && music.track != nil)

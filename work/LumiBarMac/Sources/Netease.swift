@@ -661,10 +661,17 @@ actor NeteaseBridge {
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 1_048_576,
               let result = try? JSONDecoder().decode(SongLyrics.self, from: data) else { return [] }
-        let lines = Lyric.parse(result.lrc?.lyric, translation: result.tlyric?.lyric,
-                                wordTiming: result.yrc?.lyric, wordTranslation: result.ytlrc?.lyric)
-        if Lyric.hasSyncedVocals(in: lines, for: track) { return lines }
-        return Lyric.parse(result.lrc?.lyric, translation: result.tlyric?.lyric)
+        return preferredLyrics(for: track, original: result.lrc?.lyric, translation: result.tlyric?.lyric,
+                               wordTiming: result.yrc?.lyric, wordTranslation: result.ytlrc?.lyric)
+    }
+
+    static func preferredLyrics(for track: Track, original: String?, translation: String?,
+                                wordTiming: String?, wordTranslation: String?) -> [Lyric] {
+        let lines = Lyric.parse(original, translation: translation, wordTiming: wordTiming, wordTranslation: wordTranslation)
+        guard lines.contains(where: { !$0.words.isEmpty }),
+              LyricCandidate.timedLines(in: lines, for: track) == nil else { return lines }
+        let fallback = Lyric.parse(original, translation: translation)
+        return LyricCandidate.timedLines(in: fallback, for: track) != nil ? fallback : lines
     }
 
     private static func searchLyricsRecordings(for track: Track) async -> [LyricRecording] {
