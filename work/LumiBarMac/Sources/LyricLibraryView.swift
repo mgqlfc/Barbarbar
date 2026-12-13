@@ -73,7 +73,7 @@ struct LyricLibraryView: View {
         var message: String {
             let titles = songs.prefix(3).map { "《\($0.title)》" }.joined(separator: "、")
             let subject = songs.count > 3 ? "\(titles)等 \(songs.count) 首已选歌曲" : titles
-            return "将删除\(subject)在 LumiBar 中的歌词、匹配记录和歌曲时移。"
+            return "将删除\(subject)在 Barbarbar 中的歌词、匹配记录和歌曲时移。"
         }
     }
 

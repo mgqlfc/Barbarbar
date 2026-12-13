@@ -153,7 +153,7 @@ enum PreviewData {
         active.selectionID = sample.id
         active.decisions = [LyricLibraryEntry.Decision(RankedLyric(candidate: sample, score: sample.score(for: current)))]
 
-        let another = Track(player: .music, title: "Somewhere After Midnight", artist: "LumiBar 预览", album: "Night Notes",
+        let another = Track(player: .music, title: "Somewhere After Midnight", artist: "Barbarbar 预览", album: "Night Notes",
                             duration: 183, position: 0, playing: false, artworkURL: nil, pid: 0, observedAt: .now)
         var timed = LyricLibraryEntry(track: another)
         timed.updated = .now.addingTimeInterval(-3600)
@@ -189,7 +189,7 @@ enum PreviewData {
             let netease = LyricCandidate(source: .netease, recording: incompatible, lines: timed.lines)
             timed.decisions.append(LyricLibraryEntry.Decision(RankedLyric(candidate: netease, score: nil)))
         }
-        let missingTrack = Track(player: .music, title: "Quiet Horizon", artist: "LumiBar 预览", album: "Night Notes",
+        let missingTrack = Track(player: .music, title: "Quiet Horizon", artist: "Barbarbar 预览", album: "Night Notes",
                                  duration: 199, position: 0, playing: false, artworkURL: nil, pid: 0, observedAt: .now)
         var missing = LyricLibraryEntry(track: missingTrack)
         missing.updated = .now.addingTimeInterval(-7200)
@@ -200,7 +200,7 @@ enum PreviewData {
                       "Slow Motion", "Field Notes", "Nocturne", "Bright Harbour", "The Paper Moon"]
         let providers: [MusicModel.LyricSource] = [.appleMusic, .amll, .netease, .lrclib, .kugou, .qqMusic]
         let extras = titles.enumerated().map { index, title in
-            let track = Track(player: .music, title: title, artist: "LumiBar Ensemble", album: "Night Notes",
+            let track = Track(player: .music, title: title, artist: "Barbarbar Ensemble", album: "Night Notes",
                               duration: 180 + Double(index), position: 0, playing: false, artworkURL: nil, pid: 0, observedAt: .now)
             var entry = LyricLibraryEntry(track: track)
             entry.updated = .now.addingTimeInterval(Double(3 + index) * -3600)

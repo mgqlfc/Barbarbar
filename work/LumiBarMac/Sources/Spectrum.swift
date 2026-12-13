@@ -85,7 +85,7 @@ final class Spectrum {
         let processes = AudioPlayback.applicationObjects(pid: pid, bundleID: bundleID)
         guard !processes.isEmpty else { return false }
         let description = CATapDescription(monoMixdownOfProcesses: processes)
-        description.name = "LumiBar Spectrum"
+        description.name = "Barbarbar Spectrum"
         description.isPrivate = true
         description.muteBehavior = .unmuted
         guard AudioHardwareCreateProcessTap(description, &tap) == noErr else { return false }
@@ -104,7 +104,7 @@ final class Spectrum {
         }
 
         let properties: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "LumiBar Spectrum",
+            kAudioAggregateDeviceNameKey: "Barbarbar Spectrum",
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceTapAutoStartKey: true,

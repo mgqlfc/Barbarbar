@@ -234,7 +234,7 @@ struct SettingsView: View {
 
     private struct ScrollRequest: Equatable {
         static let sectionAnchors: Set<String> = [
-            "weather.units", "weather.cities", "weather.detail", "music.connection", "music.sources", "about.info", "about.links"
+            "weather.units", "weather.cities", "weather.detail", "music.connection", "music.sources", "about.brand", "about.info", "about.links", "about.disclaimer"
         ]
 
         let setting: String
@@ -273,7 +273,7 @@ struct SettingsView: View {
                             .frame(maxWidth: 640, alignment: .leading)
                             .padding(.horizontal, 26)
                             .padding(.top, page == .about ? 10 : 18)
-                            .padding(.bottom, 21)
+                            .padding(.bottom, page == .about ? 10 : 21)
                             .frame(maxWidth: .infinity)
                             .nativeOverlayScrollIndicator()
                     }
@@ -472,7 +472,7 @@ struct SettingsView: View {
             ("weather.detail", "天气详情显示", "开关 主天气详情")
         ])
         index += entries(.weather(.data), [
-            ("weather.proxyEnabled", "优先使用 LumiBar 天气代理", "接口 和风 备用天气源 数据来源 open-meteo"),
+            ("weather.proxyEnabled", "优先使用 Barbarbar 天气代理", "接口 和风 备用天气源 数据来源 open-meteo"),
             ("weather.proxyAddress", "天气代理地址", "HTTPS URL 代理 proxy 恢复默认"),
             ("weather.applyProxy", "应用并刷新天气", "保存代理 更新天气")
         ])
@@ -546,9 +546,11 @@ struct SettingsView: View {
             ("lyrics.hdr", "HDR 歌词高亮", "夜间 高动态范围")
         ])
         index += entries(.about, [
-            ("about.repository", "LumiBar GitHub", "公开仓库 项目源码"),
+            ("about.brand", "Barbarbar", "LumiBar Universal Serial Bars"),
+            ("about.repository", "Barbarbar GitHub", "公开仓库 项目源码"),
             ("about.info", "应用信息", "版本 制作人 关于"),
-            ("about.links", "特别鸣谢", "LyriMuse")
+            ("about.links", "特别鸣谢", "LyriMuse"),
+            ("about.disclaimer", "独立声明", "USB-IF USB IF USB Implementers Forum 关联 授权 赞助")
         ])
 
         if notchless {
@@ -889,7 +891,7 @@ struct SettingsView: View {
                 let draftValid = !proxyEnabledDraft || WeatherAPI.proxyURL(trimmedDraft) != nil
                 let hasPendingProxyChanges = proxyDraftLoaded &&
                     (proxyEnabledDraft != weather.proxyEnabled || trimmedDraft != weather.proxy)
-                SettingsSwitch("优先使用 LumiBar 天气代理", isOn: $proxyEnabledDraft)
+                SettingsSwitch("优先使用 Barbarbar 天气代理", isOn: $proxyEnabledDraft)
                     .modifier(settingAnchor("weather.proxyEnabled"))
                 if proxyEnabledDraft {
                     VStack(alignment: .leading, spacing: 5) {
@@ -899,7 +901,7 @@ struct SettingsView: View {
                             if trimmedDraft != WeatherAPI.defaultProxy {
                                 Button("恢复默认") { proxyDraft = WeatherAPI.defaultProxy }
                                     .buttonStyle(.glass).controlSize(.small)
-                                    .help("恢复 LumiBar 的默认天气代理地址")
+                                    .help("恢复 Barbarbar 的默认天气代理地址")
                             }
                         }
                         if !draftValid {
@@ -1304,8 +1306,9 @@ struct SettingsView: View {
     }
 
     private var aboutPage: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
             aboutHeader
+                .modifier(settingAnchor("about.brand"))
             settingsSection("应用信息") {
                 aboutItem("制作人", "Ma Guanqun · Codex · Antigravity")
                 aboutItem("前端技术", "SwiftUI · AppKit · Liquid Glass")
@@ -1333,6 +1336,15 @@ struct SettingsView: View {
                 }
             }
             .modifier(settingAnchor("about.links"))
+            settingsSection("独立声明") {
+                Text("Barbarbar（Universal Serial Bars）是一款独立的天气与音乐桌面组件，与 USB Implementers Forum（USB-IF）无任何关联、授权或赞助关系。")
+                    .font(.system(size: 13))
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .modifier(settingAnchor("about.disclaimer"))
         }
     }
 
@@ -1346,14 +1358,14 @@ struct SettingsView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text("LumiBar").font(lumiFont(23, weight: .semibold))
+                    Text("Barbarbar").font(lumiFont(23, weight: .semibold))
                     Text("v\(version) (\(build))")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.primary.opacity(0.06), in: Capsule())
                 }
-                Text("天气、音乐与歌词，留在菜单栏。")
+                Text("Universal Serial Bars")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 2)
@@ -1362,11 +1374,11 @@ struct SettingsView: View {
             }
             .buttonStyle(.glassProminent).controlSize(.small)
             .fixedSize()
-            .accessibilityLabel("在 GitHub 上查看 LumiBar")
+            .accessibilityLabel("在 GitHub 上查看 Barbarbar")
             .accessibilityIdentifier("LumiBar.settings.about.repository")
             .modifier(settingAnchor("about.repository"))
         }
-        .padding(16)
+        .padding(.horizontal, 16).padding(.vertical, 11)
         .background(colorScheme == .light ? .white.opacity(0.62) : .white.opacity(0.055), in: shape)
         .overlay { shape.strokeBorder(.primary.opacity(0.09), lineWidth: 0.5).allowsHitTesting(false) }
     }

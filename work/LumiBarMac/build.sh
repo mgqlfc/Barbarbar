@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 output="${1:-build}"
-app="$output/LumiBar.app"
+app="$output/Barbarbar.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 IFS=. read -r sdk_major sdk_minor _ <<< "$(xcrun --sdk macosx --show-sdk-version)"
@@ -44,7 +44,26 @@ if [[ -d "$assets/Weather" ]]; then
   mkdir -p "$app/Contents/Resources/Weather"
   cp "$assets/Weather/"*.png "$assets/Weather/LICENSE.txt" "$app/Contents/Resources/Weather/"
 fi
-cp Resources/LumiBar.icns "$app/Contents/Resources/LumiBar.icns"
+# Keep the matching static ICNS for Command Line Tools builds. Use full Xcode only for Icon Composer.
+icon_developer="${DEVELOPER_DIR:-$(xcode-select -p)}"
+for developer in "$icon_developer" /Applications/Xcode{,-beta}.app/Contents/Developer; do
+  if [[ -x "$developer/usr/bin/actool" ]]; then
+    icon_developer="$developer"
+    break
+  fi
+done
+if [[ -x "$icon_developer/usr/bin/actool" ]]; then
+  DEVELOPER_DIR="$icon_developer" xcrun actool Resources/Barbarbar.icon \
+    --platform macosx --minimum-deployment-target 27.0 --app-icon Barbarbar \
+    --output-partial-info-plist "$output/icon.plist" --output-format human-readable-text \
+    --compile "$app/Contents/Resources" >&2
+  plutil -insert CFBundleIconName -string Barbarbar "$app/Contents/Info.plist"
+  mv -f "$app/Contents/Resources/Barbarbar.icns" "$app/Contents/Resources/LumiBar.icns"
+else
+  rm -f "$app/Contents/Resources/Assets.car"
+  cp Resources/LumiBar.icns "$app/Contents/Resources/LumiBar.icns"
+fi
+cp Resources/BarbarbarTray.png "$app/Contents/Resources/"
 cp Resources/WeatherMoonTexture.png Resources/WeatherMoonTexture-NOTICE.txt "$app/Contents/Resources/"
 if [[ -f "$assets/Fonts/Geist-VariableFont_wght.ttf" ]]; then
   cp "$assets/Fonts/Geist-VariableFont_wght.ttf" "$assets/Fonts/Geist-OFL.txt" "$app/Contents/Resources/"

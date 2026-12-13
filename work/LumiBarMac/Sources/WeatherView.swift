@@ -607,7 +607,7 @@ struct WeatherView: View {
                 hoverSummary(weather)
             } else {
                 VStack(spacing: 8) {
-                    Text(model.city?.name ?? "LumiBar 天气").font(.headline)
+                    Text(model.city?.name ?? "Barbarbar 天气").font(.headline)
                     Text(model.error ?? (model.loading ? "正在更新天气…" : "点击选择城市"))
                         .foregroundStyle(.secondary)
                 }
@@ -717,7 +717,7 @@ struct WeatherView: View {
                     }
                     Button("设置…", action: showSettings)
                     Divider()
-                    Button("退出 LumiBar", action: quit)
+                    Button("退出 Barbarbar", action: quit)
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold)).frame(width: 25, height: 25)
                 }

@@ -1,6 +1,15 @@
-# LumiBar for Mac 更新记录
+# Barbarbar for Mac 更新记录
 
 本页汇总 0.1.16 之后的 Mac 更新。以 GitHub 公开 Mac 分支 0.1.54 build 101 为起点的后续变更，详见 [Windows 同步说明](docs/Windows同步说明.md)和[构建与逐提交索引](docs/Mac更新逐提交索引.md)。
+
+## 0.2.2（build 244）
+
+这是首次以 **Barbarbar(Universal Serial Bars)** 名义发布的 Mac 预览版。此前的应用名为 LumiBar。
+
+- 新的 Mac 图标是一枚歪头金属插头，搭配琥珀色玻璃底座，支持浅色、深色和透明外观。胶囊右键菜单里的彩色小脸标出设置入口，菜单栏占用不变。
+- 「关于」页显示新名称、版本、制作人、项目链接和可选中复制的独立声明。搜索旧名 LumiBar 也能找到它。搜索「USB-IF」「授权」或「赞助」可以直达声明。
+- 应用包更名为 `Barbarbar.app`。沿用原应用标识、设置和歌词库路径。升级前请退出旧版并备份，将旧的 `LumiBar.app` 移出「应用程序」，再安装新版。无需删除用户数据。
+- 应用和安装指南中的项目链接已更新至 [mgqlfc/Barbarbar](https://github.com/mgqlfc/Barbarbar)，保留早期导出的 TTML 歌词格式标识。
 
 ## 0.2.1（build 241）
 

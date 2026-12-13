@@ -550,7 +550,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         status.button?.isBordered = false
         status.button?.imageScaling = .scaleNone
         (status.button?.cell as? NSButtonCell)?.highlightsBy = []
-        status.button?.setAccessibilityLabel("LumiBar 天气")
+        status.button?.setAccessibilityLabel("Barbarbar 天气")
         weatherPanel.onCancel = { [weak self] in
             guard let self else { return }
             if self.weatherFlyoutLayout.showingDataCenter {
@@ -1172,7 +1172,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
 
     private func updateStatusAccessibility() {
         guard let button = status.button else { return }
-        var label = "LumiBar"
+        var label = "Barbarbar"
         if weather.showWeather {
             label += " 天气"
             if let forecast = weather.weather {
@@ -1228,12 +1228,22 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         return true
     }
 
+    private static let settingsMenuIcon: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "BarbarbarTray", withExtension: "png"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        image.size = NSSize(width: 16, height: 16)
+        image.isTemplate = false
+        return image
+    }()
+
     private func showStatusMenu(_ sender: NSStatusBarButton) {
         dismissWeather()
         dismissMusic()
         let menu = NSMenu()
         menu.appearance = interfaceAppearance
-        menu.addItem(withTitle: "LumiBar 设置…", action: #selector(showSettings), keyEquivalent: ",").target = self
+        let settings = menu.addItem(withTitle: "Barbarbar 设置…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        settings.image = Self.settingsMenuIcon
         menu.addItem(withTitle: "打开歌词管理…", action: #selector(showLyricLibraryFromMenu), keyEquivalent: "").target = self
         let lyricsVisibility = music.notchLyrics.enabled ? "隐藏 Lumi 歌词" : "显示 Lumi 歌词"
         menu.addItem(withTitle: lyricsVisibility, action: #selector(toggleLyricsVisibility), keyEquivalent: "").target = self
@@ -1251,7 +1261,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         hideInFullScreen.target = self
         hideInFullScreen.state = music.notchLyrics.hidesInFullScreen ? .on : .off
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 LumiBar", action: #selector(quit), keyEquivalent: "q").target = self
+        menu.addItem(withTitle: "退出 Barbarbar", action: #selector(quit), keyEquivalent: "q").target = self
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height), in: sender)
     }
 
@@ -1369,7 +1379,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         weatherFlyoutLayout.isDismissing = false
         weatherFlyoutLayout.phase = .quick
         weatherFlyoutLayout.returnStage = nil
-        weatherPanel.title = "LumiBar 天气速览"
+        weatherPanel.title = "Barbarbar 天气速览"
         weatherPanel.ignoresMouseEvents = true
         installWeatherFlyoutIfNeeded()
         weatherPanel.present(weatherFrame(anchor: anchor, size: size, screen: screen))
@@ -1390,7 +1400,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         let height = min(weatherHeightLimit, weatherNaturalHeight ?? initialHeight)
         let size = CGSize(width: width, height: height)
         weatherFlyoutLayout.detailSize = size
-        weatherPanel.title = "LumiBar 天气详情"
+        weatherPanel.title = "Barbarbar 天气详情"
         weatherPanel.ignoresMouseEvents = false
         weatherPanel.acceptsMouseMovedEvents = true
         let target = weatherFrame(anchor: anchor, size: size, screen: screen)
@@ -1476,7 +1486,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
 
     private func revealWeatherHover(generation: Int) {
         guard let hit = capsule(at: NSEvent.mouseLocation), hit.capsule == .weather else { dismissWeather(); return }
-        weatherPanel.title = "LumiBar 天气速览"
+        weatherPanel.title = "Barbarbar 天气速览"
         withAnimation(.easeIn(duration: 0.065), completionCriteria: .removed) {
             weatherFlyoutLayout.returnStage = .revealingHover
         } completion: { [weak self] in
@@ -1810,7 +1820,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         musicTransportTrack = track
         musicTransportOpenedAt = ProcessInfo.processInfo.systemUptime
         updateStatusAccessibility()
-        musicFlyoutPanel.title = "LumiBar 音乐播控"
+        musicFlyoutPanel.title = "Barbarbar 音乐播控"
         musicFlyoutPanel.ignoresMouseEvents = false
         if morphs {
             animateMusicTransport()
@@ -1915,7 +1925,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         }
         musicFlyoutLayout.infoWidth = frame.width
         presentMusicFlyout(anchor: hit.frame, frame: frame)
-        musicFlyoutPanel.title = "LumiBar 曲目信息"
+        musicFlyoutPanel.title = "Barbarbar 曲目信息"
         withAnimation(.easeIn(duration: 0.08), completionCriteria: .removed) {
             musicFlyoutLayout.returnStage = .revealingHover
         } completion: { [weak self] in
@@ -2023,7 +2033,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         musicFlyoutLayout.phase = .information
         musicFlyoutLayout.returnStage = nil
         musicFlyoutLayout.infoWidth = frame.width
-        musicFlyoutPanel.title = "LumiBar 曲目信息"
+        musicFlyoutPanel.title = "Barbarbar 曲目信息"
         musicFlyoutPanel.ignoresMouseEvents = true
         presentMusicFlyout(anchor: anchor, frame: frame)
     }
@@ -2113,7 +2123,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
                                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                         backing: .buffered, defer: false)
             window.isRestorable = false
-            window.title = ReferenceRequest.isSettingsPreview ? "LumiBar 设置预览" : "LumiBar 设置"
+            window.title = ReferenceRequest.isSettingsPreview ? "Barbarbar 设置预览" : "Barbarbar 设置"
             window.contentMinSize = NSSize(width: 730, height: 530)
             window.collectionBehavior = [.moveToActiveSpace]
             let content = SettingsView(appearance: appearance, weather: weather, music: music,
@@ -2140,7 +2150,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
             let window = ManagementWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 702),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
-            window.title = "LumiBar 歌词管理"
+            window.title = "Barbarbar 歌词管理"
             window.identifier = LyricLibraryView.windowIdentifier
             window.contentMinSize = NSSize(width: 770, height: 522)
             window.collectionBehavior = [.moveToActiveSpace]
@@ -2220,7 +2230,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
                 width: size.width, height: size.height, referenceDate: previewTime, showSettings: {}, quit: {}))
         }
         let panel = SurfacePanel()
-        panel.title = "LumiBar Reference \(request.scene.rawValue)"
+        panel.title = "Barbarbar Reference \(request.scene.rawValue)"
         panel.level = .floating
         panel.appearance = appearance.windowAppearance
         panel.contentView = NSHostingView(rootView: content.frame(width: size.width, height: size.height).background(backdrop)

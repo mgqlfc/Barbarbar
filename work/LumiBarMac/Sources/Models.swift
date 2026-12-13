@@ -1429,14 +1429,14 @@ final class MusicModel {
         if SystemMedia.refreshExecutable() != nil {
             start()
             neteaseStatus = track?.player == .netease ? "已通过系统播放连接网易云音乐。"
-                : "请在网易云音乐里播放一首歌，LumiBar 会通过系统播放会话识别。"
+                : "请在网易云音乐里播放一首歌，Barbarbar 会通过系统播放会话识别。"
             return
         }
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         if AXIsProcessTrustedWithOptions(options) {
             neteaseStatus = "已授权。请在网易云音乐中播放一首歌。"
         } else {
-            neteaseStatus = "请在「隐私与安全性 → 辅助功能」打开 LumiBar，再在网易云音乐中播放一首歌。"
+            neteaseStatus = "请在「隐私与安全性 → 辅助功能」打开 Barbarbar，再在网易云音乐中播放一首歌。"
         }
     }
 
@@ -1816,7 +1816,7 @@ final class MusicModel {
                 if let value { candidates.append(value) }
             case .failure(let error) where error.denied:
                 deniedPlayers.insert(player)
-                automationError = "请在系统设置的「隐私与安全性 → 自动化」允许 LumiBar 读取\(player.name)。"
+                automationError = "请在系统设置的「隐私与安全性 → 自动化」允许 Barbarbar 读取\(player.name)。"
             case .failure: break
             }
         }

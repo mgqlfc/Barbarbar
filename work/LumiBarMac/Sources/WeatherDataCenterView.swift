@@ -1335,7 +1335,7 @@ struct WeatherDataCenterView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else if !model.canLoadExtended {
-                    Text("开启 LumiBar 天气代理可叠加 24 小时 AQI 预报。")
+                    Text("开启 Barbarbar 天气代理可叠加 24 小时 AQI 预报。")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 } else {
@@ -1753,7 +1753,7 @@ struct WeatherDataCenterView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else if !model.canLoadExtended {
-                    Text("开启 LumiBar 天气代理可查看未来 3 天空气预报与穿衣、运动等生活指数。")
+                    Text("开启 Barbarbar 天气代理可查看未来 3 天空气预报与穿衣、运动等生活指数。")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 } else {

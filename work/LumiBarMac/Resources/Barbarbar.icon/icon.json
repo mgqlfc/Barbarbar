@@ -1,0 +1,20 @@
+{
+  "fill": { "automatic-gradient": "extended-srgb:1.00000,0.68500,0.00000,1.00000" },
+  "groups": [
+    {
+      "name": "Plug",
+      "layers": [{ "image-name": "Plug.svg", "name": "Warm silver" }],
+      "glass": false,
+      "shadow": { "kind": "neutral", "opacity": 0.47 }
+    },
+    {
+      "name": "Housing",
+      "layers": [{ "image-name": "Amber.svg", "name": "Amber" }],
+      "glass": true,
+      "specular": true,
+      "translucency": { "enabled": true, "value": 0.32 },
+      "shadow": { "kind": "neutral", "opacity": 0.36 }
+    }
+  ],
+  "supported-platforms": { "squares": ["macOS"] }
+}

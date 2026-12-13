@@ -203,7 +203,7 @@ enum LyricExportPanel {
     private static func makeExportFolder(in parent: URL) throws -> URL {
         var index = 1
         while true {
-            let name = index == 1 ? "LumiBar 歌词" : "LumiBar 歌词 (\(index))"
+            let name = index == 1 ? "Barbarbar 歌词" : "Barbarbar 歌词 (\(index))"
             let folder = parent.appending(path: name, directoryHint: .isDirectory)
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
