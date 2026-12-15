@@ -212,6 +212,7 @@ internal sealed partial class SettingsWindow
         _page.Children.Add(SettingsTwoColumnRow(name,button));
     }
 
+    private static readonly object CollapsibleSetting=new();
     private void SettingsGroup(string? title,Action add)
     {
         if(title!=null)Section(title);
@@ -222,11 +223,22 @@ internal sealed partial class SettingsWindow
         {
             var item=_page.Children[start];
             _page.Children.RemoveAt(start);
-            if(content.Children.Count>0)
-                content.Children.Add(new Border{Height=1,Background=Ui.Brush(ColorHelper.FromArgb(24,128,128,128))});
+            var separator=content.Children.Count>0?new Border{Height=1,Background=Ui.Brush(ColorHelper.FromArgb(24,128,128,128))}:null;
+            if(separator!=null)content.Children.Add(separator);
             // Preserve the old 9 DIP spacing while giving search a rounded inset.
             var row=new Grid{Padding=new Thickness(5),Margin=new Thickness(-5,4,-5,4),CornerRadius=new CornerRadius(8)};
             row.Children.Add(item);
+            // A collapsed setting should leave neither padding nor a second divider.
+            void SyncVisibility()
+            {
+                row.Visibility=item.Visibility;
+                if(separator!=null)separator.Visibility=item.Visibility;
+            }
+            if(item is FrameworkElement setting&&ReferenceEquals(setting.Tag,CollapsibleSetting))
+            {
+                SyncVisibility();
+                item.RegisterPropertyChangedCallback(UIElement.VisibilityProperty,(_,_)=>SyncVisibility());
+            }
             content.Children.Add(row);
         }
         if(content.Children.Count>0)

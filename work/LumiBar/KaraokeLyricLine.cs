@@ -23,6 +23,9 @@ internal sealed class KaraokeLyricLine : Grid
     private readonly List<(LyricWord Word,Run[] Runs)> _words=[];
     private readonly List<(Run[] Runs,double At)> _untimed=[];
     private readonly List<(TextBlock Text,RectangleGeometry Clip)> _overlays=[];
+    private Grid? _maskHost,_mask;
+    private readonly List<Run> _maskRuns=[];
+    private int _maskedWords=-1;
     private readonly SolidColorBrush _pendingInk=new(),_fallbackInk=new();
     private double _neighborOpacity=1;
     internal void SetNeighborOpacity(double opacity)
@@ -96,6 +99,7 @@ internal sealed class KaraokeLyricLine : Grid
             changed=true;
         }
         if(!changed)return;
+        ClearMask();
         foreach(var (copy,_) in _overlays)Children.Remove(copy);
         _overlays.Clear();
         InvalidateGeometry();
@@ -107,6 +111,7 @@ internal sealed class KaraokeLyricLine : Grid
         _position=seconds;
         if(!seconds.HasValue)
         {
+            ClearMask();
             if(!wasActive)return;
             SetWordInk(_current,null);
             for(var i=0;i<_completed;i++)SetWordInk(i,null);
@@ -166,6 +171,61 @@ internal sealed class KaraokeLyricLine : Grid
             }
         }
         Sweep(progress);
+    }
+
+    // Keep a single active row of coverage under an invisible parent. The
+    // composition surface samples the child alone, never the translation.
+    internal Grid SungMask()
+    {
+        if(_mask==null)
+        {
+            _mask=new Grid();
+            _maskHost=new Grid{Opacity=0,IsHitTestVisible=false};
+            _maskHost.Children.Add(_mask);
+            var completed=MaskText();
+            completed.Foreground=Ui.Brush(Colors.Transparent);
+            _maskRuns.AddRange(completed.Inlines.OfType<Run>());
+            _mask.Children.Add(completed);
+            Children.Add(_maskHost);
+        }
+        if(_maskedWords!=_completed||_untimed.Count>0)
+        {
+            for(var i=0;i<_runs.Count;i++)
+            {
+                var run=_maskRuns[i];
+                if(ReferenceEquals(_runs[i].Run.Foreground,_sungInk))run.Foreground=_sungInk;
+                else run.ClearValue(TextElement.ForegroundProperty);
+            }
+            _maskedWords=_completed;
+        }
+        for(var i=0;i<_overlays.Count;i++)
+        {
+            if(_mask.Children.Count<=i+1)
+            {
+                var copy=MaskText();
+                copy.Clip=new RectangleGeometry();
+                _mask.Children.Add(copy);
+            }
+            var moving=(TextBlock)_mask.Children[i+1];
+            var (text,clip)=_overlays[i];
+            moving.Visibility=text.Visibility;
+            if(text.Visibility==Visibility.Visible)((RectangleGeometry)moving.Clip).Rect=clip.Rect;
+        }
+        return _mask;
+    }
+    private TextBlock MaskText()
+    {
+        var copy=new TextBlock{FontSize=_text.FontSize,FontWeight=_text.FontWeight,TextWrapping=_text.TextWrapping,
+            Foreground=_sungInk,IsHitTestVisible=false};
+        AutomationProperties.SetAccessibilityView(copy,AccessibilityView.Raw);
+        foreach(var (run,_) in _runs)copy.Inlines.Add(new Run{Text=run.Text,FontFamily=run.FontFamily});
+        return copy;
+    }
+    internal void ClearMask()
+    {
+        if(_maskHost==null)return;
+        Children.Remove(_maskHost);
+        _maskHost=_mask=null;_maskRuns.Clear();_maskedWords=-1;
     }
 
     private void SetWordInk(int index,Brush? brush)

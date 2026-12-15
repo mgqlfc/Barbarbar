@@ -33,6 +33,7 @@ internal class SurfaceWindow : Window
         Root.RequestedTheme = theme;
         RefreshGlass();
     }
+    internal LyricHdrDisplay LyricDisplay {get;}=new();
     internal event Action<bool>? SurfaceVisibilityChanged;
     protected virtual int ExitDurationMs=>180;
     protected virtual bool ShouldDismissOnEscape()=>true;
@@ -45,6 +46,8 @@ internal class SurfaceWindow : Window
     }
     public SurfaceWindow(string title,bool capsule=false)
     {
+        Closed+=(_,_)=>LyricDisplay.Reset();
+        SurfaceVisibilityChanged+=open=>{if(!open)LyricDisplay.Reset();};
         _capsule=capsule;Title=title;KeepOpen=false;Root.Background=Ui.Brush(Colors.Transparent);Root.Children.Add(LightHost);Root.Children.Add(Body);_fontHost.Content=_visualRoot=CreateVisualRoot(capsule);Content=_fontHost;ApplyFont();
         if (IsDesktopHost)
         {

@@ -43,6 +43,8 @@ internal sealed class Preferences
     public bool StrictBrowserLyrics {get;set;}
     public bool BrowserPlaybackFallback {get;set;}
     public bool AutoWordLyrics {get;set;}=PreferenceDefaults.Get(nameof(AutoWordLyrics),true);
+    public bool KaraokeHighlight {get;set;}=true;
+    public bool HdrLyricHighlights {get;set;}
     public bool CompactLyrics {get;set;} // Keep the established disk and IPC key for the capsule toggle.
     // Retained for older settings clients. The built-in capsule owns pause, type and color behavior.
     public bool HideCompactWhenPaused {get;set;}

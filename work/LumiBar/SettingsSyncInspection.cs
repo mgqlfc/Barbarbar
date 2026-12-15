@@ -385,6 +385,28 @@ public partial class App
             Record("Slider saves the displayed step without stray decimals",
                 Prefs.Sensitivity==1.2&&saved.Sensitivity==1.2&&saved.ExpandedResponse==1.9&&Prefs.LyricsFontSize==26&&saved.LyricsFontSize==26,
                 new{Prefs.Sensitivity,Prefs.LyricsFontSize,savedSensitivity=saved.Sensitivity,savedLyricsFontSize=saved.LyricsFontSize});
+            ToggleSwitch LyricSwitch(string name)=>SettingsWindow.InspectSettingsElements().OfType<ToggleSwitch>()
+                .Single(t=>AutomationProperties.GetName(t)==name);
+            var karaoke=LyricSwitch("卡拉 OK 逐字高亮");
+            var hdr=LyricSwitch("HDR 歌词高亮");
+            Record("Karaoke is on and optional HDR is directly below it",karaoke.IsOn&&!hdr.IsOn&&hdr.IsEnabled&&
+                hdr.TransformToVisual(karaoke).TransformPoint(new()).Y>0,new{karaoke=karaoke.IsOn,hdr=hdr.IsOn});
+            hdr.IsOn=true;
+            await Task.Delay(160);
+            await CaptureInspectionImage(SettingsWindow.InspectScrollArea(),Path.Combine(Preferences.DataPath,"lyrics-hdr.png"));
+            karaoke.IsOn=false;
+            await Task.Delay(160);
+            var hidden=hdr.Parent is FrameworkElement {Visibility:Visibility.Collapsed};
+            await CaptureInspectionImage(SettingsWindow.InspectScrollArea(),Path.Combine(Preferences.DataPath,"lyrics-no-karaoke.png"));
+            var hiddenSearch=SettingsWindow.InspectSettingsSearch("HDR","HDR 歌词高亮");
+            var inactive=Preferences.Load();
+            Record("Turning karaoke off hides the HDR row and its search result",hidden&&!hdr.IsEnabled&&!hiddenSearch.Found&&
+                !inactive.KaraokeHighlight&&inactive.HdrLyricHighlights,new{hidden,hdr.IsEnabled,hiddenSearch.Found});
+            karaoke.IsOn=true;
+            await Task.Delay(160);
+            Record("Turning karaoke on restores the HDR choice",hdr.IsEnabled&&hdr.IsOn&&
+                hdr.Parent is FrameworkElement {Visibility:Visibility.Visible}&&Preferences.Load().KaraokeHighlight,new{hdr.IsEnabled,hdr.IsOn});
+            hdr.IsOn=false;
             Prefs.Spectrum=false;SettingsWindow.InspectSettingsPage("音乐与歌词",0);await Task.Delay(150);
             var sensitivity=SettingsWindow.InspectSettingsRangeControls().Single(s=>AutomationProperties.GetName(s)=="胶囊频谱响应");
             Record("Disabled spectrum also disables its response slider without losing its value",!sensitivity.IsEnabled&&Math.Abs(sensitivity.Value-1.2)<.001,new{sensitivity.IsEnabled,sensitivity.Value});
@@ -408,6 +430,8 @@ public partial class App
                 (Query:"天气服务地址",Name:"天气服务地址",Page:"天气",Tab:2),
                 (Query:"显示音乐胶囊",Name:"显示音乐胶囊",Page:"音乐与歌词",Tab:0),
                 (Query:"音乐胶囊宽度",Name:"音乐胶囊宽度",Page:"音乐与歌词",Tab:0),
+                (Query:"卡拉OK",Name:"卡拉 OK 逐字高亮",Page:"音乐与歌词",Tab:1),
+                (Query:"HDR",Name:"HDR 歌词高亮",Page:"音乐与歌词",Tab:1),
                 (Query:"自动补逐字歌词",Name:"自动补逐字歌词",Page:"音乐与歌词",Tab:1)})
             {
                 var route=SettingsWindow.InspectSettingsSearch(item.Query,item.Name);await Task.Delay(180);

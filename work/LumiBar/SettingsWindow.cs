@@ -386,6 +386,19 @@ internal sealed partial class SettingsWindow:SurfaceWindow
                 SettingsGroup("胶囊与浮窗",()=>
                 {
                     Toggle("胶囊两行歌词","播放时显示原文和译文或下一句",p.CompactLyrics,v=>p.CompactLyrics=v);
+                    FrameworkElement? hdrRow=null;
+                    Toggle("卡拉 OK 逐字高亮","胶囊和展开页跟着歌声逐字点亮，没有逐字时间时整句点亮。",p.KaraokeHighlight,v=>
+                    {
+                        p.KaraokeHighlight=v;
+                        if(hdrRow!=null)hdrRow.Visibility=v?Visibility.Visible:Visibility.Collapsed;
+                        a.MusicWindow.InvalidateLyrics();
+                    });
+                    Toggle("HDR 歌词高亮","深色模式下，HDR 屏幕会进一步提亮唱到的歌词。需在 Windows 中开启 HDR。",p.HdrLyricHighlights,
+                        v=>p.HdrLyricHighlights=v,()=>p.KaraokeHighlight);
+                    hdrRow=(FrameworkElement)_page.Children[^1];
+                    hdrRow.Tag=CollapsibleSetting;
+                    hdrRow.Margin=new Thickness(18,0,0,0);
+                    hdrRow.Visibility=p.KaraokeHighlight?Visibility.Visible:Visibility.Collapsed;
                     Range("歌词字号",p.LyricsFontSize,18,36,1,v=>{p.LyricsFontSize=(int)Math.Round(v);a.MusicWindow.InvalidateLyrics();});
                 });
                 Action("歌词管理",()=>a.OpenLyricLibrary(false));

@@ -347,7 +347,8 @@ internal sealed class CapsuleLyricContent : Grid
             _originalMarquee.SetScrollPaused(waiting);
             // A preview stays at its opening words until it becomes the sung row.
             _secondaryMarquee.SetScrollPaused(waiting||!frame.IsTranslation);
-            _originalMarquee.SetTimedTravel(!waiting&&frame.Sweep==null?frame.LineProgress:null);
+            var karaoke=App.Instance.Prefs.KaraokeHighlight;
+            _originalMarquee.SetTimedTravel(!waiting&&(!karaoke||frame.Sweep==null)?frame.LineProgress:null);
             _secondaryMarquee.SetTimedTravel(
                 !waiting&&frame.IsTranslation?frame.TranslationProgress??frame.LineProgress:null,linear:true);
             var dots=waiting?Visibility.Visible:Visibility.Collapsed;
@@ -359,7 +360,7 @@ internal sealed class CapsuleLyricContent : Grid
                     Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_countdown,label);
                 _countdown.SetProgress(progress);
             }
-            if(frame.Sweep is {} sweep)
+            if(karaoke&&frame.Sweep is {} sweep)
             {
                 if(!ReferenceEquals(_original.Foreground,_owner._pending))_original.Foreground=_owner._pending;
                 _originalMarquee.SetKaraoke(sweep.Start,sweep.End,sweep.Fraction,follow:!waiting);
@@ -369,6 +370,7 @@ internal sealed class CapsuleLyricContent : Grid
                 if(!ReferenceEquals(_original.Foreground,_owner._sung))_original.Foreground=_owner._sung;
                 _originalMarquee.ClearKaraoke();
             }
+            _originalMarquee.UpdateLyricHdr(karaoke&&!waiting&&!frame.IsIntro);
         }
 
         internal void CompleteTranslation()=>_secondaryMarquee.SetTimedTravel(1,linear:true);

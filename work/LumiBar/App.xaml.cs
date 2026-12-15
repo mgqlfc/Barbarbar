@@ -305,7 +305,7 @@ public partial class App : Application
                     ?Spectrum.DisplayLevels():null;
                 MusicCapsule.UpdateSpectrum(shared);MusicWindow.UpdateSpectrum(shared);
                 if(SettingsWindow.IsOpen)SettingsWindow.UpdatePreview();
-                if(MusicWindow.IsOpen&&Track?.Playing==true)MusicWindow.UpdatePosition();
+                if(MusicWindow.IsOpen&&(Track?.Playing==true||Prefs.HdrLyricHighlights&&Prefs.KaraokeHighlight))MusicWindow.UpdatePosition();
                 if(_lyricManager is {IsOpen:true,IsMinimized:false} library)
                 {
                     var tick=Environment.TickCount64;
@@ -620,6 +620,11 @@ public partial class App : Application
         foreach(var window in AllSurfaceWindows())fontChanged|=window.ApplyFont();
         ApplyTheme();
         if(fontChanged)_lyricManager?.ApplyTheme();
+        if(!Prefs.HdrLyricHighlights||!Prefs.KaraokeHighlight)
+        {
+            MusicWindow.LyricDisplay.Reset();MusicCapsule.LyricDisplay.Reset();
+        }
+        if(MusicWindow.IsOpen)MusicWindow.UpdatePosition();
         if(_previewedGlassDensity!=Prefs.GlassOpacity)PreviewGlass();
         WeatherCapsule.Refresh();MusicCapsule.Refresh();MusicWindow.ApplyGlow();WeatherWindow.ApplyEffects();
         SettingsWindow.ApplyPreview();

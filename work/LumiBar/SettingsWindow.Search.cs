@@ -81,7 +81,9 @@ internal sealed partial class SettingsWindow
         new("音乐与歌词","自动查找歌词","LRCLIB 歌词来源",1),
         new("音乐与歌词","浏览器仅信网站地址","网页 视频 browser",1),
         new("音乐与歌词","网页进度辅助","播放进度 网页校时 browser",1),
-        new("音乐与歌词","自动补逐字歌词","AMLL 卡拉OK TTML",1),
+        new("音乐与歌词","自动补逐字歌词","AMLL TTML",1),
+        new("音乐与歌词","卡拉 OK 逐字高亮","卡拉OK karaoke 逐字 歌词",1),
+        new("音乐与歌词","HDR 歌词高亮","高动态范围 高亮度",1),
         new("音乐与歌词","胶囊两行歌词","常驻 双行 卡拉 OK 译文 暂停",1),
         new("音乐与歌词","歌词字号","浮窗歌词字号 字大小 字体",1),
         new("音乐与歌词","打开音乐浮窗","详情 播放器",1),
@@ -156,7 +158,9 @@ internal sealed partial class SettingsWindow
         var pluginItems=App.Instance.PluginMenus.Views(Environment.TickCount64)
             .Where(menu=>PluginMenuRegistry.ForLocation(menu.Items,"settings").Length>0)
             .Select(menu=>new SearchItem(PluginPagePrefix+menu.RegistrationId,menu.NavigationTitle,$"插件 {menu.DisplayName} {menu.NavigationDescription}"));
-        _settingsSearchMatches=terms.Length==0?[]:SearchItems.Concat(pluginItems).Where(item=>terms.All(term=>
+        _settingsSearchMatches=terms.Length==0?[]:SearchItems.Concat(pluginItems)
+            .Where(item=>item.Name!="HDR 歌词高亮"||App.Instance.Prefs.KaraokeHighlight)
+            .Where(item=>terms.All(term=>
             $"{item.Name} {item.Page} {item.PageLabel} {item.TabLabel} {item.Aliases}".Contains(term,StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(item=>item.Name.Equals(query.Trim(),StringComparison.OrdinalIgnoreCase))
             .ThenByDescending(item=>item.Name.StartsWith(query.Trim(),StringComparison.OrdinalIgnoreCase)).ToArray();

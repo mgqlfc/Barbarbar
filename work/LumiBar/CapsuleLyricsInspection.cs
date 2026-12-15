@@ -319,7 +319,37 @@ public partial class App
             Record("dark mode sung overlay is brighter than the previous cover blend",
                 SungBrightness(singing.Text) is {} darkSung&&darkSung>Luma(245,220,225)+8,singing);
 
+            int HdrRows()=>VisibleTree(MusicCapsule.Body).OfType<MarqueeTitle>().Count(row=>row.HdrVisible);
+            Prefs.HdrLyricHighlights=true;
+            var liveWhite=MusicCapsule.LyricDisplay.White(MusicCapsule);
+            var actual=await View("actual monitor HDR detection",8.25);
+            Record("Actual display selects HDR or preserves normal karaoke",Sweep(actual.Text)>0&&HdrRows()==(liveWhite>0?1:0),
+                new{liveWhite,rows=HdrRows(),sweep=Sweep(actual.Text)});
+            // Check the actual GPU surface format on SDR test hosts as well.
+            using(var sample=new Microsoft.Graphics.Canvas.CanvasRenderTarget(
+                Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice(),4,4,96,
+                Windows.Graphics.DirectX.DirectXPixelFormat.R16G16B16A16Float,
+                Microsoft.Graphics.Canvas.CanvasAlphaMode.Premultiplied))
+            {
+                using(var draw=sample.CreateDrawingSession())draw.Clear(LyricHdrPolicy.Ink(255,255,255,3.5f));
+                var linear=(float)BitConverter.ToHalf(sample.GetPixelBytes(),0);
+                Record("FP16 surface retains HDR values above SDR white",Math.Abs(linear-3.5f)<.01f,new{linear});
+            }
+            MusicCapsule.LyricDisplay.InspectionWhite=3.5f;
+            var timedHdr=await View("simulated HDR word",8.3);
+            Record("Simulated HDR uses one word mask and leaves the translation in SDR",HdrRows()==1&&Sweep(timedHdr.Text)>0,
+                new{rows=HdrRows(),sweep=Sweep(timedHdr.Text)});
+            var lineHdr=await View("simulated HDR line",31.4);
+            Record("Simulated HDR highlights the active LRC line alone",HdrRows()==1&&Sweep(lineHdr.Text)==0,
+                new{rows=HdrRows(),sweep=Sweep(lineHdr.Text)});
+            Prefs.KaraokeHighlight=false;
+            var off=await View("karaoke off with HDR preference retained",8.3);
+            Record("Karaoke off clears both HDR and word clips",HdrRows()==0&&Sweep(off.Text)==0&&LyricTexts(off.Text).Length==2,off);
+            Prefs.KaraokeHighlight=true;
             var interlude=await View("interlude",18);
+            Record("An interlude never illuminates a preview",HdrRows()==0,new{rows=HdrRows()});
+            MusicCapsule.LyricDisplay.InspectionWhite=0;
+            Prefs.HdrLyricHighlights=false;
             Record("interlude shows the next lyric and following line with three dots",
                 interlude.Dots&&Begins(interlude.Text,"original",interludeOriginal)&&
                 interludeOriginal.StartsWith(string.Join(" ",LyricTexts(interlude.Text)),StringComparison.Ordinal),interlude);
@@ -536,9 +566,29 @@ public partial class App
                 b.Color.R==expected&&b.Color.G==expected&&b.Color.B==expected)==3);
             await Task.Delay(80);
             var whiteDots=NeutralDots(255);
+            var hdrHost=VisibleTree(MusicWindow.Root).OfType<FadingLyricsHost>().Single();
+            Prefs.HdrLyricHighlights=true;
+            MusicWindow.LyricDisplay.InspectionWhite=3.5f;
+            MusicWindow.UpdatePosition();await Task.Delay(100);MusicWindow.UpdatePosition();
+            Record("Expanded simulated HDR follows the active karaoke row",hdrHost.HdrVisible,new{hdrHost.HdrVisible});
+            var savedFocus=Lines;
+            Lines=[new(0,"Opening"),new(18,"Sung line",Translation:"译文"),new(25,"Next line")];
+            MusicWindow.RenderLyrics();await Task.Delay(160);MusicWindow.UpdatePosition();
+            Record("Expanded simulated HDR supports a timed line without word timing",hdrHost.HdrVisible,new{hdrHost.HdrVisible});
+            Prefs.KaraokeHighlight=false;
+            Lines=savedFocus;
+            MusicWindow.RenderLyrics();await Task.Delay(140);MusicWindow.UpdatePosition();
+            Record("Expanded karaoke off restores ordinary timed lines",!hdrHost.HdrVisible&&
+                !VisibleTree(MusicWindow.Root).OfType<KaraokeLyricLine>().Any(),new{hdrHost.HdrVisible});
+            Prefs.KaraokeHighlight=true;
+            MusicWindow.RenderLyrics();await Task.Delay(150);MusicWindow.UpdatePosition();
             Prefs.Theme="Light";
             ApplyTheme(true);
             await Task.Delay(150);
+            MusicWindow.UpdatePosition();
+            Record("Light appearance drops the HDR layer",!hdrHost.HdrVisible,new{hdrHost.HdrVisible});
+            MusicWindow.LyricDisplay.InspectionWhite=0;
+            Prefs.HdrLyricHighlights=false;
             var lightFocus=RowOpacities();
             MusicWindow.UpdateSpectrum(peaks);
             var lightSpectrumOpacity=flyoutSpectrum.Opacity;

@@ -24,6 +24,26 @@ internal sealed class MarqueeTitle : Grid
     private readonly TextBlock? _sweep;
     private TextBlock? _measure;
     private readonly Canvas _source=new();
+    private Canvas? _sungGlyphs;
+    private LyricHdrLayer? _hdr;
+    internal bool HdrVisible=>_hdr?.Visible==true;
+
+    private bool _singing;
+    internal void UpdateLyricHdr(bool singing)
+    {
+        _singing=singing;
+        var app=App.Instance;
+        var white=singing&&_active&&_loaded&&app.Prefs.HdrLyricHighlights&&_text.XamlRoot==app.MusicCapsule.Root.XamlRoot
+            ?app.MusicCapsule.LyricDisplay.White(app.MusicCapsule):0;
+        if(white<=0||_output==null||_layout?.Text!=_text.Text||_sweep?.Foreground is not SolidColorBrush ink)
+        {
+            _hdr?.Dispose();
+            return;
+        }
+        // Sample the exact clips that already follow the native text layout.
+        (_hdr??=new()).Show(_output,_brush!,_mask!,_timing==null?_source:_sungGlyphs!,
+            _surface!.SourceSize,Vector2.Zero,ink.Color,white,new((float)_visibleWidth,(float)_source.Height));
+    }
     private readonly UISettings _system=new();
     private readonly List<(TextBlock Text,RectangleGeometry Clip)> _overlays=[];
     private readonly List<Interval> _painted=[];
@@ -72,6 +92,8 @@ internal sealed class MarqueeTitle : Grid
         Children.Add(staging);
         if(sweep!=null)
         {
+            _sungGlyphs=new Canvas{IsHitTestVisible=false};
+            _source.Children.Add(_sungGlyphs);
             AddOverlay(sweep);
         }
 
@@ -135,7 +157,7 @@ internal sealed class MarqueeTitle : Grid
     {
         if(_active==active)return;
         _active=active;
-        if(!active)ResetTravel();
+        if(!active){_hdr?.Dispose();ResetTravel();}
         else Schedule();
     }
 
@@ -276,6 +298,7 @@ internal sealed class MarqueeTitle : Grid
     private void ReleaseSurface()
     {
         if(_output==null)return;
+        _hdr?.Dispose();
         ElementCompositionPreview.SetElementChildVisual(this,null);
         ElementCompositionPreview.GetElementVisual(this).Clip=null;
         _output.StopAnimation("Size");
@@ -325,6 +348,7 @@ internal sealed class MarqueeTitle : Grid
         _text.TextTrimming=animate?TextTrimming.None:TextTrimming.CharacterEllipsis;
         _source.Width=animate?_natural:ActualWidth;
         _source.Height=Math.Max(1,_textHeight);
+        if(_sungGlyphs!=null){_sungGlyphs.Width=_source.Width;_sungGlyphs.Height=_source.Height;}
         _surface!.SourceSize=new((float)_source.Width,(float)_source.Height);
         _state!.InsertScalar("Width",(float)ActualWidth);
         _state.InsertScalar("Height",(float)_source.Height);
@@ -332,6 +356,7 @@ internal sealed class MarqueeTitle : Grid
         foreach(var (copy,_) in _overlays)SyncOverlay(copy);
 
         ApplyKaraoke();
+        if(_singing)UpdateLyricHdr(true);
         var overflow=_natural-_visibleWidth;
         if(!animate||_scrollPaused||follow||overflow<=1)return;
         if(_timedTravel.HasValue){ApplyTimedTravel();return;}
@@ -608,7 +633,7 @@ internal sealed class MarqueeTitle : Grid
         copy.HorizontalAlignment=HorizontalAlignment.Left;
         AutomationProperties.SetAccessibilityView(copy,AccessibilityView.Raw);
         _overlays.Add((copy,clip));
-        _source.Children.Add(copy);
+        _sungGlyphs!.Children.Add(copy);
         Canvas.SetLeft(copy,Inset);
     }
 

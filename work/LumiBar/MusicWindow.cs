@@ -116,7 +116,7 @@ internal sealed class MusicWindow:SurfaceWindow
             _keyboardSeekTimer.Stop();
             _keyboardSeekTimer.Start();
         };
-        SurfaceVisibilityChanged+=open=>{_atmosphere.SetActive(open);_titleMarquee.SetActive(open);if(open){if(_lyricsDirty)RenderLyrics();FitLyrics();_active=-2;UpdatePosition();}else {_dismissVolume?.Invoke();CancelSeek();}};
+        SurfaceVisibilityChanged+=open=>{_atmosphere.SetActive(open);_titleMarquee.SetActive(open);if(open){if(_lyricsDirty)RenderLyrics();FitLyrics();_active=-2;UpdatePosition();}else {_lyricsHost.ClearHdr();_dismissVolume?.Invoke();CancelSeek();}};
     }
     private void BeginSeek()
     {
@@ -431,6 +431,7 @@ internal sealed class MusicWindow:SurfaceWindow
         UpdatePlayback();if(!IsOpen){_lyricsDirty=true;return;}_lyricsDirty=false;_active=-2;_needsCenter=true;
         _lyricsHost.SetFontSize(app.Prefs.LyricsFontSize);
         _lyrics.Spacing=Math.Clamp(app.Prefs.LyricsFontSize*.5,9,18);
+        _lyricsHost.ClearHdr();
         _lyricsHost.ResetScroll();_lyrics.Children.Clear();_lineViews.Clear();_timedRows.Clear();_countdowns.Clear();
         _visibleCountdown=null;_karaokeRow=-1;_focusedKaraoke=-1;
         if(app.Track==null)
@@ -468,7 +469,7 @@ internal sealed class MusicWindow:SurfaceWindow
                 _countdowns.Add((cue,countdown));_lyrics.Children.Add(countdown);
             }
             FrameworkElement visual;
-            if(line.Words is {Count:>0} words)
+            if(app.Prefs.KaraokeHighlight&&line.Words is {} words&&LyricMatchScore.HasWordTiming(line))
             {
                 var karaoke=new KaraokeLyricLine(words,app.Prefs.LyricsFontSize);
                 _timedRows.Add(i,karaoke);
@@ -542,7 +543,7 @@ internal sealed class MusicWindow:SurfaceWindow
 
     internal void UpdatePosition()
     {
-        var a=App.Instance;var t=a.Track;if(t==null){_updating=true;_seek.IsEnabled=false;_seek.Value=0;_updating=false;ShowTime(0,0);return;}
+        var a=App.Instance;var t=a.Track;if(t==null){_lyricsHost.ClearHdr();_updating=true;_seek.IsEnabled=false;_seek.Value=0;_updating=false;ShowTime(0,0);return;}
         var position=t.LivePosition;
         var overridePosition=_dragging||_seekPendingKey==t.Key||_keyboardSeekTarget?.TrackKey==t.Key;
         var duration=double.IsFinite(t.Duration)?Math.Max(0,t.Duration):0;
@@ -578,6 +579,15 @@ internal sealed class MusicWindow:SurfaceWindow
             _lyricsHost.SetFocusSpan(point.Y-target,focus.ActualHeight);
             if(_lyricsHost.ScrollTo(target,a.Prefs.Animations&&smoothFollow)||Math.Abs(_scroll.VerticalOffset-target)<1)_needsCenter=false;
         }
+        var white=IsOpen&&timed&&cue==null&&focus!=null?LyricDisplay.White(this):0;
+        FrameworkElement? ink=null;
+        if(white>0)
+        {
+            var original=focus is StackPanel pair?pair.Children[0]:focus;
+            ink=original is KaraokeLyricLine words?words.SungMask():original as TextBlock;
+        }
+        else if(_timedRows.TryGetValue(index,out var inactive))inactive.ClearMask();
+        _lyricsHost.Highlight(ink,white);
     }
     private double NeighborOpacity=>_allLyrics?.78:Root.ActualTheme==ElementTheme.Light?.54:.61;
 

@@ -1919,7 +1919,7 @@ internal sealed partial class LyricLibraryWindow : Window
 
     internal void UpdateKaraokeFrame()
     {
-        if(!_foreground||!_followEnabled||_editor!=null||Owner.Track is not {Playing:true} track||
+        if(!Owner.Prefs.KaraokeHighlight||!_foreground||!_followEnabled||_editor!=null||Owner.Track is not {Playing:true} track||
             _entry?.Key!=track.Key||_followed<0||_followed>=_timeline.Items.Count||
             _timeline.Items[_followed] is not LineRow {KaraokeContent:not null} row)return;
         row.SetKaraoke(track.LivePosition+Owner.CurrentLyricsOffset,_karaokeInk);
@@ -1994,7 +1994,7 @@ internal sealed partial class LyricLibraryWindow : Window
         if(line>=0&&line<_timeline.Items.Count&&_timeline.Items[line] is LineRow active)
         {
             if(lineChanged)active.SetActive(_activeLineBrush??=Ui.AccentBrush(18));
-            active.SetKaraoke(_followEnabled?position:null,_karaokeInk);
+            active.SetKaraoke(_followEnabled&&Owner.Prefs.KaraokeHighlight?position:null,_karaokeInk);
         }
         if(lineChanged&&_followEnabled&&_foreground)RevealActiveLine();
     }

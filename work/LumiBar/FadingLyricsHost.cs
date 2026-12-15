@@ -14,6 +14,17 @@ internal sealed class FadingLyricsHost:Grid
     private const double EdgeSoftening=.12;
     private const double FadeEdgeWidth=7;
     private readonly ScrollViewer _scroll;
+    private LyricHdrLayer? _hdr;
+    internal bool HdrVisible=>_hdr?.Visible==true;
+    internal void ClearHdr()=>_hdr?.Dispose();
+    internal void Highlight(FrameworkElement? glyphs,float white)
+    {
+        if(glyphs==null||!glyphs.IsLoaded||white<=0||_output==null||_scroll.Content is not UIElement source)
+        {ClearHdr();return;}
+        var at=glyphs.TransformToVisual(source).TransformPoint(new());
+        (_hdr??=new()).Show(_output,_brush!,_mask!,glyphs,new((float)glyphs.ActualWidth,(float)glyphs.ActualHeight),
+            new System.Numerics.Vector2((float)at.X,(float)at.Y)-_surface!.SourceOffset,Colors.White,white,_output.Size);
+    }
     private CompositionVisualSurface? _surface;
     private SpriteVisual? _output;
     private CompositionSurfaceBrush? _brush;
@@ -26,6 +37,7 @@ internal sealed class FadingLyricsHost:Grid
     {
         _scroll=scroll;Children.Add(scroll);VerticalAlignment=VerticalAlignment.Top;Margin=new Thickness(0,12,0,0);
         Loaded+=(_,_)=>Refresh();SizeChanged+=(_,_)=>Refresh();
+        Unloaded+=(_,_)=>ClearHdr();
         scroll.ViewChanged+=(_,_)=>Refresh();
     }
     internal void SetFontSize(double size)
