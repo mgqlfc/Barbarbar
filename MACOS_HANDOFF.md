@@ -1,8 +1,8 @@
 # Barbarbar(Universal Serial Bars) · Mac 安装指南
 
-**[下载 Mac 安装包（DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.247/Barbarbar-0.2.2-247-macOS-arm64.dmg)** · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.247) · [SHA-256 校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.247/Barbarbar-0.2.2-247-macOS-arm64.dmg.sha256)
+**[下载 Mac 安装包（DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.250/Barbarbar-0.2.2-250-macOS-arm64.dmg)** · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.250) · [SHA-256 校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.250/Barbarbar-0.2.2-250-macOS-arm64.dmg.sha256)
 
-0.2.2 · Build 247 适用于搭载 Apple 芯片且运行 macOS 27 或更高版本的 Mac。
+0.2.2 · Build 250 适用于搭载 Apple 芯片且运行 macOS 27 或更高版本的 Mac。
 
 ## 安装与升级
 
@@ -10,7 +10,7 @@ LumiBar 已更名为 **Barbarbar**。设置和歌词库仍使用原来的存储�
 
 1. 右键点击旧版的天气或音乐胶囊，选择退出。首次安装可以跳过这一步。
 2. 如果「应用程序」里还有 `LumiBar.app`，先把它移出并保留备份。两个版本的文件名不同，拖入新应用时系统不会自动替换旧名。无需删除设置或歌词库。
-3. 打开下载的 `Barbarbar-0.2.2-247-macOS-arm64.dmg`，把 **Barbarbar** 拖到「应用程序」。升级 Barbarbar 时选择替换。推出磁盘映像，再从「应用程序」启动。
+3. 打开下载的 `Barbarbar-0.2.2-250-macOS-arm64.dmg`，把 **Barbarbar** 拖到「应用程序」。升级 Barbarbar 时选择替换。推出磁盘映像，再从「应用程序」启动。
 4. 升级后如果登录时启动了旧版，请在「系统设置 → 通用 → 登录项与扩展」检查是否还列着旧的 LumiBar，保留新版 Barbarbar。
 
 此预发布版使用临时签名，未经 Apple 公证。首次启动可能受系统拦截，更新后也可能需要重新授权。遇到拦截请保留系统安全设置，并在 [Issues](https://github.com/mgqlfc/Barbarbar/issues) 附上系统版本与提示内容。
@@ -25,7 +25,15 @@ Barbarbar 启动时默认不弹窗。右键点击菜单栏里的天气或音乐�
 
 ## 调整歌词高亮
 
-在「卡拉OKBar → 颜色与光效」打开「HDR 歌词高亮」。使用支持 HDR 的屏幕和深色模式时，收起状态下正唱歌词和间奏点的目标亮度比展开状态高 15%。封面取色和自选颜色都适用。屏幕可用亮度不足时，实际差距可能小一些。此选项不会调整系统屏幕亮度。
+在「卡拉OKBar → 颜色与光效」打开「HDR 歌词高亮」，即可选择亮度。收起和展开共用同一个档位，默认中亮。关闭 HDR 后会保留上次选择。在支持 HDR 的屏幕上使用夜间模式即可看到效果。
+
+| HDR 亮度 | 收起和展开的目标亮度 |
+| --- | ---: |
+| 高亮 | 1.60 |
+| 中亮 | 1.40 |
+| 低亮 | 1.20 |
+
+收起时，已点亮的歌名、正唱歌词和间奏点共用亮度计算。无歌词时，跟随整曲播放进度点亮的歌名也适用。数值以普通白色为 1，实际效果受屏幕和系统当前可用的 HDR 范围限制。此选项不会调整系统屏幕亮度。
 
 ## 重新查找歌词
 
