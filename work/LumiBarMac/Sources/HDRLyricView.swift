@@ -4,8 +4,6 @@ import QuartzCore
 @MainActor
 final class HDRLyricView: NSView {
     private static let linearRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
-    static let standardHeadroom: Float = 1.4
-    private static let compactLuminance = CGFloat(standardHeadroom) * 1.15
     private let inkLayer = CALayer()
     private var drawingOnScreen: (() -> Void)?
 
@@ -21,20 +19,21 @@ final class HDRLyricView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    static func highlightColor(_ color: NSColor, compactPeakLimit: CGFloat? = nil) -> CGColor? {
+    static func highlightColor(_ color: NSColor, brightness: NotchLyricsOptions.HDRBrightness,
+                               compactPeakLimit: CGFloat? = nil) -> CGColor? {
         guard let linear = color.cgColor.converted(to: Self.linearRGB, intent: .relativeColorimetric, options: nil),
               let components = linear.components, components.count == 4 else {
             return nil
         }
         let maximum = components.prefix(3).max() ?? 0
         guard maximum.isFinite, maximum > 0 else { return nil }
-        var headroom = CGFloat(standardHeadroom)
+        var headroom = brightness.expandedLuminance
         if let compactPeakLimit {
             // Match linear luminance to expanded white, not the strongest RGB channel.
             // Limit all channels together so a saturated tint keeps its hue.
             let luminance = 0.2126 * components[0] + 0.7152 * components[1] + 0.0722 * components[2]
             guard luminance.isFinite, luminance > 0, compactPeakLimit.isFinite, compactPeakLimit > 1 else { return nil }
-            headroom = min(compactPeakLimit, compactLuminance * maximum / luminance)
+            headroom = min(compactPeakLimit, brightness.compactLuminance * maximum / luminance)
         }
         let gain = headroom / maximum
         return CGColor(colorSpace: Self.linearRGB, components: [
@@ -60,15 +59,16 @@ final class HDRLyricView: NSView {
         drawingOnScreen?()
     }
 
-    func render(size: CGSize, color: NSColor, drawing: @escaping (CGContext, CGColor) -> Void) {
-        guard let ink = Self.highlightColor(color) else { clear(); return }
+    func render(size: CGSize, color: NSColor, brightness: NotchLyricsOptions.HDRBrightness,
+                drawing: @escaping (CGContext, CGColor) -> Void) {
+        guard let ink = Self.highlightColor(color, brightness: brightness) else { clear(); return }
         drawingOnScreen = { [weak self] in
-            self?.render(size: size) { drawing($0, ink) }
+            self?.render(size: size, contentHeadroom: Float(brightness.expandedLuminance)) { drawing($0, ink) }
         }
         drawingOnScreen?()
     }
 
-    func render(size: CGSize, contentHeadroom: Float = HDRLyricView.standardHeadroom, drawing: (CGContext) -> Void) {
+    func render(size: CGSize, contentHeadroom: Float, drawing: (CGContext) -> Void) {
         guard let window, let screen = window.screen, screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1,
               size.width > 0, size.height > 0 else { clearPixels(); return }
         let scale = window.backingScaleFactor

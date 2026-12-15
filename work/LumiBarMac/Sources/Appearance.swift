@@ -558,7 +558,7 @@ struct SettingsView: View {
             ("lyrics.glow", NotchLyricsOptions.glowLabel, "光效 动画 歌词流光 Lumi歌词流光 卡拉OKBar流光"),
             ("lyrics.compactGlow", "收起流光速度", "光效 速度"),
             ("lyrics.expandedGlow", "展开流光速度", "光效 速度"),
-            ("lyrics.hdr", "HDR 歌词高亮", "夜间 高动态范围")
+            ("lyrics.hdr", "HDR 歌词高亮", "夜间 高动态范围 HDR 亮度 高亮 中亮 低亮")
         ])
         index += entries(.about, [
             ("about.brand", "Barbarbar", "LumiBar Universal Serial Bars"),
@@ -1315,7 +1315,17 @@ struct SettingsView: View {
                     }.disabled(!music.notchLyrics.glow)
                     SettingsSwitch("HDR 歌词高亮", isOn: $music.notchLyrics.usesHDRLyricHighlights)
                         .modifier(settingAnchor("lyrics.hdr"))
-                        .help("夜间模式下，支持 HDR 的屏幕可提亮当前歌词和歌名倒计时。")
+                        .help("夜间模式下，支持 HDR 的屏幕可提亮当前歌词、歌名进度和间奏点。")
+                    if music.notchLyrics.usesHDRLyricHighlights {
+                        settingsSegments("HDR 亮度", selection: $music.notchLyrics.hdrBrightness,
+                                         choices: NotchLyricsOptions.HDRBrightness.allCases) {
+                            switch $0 {
+                            case .high: "高亮"
+                            case .medium: "中亮"
+                            case .low: "低亮"
+                            }
+                        }
+                    }
                 }
             }
         }

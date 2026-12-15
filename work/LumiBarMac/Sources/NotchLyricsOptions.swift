@@ -1,6 +1,26 @@
 import Foundation
 
 struct NotchLyricsOptions: Codable, Equatable {
+    enum HDRBrightness: String, CaseIterable {
+        case high, medium, low
+
+        var compactLuminance: CGFloat {
+            switch self {
+            case .high: 1.60
+            case .medium: 1.50
+            case .low: 1.40
+            }
+        }
+
+        var expandedLuminance: CGFloat {
+            switch self {
+            case .high: 1.45
+            case .medium: 1.40
+            case .low: 1.33
+            }
+        }
+    }
+
     enum CompactTranslationColor: String, Codable {
         case artist, original
     }
@@ -67,6 +87,7 @@ struct NotchLyricsOptions: Codable, Equatable {
     private var reducedLightTextShadow: Bool?
     private var roundedTopCorners: Bool?
     private var hdrLyricHighlights: Bool?
+    private var savedHDRBrightness: String?
     private var systemGlassBorder: Bool?
     private var coverTintedBorder: Bool?
     private var savedBorderIntensity: Double?
@@ -109,6 +130,11 @@ struct NotchLyricsOptions: Codable, Equatable {
     var roundsTopCorners: Bool {
         get { roundedTopCorners ?? false }
         set { roundedTopCorners = newValue }
+    }
+
+    var hdrBrightness: HDRBrightness {
+        get { savedHDRBrightness.flatMap(HDRBrightness.init(rawValue:)) ?? .medium }
+        set { savedHDRBrightness = newValue.rawValue }
     }
 
     var usesHDRLyricHighlights: Bool {

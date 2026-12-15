@@ -316,7 +316,7 @@ struct AttachedLyricRow: View {
         .overlay {
             if style.hdr, highlightOpacity > 0, fullLineHighlight || focus.map({ drawing.sungFraction(at: $0) > 0 }) == true {
                 ExpandedHDRLyricInk(drawing: drawing, size: CGSize(width: width, height: drawing.height),
-                                    color: style.sung, position: focus)
+                                    color: style.sung, position: focus, brightness: style.options.hdrBrightness)
                     .opacity(highlightOpacity)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -528,8 +528,9 @@ struct ExpandedCountdownDots: View {
             }
         }
         .overlay {
-            if style?.hdr == true, countdown.progress > 0 {
-                HDRCountdownInk(progress: countdown.progress, color: color, size: size, scale: scale)
+            if let style, style.hdr, countdown.progress > 0 {
+                HDRCountdownInk(progress: countdown.progress, color: color, size: size, scale: scale,
+                                brightness: style.options.hdrBrightness)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -544,11 +545,12 @@ private struct HDRCountdownInk: NSViewRepresentable {
     let color: NSColor
     let size: CGSize
     let scale: CGFloat
+    let brightness: NotchLyricsOptions.HDRBrightness
 
     func makeNSView(context: Context) -> HDRLyricView { HDRLyricView(frame: .zero) }
 
     func updateNSView(_ view: HDRLyricView, context: Context) {
-        view.render(size: size, color: color) { context, ink in
+        view.render(size: size, color: color, brightness: brightness) { context, ink in
             LyricCountdownDots.draw(in: context, scale: scale, progress: progress, ink: ink, highlightOnly: true)
         }
     }
@@ -559,11 +561,12 @@ private struct ExpandedHDRLyricInk: NSViewRepresentable {
     let size: CGSize
     let color: NSColor
     let position: Double?
+    let brightness: NotchLyricsOptions.HDRBrightness
 
     func makeNSView(context: Context) -> HDRLyricView { HDRLyricView(frame: .zero) }
 
     func updateNSView(_ view: HDRLyricView, context: Context) {
-        view.render(size: size, color: color) { context, ink in
+        view.render(size: size, color: color, brightness: brightness) { context, ink in
             drawing.drawSung(in: context, ink: ink, at: position)
         }
     }

@@ -1171,6 +1171,7 @@ private struct NotchLyricsStyle: Equatable {
     let unsung: NSColor
     let shadows: CGFloat
     let hdr: Bool
+    let hdrBrightness: NotchLyricsOptions.HDRBrightness
 
     @MainActor
     init(options: NotchLyricsOptions, dark: Bool, primary: Color, secondary: Color, density: Double) {
@@ -1196,6 +1197,7 @@ private struct NotchLyricsStyle: Equatable {
         unsung = current.withAlphaComponent(0.58)
         shadows = options.textShadow(dark: dark)
         hdr = dark && options.usesHDRLyricHighlights
+        hdrBrightness = options.hdrBrightness
     }
 
     private static func vividColor(_ color: Color) -> NSColor? {
@@ -1760,15 +1762,16 @@ private final class NotchLyricsView: NSView {
             let hasIntro = visibleFrames.contains { $0.contains { ($0.intro?.progress ?? 0) > 0 } }
             let hasCountdown = visibleFrames.contains { $0.contains { ($0.countdownProgress ?? 0) > 0 } }
             // Use the display's potential range. The compositor manages momentary EDR changes.
-            let sungInk = hasLyric || hasCountdown
-                ? HDRLyricView.highlightColor(style.current, compactPeakLimit: window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue)
-                : nil
+            let peakLimit = window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue
+            let sungInk = hasLyric || hasCountdown ? HDRLyricView.highlightColor(style.current, brightness: style.hdrBrightness, compactPeakLimit: peakLimit) : nil
+            let titleInk = hasIntro ? HDRLyricView.highlightColor(style.primary, brightness: style.hdrBrightness, compactPeakLimit: peakLimit) : nil
             let colors = HDRColors(lyric: hasLyric ? sungInk : nil,
-                                   intro: hasIntro ? HDRLyricView.highlightColor(style.primary) : nil,
+                                   intro: titleInk,
                                    countdown: hasCountdown ? sungInk : nil)
             if colors.lyric != nil || colors.intro != nil || colors.countdown != nil {
+                // During the transition both tints may contribute to a single HDR frame.
                 let headroom = max(sungInk?.components?.prefix(3).max().map(Float.init) ?? 0,
-                                   colors.intro == nil ? 0 : HDRLyricView.standardHeadroom)
+                                   titleInk?.components?.prefix(3).max().map(Float.init) ?? 0)
                 hdrInk.render(size: bounds.size, contentHeadroom: headroom) { cg in
                     drawChange(from: previous, to: current, blend: blend, shiftsVertically: shiftsVertically,
                                style: style, in: cg, opacity: 1, hdrColors: colors)
