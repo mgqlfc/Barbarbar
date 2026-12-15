@@ -13,7 +13,7 @@ Universal Serial Bars
 | 系统 | 直接下载 | 预发布说明 |
 | --- | --- | --- |
 | Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.250/Barbarbar-0.2.2-250-macOS-arm64.dmg)** | [0.2.2 · Build 250](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.250) |
-| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.21-preview.1/Barbarbar-0.8.21-Windows11-x64-Setup.exe)** | [0.8.21 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.21-preview.1) |
+| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.22-preview.1/Barbarbar-0.8.22-Windows11-x64-Setup.exe)** | [0.8.22 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.22-preview.1) |
 
 **Mac** 打开 DMG，将 Barbarbar 拖入「应用程序」。从 LumiBar 升级时请先退出旧版，将旧应用移出「应用程序」并保留备份。预发布版使用临时签名，未经 Apple 公证。[查看 Mac 安装与使用指南](MACOS_HANDOFF.md)
 
@@ -35,7 +35,7 @@ Universal Serial Bars
 
 天气和音乐胶囊排在任务栏上。完整的音乐胶囊可以直接显示两行歌词，点开还能看歌词详情和播放控件。天气详情里可以继续查看逐时趋势、生活指数和十日预报。
 
-**Windows 0.8.21 · 预览版 1**　手动选过歌词后，可在「选择歌词来源」弹窗直接恢复自动匹配，保留现用歌词和同步偏移。英文原文和译文超出胶囊可读范围 6 个英文字母或数字以内时，优先保留整句。超过时尽量按完整词组分段。
+**Windows 0.8.22 · 预览版 1**　胶囊双行歌词和展开页都能跟着歌声逐字点亮，只有逐行时间时点亮当前整句。在「设置 → 音乐胶囊 → 歌词」中可关闭卡拉 OK，或在深色模式下开启 HDR 歌词高亮。普通屏幕保持原有亮度。
 
 ### macOS
 
