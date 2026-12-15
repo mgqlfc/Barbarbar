@@ -27,13 +27,13 @@ final class HDRLyricView: NSView {
         }
         let maximum = components.prefix(3).max() ?? 0
         guard maximum.isFinite, maximum > 0 else { return nil }
-        var headroom = brightness.expandedLuminance
+        var headroom = brightness.targetLuminance
         if let compactPeakLimit {
             // Match linear luminance to expanded white, not the strongest RGB channel.
             // Limit all channels together so a saturated tint keeps its hue.
             let luminance = 0.2126 * components[0] + 0.7152 * components[1] + 0.0722 * components[2]
             guard luminance.isFinite, luminance > 0, compactPeakLimit.isFinite, compactPeakLimit > 1 else { return nil }
-            headroom = min(compactPeakLimit, brightness.compactLuminance * maximum / luminance)
+            headroom = min(compactPeakLimit, brightness.targetLuminance * maximum / luminance)
         }
         let gain = headroom / maximum
         return CGColor(colorSpace: Self.linearRGB, components: [
@@ -63,7 +63,7 @@ final class HDRLyricView: NSView {
                 drawing: @escaping (CGContext, CGColor) -> Void) {
         guard let ink = Self.highlightColor(color, brightness: brightness) else { clear(); return }
         drawingOnScreen = { [weak self] in
-            self?.render(size: size, contentHeadroom: Float(brightness.expandedLuminance)) { drawing($0, ink) }
+            self?.render(size: size, contentHeadroom: Float(brightness.targetLuminance)) { drawing($0, ink) }
         }
         drawingOnScreen?()
     }

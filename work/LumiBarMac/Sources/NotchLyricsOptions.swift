@@ -4,19 +4,11 @@ struct NotchLyricsOptions: Codable, Equatable {
     enum HDRBrightness: String, CaseIterable {
         case high, medium, low
 
-        var compactLuminance: CGFloat {
+        var targetLuminance: CGFloat {
             switch self {
             case .high: 1.60
-            case .medium: 1.50
-            case .low: 1.40
-            }
-        }
-
-        var expandedLuminance: CGFloat {
-            switch self {
-            case .high: 1.45
             case .medium: 1.40
-            case .low: 1.33
+            case .low: 1.20
             }
         }
     }
