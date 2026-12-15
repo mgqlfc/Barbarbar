@@ -185,7 +185,7 @@ final class NotchLyricsPanel {
         compactClip.addSubview(view)
         content.addSubview(compactClip)
         panel.contentView = content
-        panel.title = "Lumi 歌词速览"
+        panel.title = "\(NotchLyricsOptions.displayName) 速览"
 
         trigger.isBordered = false
         trigger.focusRingType = .none
@@ -197,14 +197,14 @@ final class NotchLyricsPanel {
         triggerPanel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         triggerPanel.contentView = trigger
 
-        separateBackdrop.title = "Lumi 歌词玻璃背景"
-        expandedPanel.title = "Lumi 歌词详情"
-        leadingWing.title = "Lumi 歌词工具"
-        trailingWing.title = "Lumi 歌词来源"
+        separateBackdrop.title = "\(NotchLyricsOptions.displayName) 玻璃背景"
+        expandedPanel.title = "\(NotchLyricsOptions.displayName) 详情"
+        leadingWing.title = "\(NotchLyricsOptions.displayName) 工具"
+        trailingWing.title = "\(NotchLyricsOptions.displayName) 来源"
         for window in [panel, separateBackdrop, expandedPanel, leadingWing, trailingWing] {
             window.hasShadow = false
         }
-        hintPanel.title = "Lumi 歌词提示"
+        hintPanel.title = "\(NotchLyricsOptions.displayName) 提示"
         hintPanel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         hintPanel.contentView = hintView
         expandedPanel.onCancel = { [weak self] in self?.collapse() }
@@ -679,7 +679,7 @@ final class NotchLyricsPanel {
 
     private func detachExpandedBackdrop(_ geometry: ShellGeometry, blendingTint: Bool = false) {
         if geometry.usesNativeGlass {
-            panel.title = "Lumi 歌词速览"
+            panel.title = "\(NotchLyricsOptions.displayName) 速览"
             if blendingTint, let expandedTint {
                 // Preserve the rendered shape and its backing size until the
                 // tint has faded. Resizing here re-samples the glass mid-fade.
@@ -782,7 +782,7 @@ final class NotchLyricsPanel {
                 shell.frame = content.bounds
                 shell.autoresizingMask = [.width, .height]
                 content.addSubview(shell, positioned: .below, relativeTo: compactClip)
-                panel.title = "Lumi 歌词玻璃背景"
+                panel.title = "\(NotchLyricsOptions.displayName) 玻璃背景"
                 dimmedForPointer = false
                 panel.alphaValue = 1
             } else {
@@ -936,7 +936,7 @@ private final class NotchLyricsTrigger: NSButton {
     }
 
     func update(expanded: Bool, header: AttachedLyricsHeader, cover: NSColor?) {
-        let label = expanded ? "收起 Lumi 歌词" : "展开 Lumi 歌词"
+        let label = NotchLyricsOptions.expansionLabel(expanded: expanded)
         if self.expanded != expanded {
             self.expanded = expanded
             image = NSImage(systemSymbolName: expanded ? "chevron.up" : "chevron.down", accessibilityDescription: label)?
@@ -1759,12 +1759,16 @@ private final class NotchLyricsView: NSView {
             let hasLyric = visibleFrames.contains { $0.contains(where: \.hasLyricHighlight) }
             let hasIntro = visibleFrames.contains { $0.contains { ($0.intro?.progress ?? 0) > 0 } }
             let hasCountdown = visibleFrames.contains { $0.contains { ($0.countdownProgress ?? 0) > 0 } }
-            let sungInk = hasLyric || hasCountdown ? HDRLyricView.highlightColor(style.current, compensatesDimTint: true) : nil
+            // Use the display's potential range. The compositor manages momentary EDR changes.
+            let sungInk = hasLyric || hasCountdown
+                ? HDRLyricView.highlightColor(style.current, compactPeakLimit: window?.screen?.maximumPotentialExtendedDynamicRangeColorComponentValue)
+                : nil
             let colors = HDRColors(lyric: hasLyric ? sungInk : nil,
                                    intro: hasIntro ? HDRLyricView.highlightColor(style.primary) : nil,
                                    countdown: hasCountdown ? sungInk : nil)
             if colors.lyric != nil || colors.intro != nil || colors.countdown != nil {
-                let headroom = sungInk?.components?.prefix(3).max().map(Float.init) ?? HDRLyricView.standardHeadroom
+                let headroom = max(sungInk?.components?.prefix(3).max().map(Float.init) ?? 0,
+                                   colors.intro == nil ? 0 : HDRLyricView.standardHeadroom)
                 hdrInk.render(size: bounds.size, contentHeadroom: headroom) { cg in
                     drawChange(from: previous, to: current, blend: blend, shiftsVertically: shiftsVertically,
                                style: style, in: cg, opacity: 1, hdrColors: colors)

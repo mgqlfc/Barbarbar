@@ -139,12 +139,18 @@ final class AppearanceModel {
 }
 
 struct SettingsView: View {
-    private enum Page: String, CaseIterable {
-        case general = "界面外观"
-        case weather = "天气Bar"
-        case music = "音乐Bar"
-        case lyrics = "卡拉OKBar"
-        case about = "关于"
+    private enum Page: CaseIterable {
+        case general, weather, music, lyrics, about
+
+        var title: String {
+            switch self {
+            case .general: "界面外观"
+            case .weather: "天气Bar"
+            case .music: "音乐Bar"
+            case .lyrics: NotchLyricsOptions.displayName
+            case .about: "关于"
+            }
+        }
 
         var searchAliases: String {
             switch self {
@@ -338,7 +344,7 @@ struct SettingsView: View {
                             .foregroundStyle(selected ? (colorScheme == .dark ? Color.primary : .accentColor) : .secondary)
                             .frame(width: 19)
                             .accessibilityHidden(true)
-                        Text(option.rawValue)
+                        Text(option.title)
                             .font(.system(size: 13, weight: selected ? .semibold : .medium))
                             .lineLimit(1)
                         Spacer(minLength: 4)
@@ -415,7 +421,7 @@ struct SettingsView: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(result.title).font(.system(size: 12, weight: .medium))
                                                 .lineLimit(2)
-                                            Text(result.destination.page.rawValue).font(.system(size: 10))
+                                            Text(result.destination.page.title).font(.system(size: 10))
                                                 .foregroundStyle(.secondary)
                                         }
                                         .padding(.horizontal, 8).padding(.vertical, 5)
@@ -445,7 +451,7 @@ struct SettingsView: View {
     private var notchless: Bool { lyricPlacement?.notchless == true }
 
     private var lyricVisibilityTitle: String {
-        notchless ? "在屏幕顶部显示 Lumi 歌词" : "在摄像头下显示 Lumi 歌词"
+        notchless ? "在屏幕顶部显示 \(NotchLyricsOptions.displayName)" : "在摄像头下显示 \(NotchLyricsOptions.displayName)"
     }
 
     private var settingsSearchResults: [SearchResult] {
@@ -496,7 +502,7 @@ struct SettingsView: View {
             ("music.saturation", "封面着色饱和度", "染色 饱和度"),
             ("music.spectrum", "实时频谱", "频谱 音频权限"),
             ("music.response", "胶囊频谱响应", "灵敏度 柱条 菜单栏"),
-            ("music.expandedResponse", "展开频谱响应", "灵敏度 柱条 Lumi 歌词")
+            ("music.expandedResponse", "展开频谱响应", "灵敏度 柱条 \(NotchLyricsOptions.displayName) Lumi 歌词 Lumi歌词")
         ])
         index += entries(.music(.playback), [
             ("music.connection", "播放器连接", "网易云 检查系统播放 自动化 权限"),
@@ -549,7 +555,7 @@ struct SettingsView: View {
             ("lyrics.glass", "系统液态玻璃", "边框 Liquid Glass"),
             ("lyrics.borderTint", "面板描边跟随封面取色", "描边 边框"),
             ("lyrics.borderIntensity", "面板描边强度", "描边 边框 浓度"),
-            ("lyrics.glow", "Lumi 歌词流光", "光效 动画"),
+            ("lyrics.glow", NotchLyricsOptions.glowLabel, "光效 动画 歌词流光 Lumi歌词流光 卡拉OKBar流光"),
             ("lyrics.compactGlow", "收起流光速度", "光效 速度"),
             ("lyrics.expandedGlow", "展开流光速度", "光效 速度"),
             ("lyrics.hdr", "HDR 歌词高亮", "夜间 高动态范围")
@@ -568,7 +574,7 @@ struct SettingsView: View {
         let query = words.joined(separator: " ")
         let ranked: [(SearchResult, Int)] = index.compactMap { entry in
             let page = entry.destination.page
-            let text = "\(entry.title) \(entry.aliases) \(page.rawValue) \(page.searchAliases)"
+            let text = "\(entry.title) \(entry.aliases) \(page.title) \(page.searchAliases)"
             guard words.allSatisfy({ text.localizedStandardContains($0) }) else { return nil }
             var result = entry
             switch entry.id {
@@ -755,7 +761,7 @@ struct SettingsView: View {
                     if showsMusic {
                         if page == .general {
                             Button { selectPage(.music) } label: { musicCapsuleSample(at: musicTime) }
-                                .buttonStyle(.plain).accessibilityLabel("打开\(Page.music.rawValue)设置")
+                                .buttonStyle(.plain).accessibilityLabel("打开\(Page.music.title)设置")
                         } else {
                             musicCapsuleSample(at: musicTime)
                         }
@@ -765,7 +771,7 @@ struct SettingsView: View {
                             Button { selectPage(.weather) } label: {
                                 weatherCapsuleSample(lite: weather.liteCapsule || music.showMusic, at: weatherTime)
                             }
-                            .buttonStyle(.plain).accessibilityLabel("打开\(Page.weather.rawValue)设置")
+                            .buttonStyle(.plain).accessibilityLabel("打开\(Page.weather.title)设置")
                         } else {
                             weatherCapsuleSample(lite: weatherPreviewMode == .current
                                 ? weather.liteCapsule || (music.showMusic && music.track != nil)
@@ -1029,7 +1035,7 @@ struct SettingsView: View {
                     .modifier(settingAnchor("music.glow"))
                 SettingsSwitch("封面着色", isOn: $appearance.coverTint)
                     .modifier(settingAnchor("music.tint"))
-                    .help("用于音乐胶囊、曲目信息浮窗和展开的 Lumi 歌词。")
+                    .help("用于音乐胶囊、曲目信息浮窗和展开的 \(NotchLyricsOptions.displayName)。")
                 HStack(alignment: .top, spacing: 21) {
                     percentControl("着色强度", value: $appearance.coverBlend, range: 0.08...0.55)
                         .modifier(settingAnchor("music.strength"))
@@ -1297,7 +1303,7 @@ struct SettingsView: View {
                         percentControl("面板描边强度", value: $music.notchLyrics.borderIntensity, range: 0...1)
                             .modifier(settingAnchor("lyrics.borderIntensity"))
                     }
-                    SettingsSwitch("Lumi 歌词流光", isOn: $music.notchLyrics.glow)
+                    SettingsSwitch(NotchLyricsOptions.glowLabel, isOn: $music.notchLyrics.glow)
                         .modifier(settingAnchor("lyrics.glow"))
                     HStack(spacing: 20) {
                         lyricSettingSlider("收起流光速度", value: $music.notchLyrics.compactGlowSpeed,

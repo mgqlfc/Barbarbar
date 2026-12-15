@@ -5,6 +5,7 @@ import QuartzCore
 final class HDRLyricView: NSView {
     private static let linearRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
     static let standardHeadroom: Float = 1.4
+    private static let compactLuminance = CGFloat(standardHeadroom) * 1.15
     private let inkLayer = CALayer()
     private var drawingOnScreen: (() -> Void)?
 
@@ -20,19 +21,20 @@ final class HDRLyricView: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    static func highlightColor(_ color: NSColor, compensatesDimTint: Bool = false) -> CGColor? {
+    static func highlightColor(_ color: NSColor, compactPeakLimit: CGFloat? = nil) -> CGColor? {
         guard let linear = color.cgColor.converted(to: Self.linearRGB, intent: .relativeColorimetric, options: nil),
               let components = linear.components, components.count == 4 else {
             return nil
         }
         let maximum = components.prefix(3).max() ?? 0
-        guard maximum > 0 else { return nil }
+        guard maximum.isFinite, maximum > 0 else { return nil }
         var headroom = CGFloat(standardHeadroom)
-        if compensatesDimTint {
-            // At the same channel peak, blue and purple can be much dimmer than yellow.
-            let relativeLuminance = (0.2126 * components[0] + 0.7152 * components[1] + 0.0722 * components[2]) / maximum
-            let compensation = min(1, max(0, (0.68 - relativeLuminance) / 0.46))
-            headroom += 0.18 * compensation
+        if let compactPeakLimit {
+            // Match linear luminance to expanded white, not the strongest RGB channel.
+            // Limit all channels together so a saturated tint keeps its hue.
+            let luminance = 0.2126 * components[0] + 0.7152 * components[1] + 0.0722 * components[2]
+            guard luminance.isFinite, luminance > 0, compactPeakLimit.isFinite, compactPeakLimit > 1 else { return nil }
+            headroom = min(compactPeakLimit, compactLuminance * maximum / luminance)
         }
         let gain = headroom / maximum
         return CGColor(colorSpace: Self.linearRGB, components: [

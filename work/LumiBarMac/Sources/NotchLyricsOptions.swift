@@ -5,6 +5,13 @@ struct NotchLyricsOptions: Codable, Equatable {
         case artist, original
     }
 
+    static let displayName = "卡拉OKBar"
+    static let glowLabel = "\(displayName) 流光"
+
+    static func expansionLabel(expanded: Bool) -> String {
+        expanded ? "收起 \(displayName)" : "展开 \(displayName)"
+    }
+
     static let hideWhenPausedLabel = "暂停播放时自动隐藏歌词"
     static let hideInFullScreenLabel = "全屏时自动隐藏歌词"
     static let webMusicOnlyLabel = "网页播放仅接收音乐站"

@@ -1245,10 +1245,10 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         settings.target = self
         settings.image = Self.settingsMenuIcon
         menu.addItem(withTitle: "打开歌词管理…", action: #selector(showLyricLibraryFromMenu), keyEquivalent: "").target = self
-        let lyricsVisibility = music.notchLyrics.enabled ? "隐藏 Lumi 歌词" : "显示 Lumi 歌词"
+        let lyricsVisibility = music.notchLyrics.enabled ? "隐藏 \(NotchLyricsOptions.displayName)" : "显示 \(NotchLyricsOptions.displayName)"
         menu.addItem(withTitle: lyricsVisibility, action: #selector(toggleLyricsVisibility), keyEquivalent: "").target = self
         if notchLyricsPanel.canExpand {
-            let label = notchLyricsPanel.expanded ? "收起 Lumi 歌词" : "展开 Lumi 歌词"
+            let label = NotchLyricsOptions.expansionLabel(expanded: notchLyricsPanel.expanded)
             menu.addItem(withTitle: label, action: #selector(toggleNotchLyrics), keyEquivalent: "").target = self
         }
         menu.addItem(.separator())
