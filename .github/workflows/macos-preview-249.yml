@@ -1,0 +1,83 @@
+name: Mac 0.2.2 preview 249
+on:
+  push:
+    branches: [codex/macos-preview-249]
+    paths: [.github/workflows/macos-preview-249.yml]
+permissions:
+  contents: read
+env:
+  SOURCE: c605d956d790761cf4afd9435ea9f9a162cf5ca2
+  IMAGE: Barbarbar-0.2.2-249-macOS-arm64.dmg
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Build Apple silicon preview
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          xcrun --sdk macosx --show-sdk-version
+          brew install media-control
+          LUMIBAR_SIGN_IDENTITY=- LUMIBAR_MEDIA_CONTROL_ROOT="$(brew --prefix media-control)" bash work/LumiBarMac/build.sh "$RUNNER_TEMP/build"
+          app="$RUNNER_TEMP/build/Barbarbar.app"
+          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = 249
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.lumibar.macos
+          test -x "$app/Contents/Resources/media-control/bin/media-control"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = 0.2.2
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = Barbarbar
+          test "$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist")" = Barbarbar
+          test -s "$app/Contents/Resources/Assets.car"
+          test -s "$app/Contents/Resources/BarbarbarTray.png"
+          codesign --verify --strict "$app"
+          bash work/LumiBarMac/package.sh "$RUNNER_TEMP/build" "$RUNNER_TEMP/$IMAGE"
+          hdiutil verify "$RUNNER_TEMP/$IMAGE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-249
+          path: ${{ runner.temp }}/${{ env.IMAGE }}
+          if-no-files-found: error
+          retention-days: 3
+  prerelease:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-249
+      - name: Publish Mac pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum "$IMAGE" > "$IMAGE.sha256"
+          cat > notes.md <<'NOTES'
+          ## Barbarbar(Universal Serial Bars) · Mac 0.2.2（249）
+
+          **下载 [Barbarbar-0.2.2-249-macOS-arm64.dmg](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.249/Barbarbar-0.2.2-249-macOS-arm64.dmg)** · Apple 芯片 · macOS 27 或更高版本
+
+          ### 从 247 升级
+
+          - 在「卡拉OKBar → 颜色与光效」打开「HDR 歌词高亮」，可选高亮、中亮、低亮。默认中亮，关闭再开启会记住上次选择。
+          - 三档收起时的目标亮度分别为 1.60、1.50、1.40，展开时分别为 1.45、1.40、1.33。展开中亮保留 247 的亮度。
+          - 修复彩色歌名进度偏暗。前奏已点亮的歌名、正唱歌词和间奏点共用亮度计算，无歌词时的整曲进度也适用。音符、歌手名、未点亮文字与译文保持原样。
+          - 需要夜间模式和支持 HDR 的屏幕。实际效果受系统可用 HDR 范围限制，不调整系统屏幕亮度。
+
+          ### 安装与升级
+
+          1. 请先退出旧版并保留备份。若从 LumiBar 升级，请把旧的 LumiBar.app 移出「应用程序」，避免两版同时启动。设置和歌词库无需删除。
+          2. 打开 DMG，把 Barbarbar.app 拖入「应用程序」。已安装 Barbarbar 时选择替换。推出磁盘映像后从「应用程序」启动。
+          3. 启动时默认不弹窗。右键点击菜单栏胶囊可进入设置。
+
+          此预发布版使用临时签名，未经 Apple 公证。系统可能拦截首次打开或要求重新授权。遇到问题请保留系统安全设置，并在 [Issues](https://github.com/mgqlfc/Barbarbar/issues) 附上 macOS 版本与提示。可用同名 `.sha256` 文件核对安装包。
+          NOTES
+          gh release create macos-v0.2.2-preview.249 "$IMAGE" "$IMAGE.sha256" --target "$SOURCE" --title "Barbarbar for Mac 0.2.2 · Preview 249" --prerelease --latest=false --notes-file notes.md
