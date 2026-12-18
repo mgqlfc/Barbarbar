@@ -394,6 +394,7 @@ public partial class App : Application
         {Log("lyrics continuation",ex);return false;}
     }
     internal bool LyricsMatching {get;private set;}
+    internal bool WaitingForLyrics=>LyricsMatching||(_lyricsCts!=null&&Lines.Count==0);
     private readonly CancellationTokenSource _shutdownCancellation=new();
     internal CancellationToken ShutdownCancellation=>_shutdownCancellation.Token;
 

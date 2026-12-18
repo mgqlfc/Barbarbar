@@ -26,6 +26,10 @@ internal sealed class MusicWindow:SurfaceWindow
     private int _karaokeRow=-1;
     private readonly LinearGradientBrush _progressColor=new(){StartPoint=new(0,0),EndPoint=new(1,0),GradientStops={new GradientStop{Offset=0},new GradientStop{Offset=1}}};
     private readonly MarqueeTitle _titleMarquee;
+    private readonly SongTitleRow _titleRow;
+    private readonly SolidColorBrush _titlePending=new(),_titleSung=new();
+    private CapsuleLyricTimeline? _titleTimeline;
+    internal bool TitleHdrVisible=>_titleMarquee.HdrVisible;
     private readonly Button _lyricsSlower,_lyricsFaster,_moreButton,_lyricSourceButton;
     private readonly TextBlock _mediaNotice=Ui.Text("",11,.86);
     private readonly FadingLyricsHost _lyricsHost;private readonly StackPanel _lyrics=Ui.Stack(32);private readonly ScrollViewer _scroll=new();private readonly TextBlock _status=Ui.Text("歌词",11,.7),_title=Ui.Text("",19),_artist=Ui.Text("",13,.8),_albumName=Ui.Text("",11,.65),_time=Ui.Text("",12,.8);private readonly Image _cover=new(){Width=58,Height=58,Stretch=Stretch.UniformToFill};private readonly Slider _seek=new(){Minimum=0,Maximum=222,MinHeight=24};private readonly Button _play,_previous,_next;private readonly AlbumAtmosphere _atmosphere=new();private readonly SpectrumBackdrop _spectrum=new(){Height=150,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(24,0,24,100),Opacity=.22};private readonly List<FrameworkElement> _lineViews=[];private bool _updating,_dragging;private int _active=-2;private bool _needsCenter=true,_allLyrics,_lyricsDirty=true;
@@ -76,7 +80,7 @@ internal sealed class MusicWindow:SurfaceWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(_mediaNotice,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         footer.Children.Add(_mediaNotice);
         var bottom=new Grid{ColumnSpacing=12};bottom.ColumnDefinitions.Add(new(){Width=new GridLength(58)});bottom.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});bottom.ColumnDefinitions.Add(new(){Width=GridLength.Auto});var art=new Border{Child=_cover,Width=58,Height=58,CornerRadius=new CornerRadius(11),Background=Ui.Brush(ColorHelper.FromArgb(25,128,128,128))};Ui.ClipRounded(art,11);bottom.Children.Add(art);
-        _title.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;_title.TextWrapping=TextWrapping.NoWrap;_artist.TextTrimming=TextTrimming.CharacterEllipsis;_artist.TextWrapping=TextWrapping.NoWrap;var names=Ui.Stack(4);_titleMarquee=new(_title);_titleMarquee.SetActive(false);names.Children.Add(_titleMarquee);_artist.Margin=_albumName.Margin=new Thickness(8,0,0,0);names.Children.Add(_artist);_albumName.TextWrapping=TextWrapping.NoWrap;_albumName.TextTrimming=TextTrimming.CharacterEllipsis;names.Children.Add(_albumName);Grid.SetColumn(names,1);bottom.Children.Add(names);
+        _title.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;_title.TextWrapping=TextWrapping.NoWrap;_artist.TextTrimming=TextTrimming.CharacterEllipsis;_artist.TextWrapping=TextWrapping.NoWrap;var names=Ui.Stack(4);_titleMarquee=new(_title,new TextBlock{Foreground=_titleSung});_titleMarquee.SetActive(false);_titleRow=new(_title,_titleMarquee);names.Children.Add(_titleRow);_artist.Margin=_albumName.Margin=new Thickness(8,0,0,0);names.Children.Add(_artist);_albumName.TextWrapping=TextWrapping.NoWrap;_albumName.TextTrimming=TextTrimming.CharacterEllipsis;names.Children.Add(_albumName);Grid.SetColumn(names,1);bottom.Children.Add(names);
         var controls=Ui.Row(2);_previous=Ui.IconButton("\uE892","上一首",async(_,_)=>await App.Instance.PreviousTrack());_play=Ui.IconButton("\uE768","播放 / 暂停",async(_,_)=>await App.Instance.TogglePlayback());_next=Ui.IconButton("\uE893","下一首",async(_,_)=>await App.Instance.NextTrack());_play.Width=42;_play.Height=42;_play.CornerRadius=new CornerRadius(21);_play.Background=Ui.Brush(ColorHelper.FromArgb(42,192,195,220));controls.Children.Add(_previous);controls.Children.Add(_play);controls.Children.Add(_next);Grid.SetColumn(controls,2);bottom.Children.Add(controls);footer.Children.Add(bottom);
         var progress=new Grid{ColumnSpacing=12};progress.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});progress.ColumnDefinitions.Add(new(){Width=GridLength.Auto});progress.Children.Add(_seek);Grid.SetColumn(_time,1);progress.Children.Add(_time);footer.Children.Add(progress);Grid.SetRow(footer,2);Body.Children.Add(footer);
         // Paint the spectrum in front of the lyrics and behind the controls.
@@ -116,7 +120,7 @@ internal sealed class MusicWindow:SurfaceWindow
             _keyboardSeekTimer.Stop();
             _keyboardSeekTimer.Start();
         };
-        SurfaceVisibilityChanged+=open=>{_atmosphere.SetActive(open);_titleMarquee.SetActive(open);if(open){if(_lyricsDirty)RenderLyrics();FitLyrics();_active=-2;UpdatePosition();}else {_lyricsHost.ClearHdr();_dismissVolume?.Invoke();CancelSeek();}};
+        SurfaceVisibilityChanged+=open=>{_atmosphere.SetActive(open);_titleMarquee.SetActive(open);if(open){if(_lyricsDirty)RenderLyrics();FitLyrics();_active=-2;UpdatePosition();}else {_titleRow.Clear();_lyricsHost.ClearHdr();_dismissVolume?.Invoke();CancelSeek();}};
     }
     private void BeginSeek()
     {
@@ -242,6 +246,7 @@ internal sealed class MusicWindow:SurfaceWindow
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider,"系统音量百分比");
             var unmute=new CheckBox{Content="同时解除静音",Visibility=output.Muted?Visibility.Visible:Visibility.Collapsed};
             var apply=new Button{Content="应用音量",IsEnabled=false};
+            Ui.CommandFeedback(apply);
             var applying=false;
             void Update()
             {
@@ -359,7 +364,7 @@ internal sealed class MusicWindow:SurfaceWindow
             if(AdjustLyrics(e.NewValue,trackKey))RefreshStatus();
             else{input.IsEnabled=false;status.Text="歌曲已切换，请重新打开";}
         };
-        var reset=new Button{Content="归零",HorizontalAlignment=HorizontalAlignment.Left};reset.Click+=(_,_)=>{if(AdjustLyrics(0,trackKey)){input.Value=0;RefreshStatus();}else{input.IsEnabled=false;status.Text="歌曲已切换，请重新打开";}};panel.Children.Add(reset);
+        var reset=new Button{Content="归零",HorizontalAlignment=HorizontalAlignment.Left};reset.Click+=(_,_)=>{if(AdjustLyrics(0,trackKey)){input.Value=0;RefreshStatus();}else{input.IsEnabled=false;status.Text="歌曲已切换，请重新打开";}};Ui.CommandFeedback(reset);panel.Children.Add(reset);
         var flyout=new Flyout{Content=panel};var release=HoldPopup();flyout.Closed+=(_,_)=>release();
         try{flyout.ShowAt(anchor);}
         catch(Exception ex) when(ex is InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
@@ -432,6 +437,8 @@ internal sealed class MusicWindow:SurfaceWindow
         _lyricsHost.SetFontSize(app.Prefs.LyricsFontSize);
         _lyrics.Spacing=Math.Clamp(app.Prefs.LyricsFontSize*.5,9,18);
         _lyricsHost.ClearHdr();
+        _titleRow.Clear();
+        _titleTimeline=app.Track is {} song&&app.Lines.Count!=0?new(app.Lines,song.Title,song.Artist,song.Album):null;
         _lyricsHost.ResetScroll();_lyrics.Children.Clear();_lineViews.Clear();_timedRows.Clear();_countdowns.Clear();
         _visibleCountdown=null;_karaokeRow=-1;_focusedKaraoke=-1;
         if(app.Track==null)
@@ -513,7 +520,7 @@ internal sealed class MusicWindow:SurfaceWindow
         }
         if(!ReferenceEquals(next,_visibleCountdown))
         {
-            if(_visibleCountdown!=null){_visibleCountdown.Opacity=0;_visibleCountdown.Visibility=Visibility.Collapsed;}
+            if(_visibleCountdown!=null){_visibleCountdown.ClearHdr();_visibleCountdown.Opacity=0;_visibleCountdown.Visibility=Visibility.Collapsed;}
             if(next!=null)next.Visibility=Visibility.Visible;
             _visibleCountdown=next;_needsCenter=true;
             if(!_countdownLayoutPending)_countdownLayoutPending=DispatcherQueue.TryEnqueue(
@@ -543,7 +550,7 @@ internal sealed class MusicWindow:SurfaceWindow
 
     internal void UpdatePosition()
     {
-        var a=App.Instance;var t=a.Track;if(t==null){_lyricsHost.ClearHdr();_updating=true;_seek.IsEnabled=false;_seek.Value=0;_updating=false;ShowTime(0,0);return;}
+        var a=App.Instance;var t=a.Track;if(t==null){_titleRow.Clear();_lyricsHost.ClearHdr();_updating=true;_seek.IsEnabled=false;_seek.Value=0;_updating=false;ShowTime(0,0);return;}
         var position=t.LivePosition;
         var overridePosition=_dragging||_seekPendingKey==t.Key||_keyboardSeekTarget?.TrackKey==t.Key;
         var duration=double.IsFinite(t.Duration)?Math.Max(0,t.Duration):0;
@@ -560,6 +567,23 @@ internal sealed class MusicWindow:SurfaceWindow
         {_lyrics.Padding=new Thickness(12,top,8,bottom);_needsCenter=true;}
         var offset=a.CurrentLyricsOffset;
         var index=Lrc.Active(a.Lines,position+offset);
+        if(IsOpen&&t.Playing&&a.Prefs.KaraokeHighlight)
+        {
+            var progress=a.Lines.Count==0?SongTitleRow.WithoutLyrics(t,a.WaitingForLyrics)
+                :_titleTimeline?.IntroProgress(position,offset,duration);
+            if(progress.HasValue)
+            {
+                var dark=Root.ActualTheme==ElementTheme.Dark;
+                var titleInk=dark?Colors.White:Colors.Black;
+                if(!_titleSung.Color.Equals(titleInk))
+                {
+                    _titleSung.Color=titleInk;
+                    _titlePending.Color=ColorHelper.FromArgb(158,titleInk.R,titleInk.G,titleInk.B);
+                }
+            }
+            _titleRow.Update(progress,_titlePending,this);
+        }
+        else _titleRow.Clear();
         var priorCue=_visibleCountdown;
         var cue=UpdateCountdown(position,offset,t.Duration);
         UpdateKaraoke(cue==null?index:-1,position+offset);
@@ -579,9 +603,14 @@ internal sealed class MusicWindow:SurfaceWindow
             _lyricsHost.SetFocusSpan(point.Y-target,focus.ActualHeight);
             if(_lyricsHost.ScrollTo(target,a.Prefs.Animations&&smoothFollow)||Math.Abs(_scroll.VerticalOffset-target)<1)_needsCenter=false;
         }
-        var white=IsOpen&&timed&&cue==null&&focus!=null?LyricDisplay.White(this):0;
+        var white=IsOpen&&timed&&focus!=null?LyricDisplay.White(this):0;
         FrameworkElement? ink=null;
-        if(white>0)
+        if(cue!=null)
+        {
+            if(white>0)ink=cue.FilledDots();
+            else cue.ClearHdr();
+        }
+        else if(white>0)
         {
             var original=focus is StackPanel pair?pair.Children[0]:focus;
             ink=original is KaraokeLyricLine words?words.SungMask():original as TextBlock;

@@ -370,6 +370,7 @@ internal sealed class CapsuleLyricContent : Grid
                 if(!ReferenceEquals(_original.Foreground,_owner._sung))_original.Foreground=_owner._sung;
                 _originalMarquee.ClearKaraoke();
             }
+            _countdown.UpdateCapsuleHdr(karaoke&&waiting);
             _originalMarquee.UpdateLyricHdr(karaoke&&!waiting&&!frame.IsIntro);
         }
 
@@ -385,6 +386,7 @@ internal sealed class CapsuleLyricContent : Grid
 
         internal void SetActive(bool active)
         {
+            if(!active)_countdown.ClearHdr();
             _originalMarquee.SetActive(active);_secondaryMarquee.SetActive(active);
         }
 

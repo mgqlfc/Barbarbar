@@ -91,7 +91,7 @@ internal sealed partial class SettingsWindow:SurfaceWindow
     {
         var revision=_pageRevision;
         var toggle=AddToggle(title,detail,value);
-        if(enabled!=null)_dependencies.Add((toggle,enabled));
+        if(enabled!=null)_dependencies.Add(((FrameworkElement)toggle.Parent,enabled));
         toggle.Toggled+=(_,_)=>{if(!CanCommitControl(toggle,revision))return;action(toggle.IsOn);RefreshDependencies();App.Instance.Save();};
     }
     private ToggleSwitch AddToggle(string title,string detail,bool value)
@@ -127,7 +127,6 @@ internal sealed partial class SettingsWindow:SurfaceWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider,title);
         if(unit.Length>0)Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(slider,
             unit=="×"?"视觉响应倍数，不改变音量":"单位为逻辑像素，随屏幕缩放");
-        if(enabled!=null)_dependencies.Add((slider,enabled));
         slider.ValueChanged+=(_,e)=>
         {
             if(!CanCommitControl(slider,revision)||Math.Abs(e.NewValue-e.OldValue)<1e-8)return;
@@ -141,6 +140,7 @@ internal sealed partial class SettingsWindow:SurfaceWindow
         slider.AddHandler(UIElement.PointerReleasedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,_)=>FlushPendingSettings()),true);
         row.Children.Add(slider);
         var group=SettingsTwoColumnRow(label,row);
+        if(enabled!=null)_dependencies.Add((group,enabled));
         group.SizeChanged+=(_,args)=>row.Width=Math.Min(225,Math.Max(120,args.NewSize.Width*.46));
         _page.Children.Add(group);
     }
@@ -211,6 +211,13 @@ internal sealed partial class SettingsWindow:SurfaceWindow
             void Apply(DependencyObject node)
             {
                 if(node is Control control)control.IsEnabled=active;
+                // WinUI dims its controls. Also dim the adjacent description
+                // and value without overriding each text run's own opacity.
+                if(root is Grid&&node is FrameworkElement label&&
+                    (label is TextBlock||label is StackPanel)&&label.Parent==root)
+                    label.Opacity=active||AccessibilityMode.HighContrast?1:.62;
+                if(root is Grid&&node is TextBlock value&&value.Parent is Grid parent&&parent.Parent==root)
+                    value.Opacity=active||AccessibilityMode.HighContrast?1:.62;
                 if(node is Panel panel)foreach(var child in panel.Children)Apply(child);
                 else if(node is Border {Child:{} child})Apply(child);
                 else if(node is ContentControl {Content:DependencyObject content})Apply(content);

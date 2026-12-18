@@ -29,12 +29,16 @@ internal sealed class MarqueeTitle : Grid
     internal bool HdrVisible=>_hdr?.Visible==true;
 
     private bool _singing;
-    internal void UpdateLyricHdr(bool singing)
+    private SurfaceWindow? _hdrWindow;
+    internal double NaturalWidth=>_natural;
+    internal void UpdateLyricHdr(bool singing,SurfaceWindow? window=null)
     {
         _singing=singing;
+        _hdrWindow=singing?window:null;
         var app=App.Instance;
-        var white=singing&&_active&&_loaded&&app.Prefs.HdrLyricHighlights&&_text.XamlRoot==app.MusicCapsule.Root.XamlRoot
-            ?app.MusicCapsule.LyricDisplay.White(app.MusicCapsule):0;
+        var host=window??app.MusicCapsule;
+        var white=singing&&_active&&_loaded&&app.Prefs.HdrLyricHighlights&&host!=null&&_text.XamlRoot==host.Root.XamlRoot
+            ?host.LyricDisplay.White(host):0;
         if(white<=0||_output==null||_layout?.Text!=_text.Text||_sweep?.Foreground is not SolidColorBrush ink)
         {
             _hdr?.Dispose();
@@ -356,7 +360,7 @@ internal sealed class MarqueeTitle : Grid
         foreach(var (copy,_) in _overlays)SyncOverlay(copy);
 
         ApplyKaraoke();
-        if(_singing)UpdateLyricHdr(true);
+        if(_singing)UpdateLyricHdr(true,_hdrWindow);
         var overflow=_natural-_visibleWidth;
         if(!animate||_scrollPaused||follow||overflow<=1)return;
         if(_timedTravel.HasValue){ApplyTimedTravel();return;}

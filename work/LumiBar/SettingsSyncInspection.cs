@@ -204,6 +204,22 @@ public partial class App
             SettingsWindow.InspectSettingsPage("外观",1);
             Prefs.GlassOpacity=.82;Prefs.LyricsFontSize=31;Prefs.Sensitivity=1.7;Prefs.Save();Save(persist:false);
             OpenSettings();await Task.Delay(450);
+            var nav=VisibleTree(SettingsWindow.Root).OfType<Button>()
+                .First(b=>AutomationProperties.GetName(b)=="音乐胶囊"&&b.IsLoaded);
+            var navVisual=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(nav);
+            var motion=Prefs.Animations&&Ui.SystemAnimationsEnabled&&!AccessibilityMode.HighContrast;
+            Ui.ApplyPress(nav,true);
+            var animated=navVisual.TryGetAnimationController("Scale")!=null;
+            nav.IsEnabled=false;
+            await Task.Delay(60);
+            var resetOnDisable=navVisual.Scale==System.Numerics.Vector3.One&&navVisual.TryGetAnimationController("Scale")==null;
+            nav.IsEnabled=true;
+            Ui.ApplyPress(nav,true);Ui.ApplyPress(nav,false);
+            await Task.Delay(200);
+            Record("Navigation hover, press cancellation and disabled reset",(!motion||animated)&&resetOnDisable&&
+                navVisual.Scale==System.Numerics.Vector3.One&&
+                (AccessibilityMode.HighContrast||nav.Resources.TryGetValue("ButtonBackgroundPointerOver",out _)),
+                new{motion,animated,resetOnDisable,scale=navVisual.Scale.X});
             var searchLayout=SettingsWindow.InspectSettingsSearchLayout();
             Record("Sidebar search stretches without stealing startup focus",searchLayout.Sidebar&&searchLayout.Stretch&&!searchLayout.Focused&&searchLayout.Rows==2,new{searchLayout.Sidebar,searchLayout.Stretch,searchLayout.Focused,searchLayout.Rows});
             var idleSearch=SettingsWindow.InspectSettingsIdleSearch();
@@ -410,6 +426,18 @@ public partial class App
             Prefs.Spectrum=false;SettingsWindow.InspectSettingsPage("音乐与歌词",0);await Task.Delay(150);
             var sensitivity=SettingsWindow.InspectSettingsRangeControls().Single(s=>AutomationProperties.GetName(s)=="胶囊频谱响应");
             Record("Disabled spectrum also disables its response slider without losing its value",!sensitivity.IsEnabled&&Math.Abs(sensitivity.Value-1.2)<.001,new{sensitivity.IsEnabled,sensitivity.Value});
+            var responsePanel=(Grid)((Grid)sensitivity.Parent).Parent;
+            var responseLabel=(TextBlock)responsePanel.Children[0];
+            var disabledOpacity=responseLabel.Opacity;
+            sensitivity.StartBringIntoView(new BringIntoViewOptions{AnimationDesired=false});
+            await Task.Delay(120);
+            await CaptureInspectionImage(SettingsWindow.InspectScrollArea(),Path.Combine(Preferences.DataPath,"disabled-feedback.png"));
+            var spectrumSwitch=LyricSwitch("背景频谱");
+            spectrumSwitch.IsOn=true;
+            await Task.Delay(120);
+            Record("Disabled slider label dims and returns with the control",disabledOpacity<.8&&responseLabel.Opacity==1&&sensitivity.IsEnabled,
+                new{disabledOpacity,responseLabel.Opacity,sensitivity.IsEnabled});
+            spectrumSwitch.IsOn=false;
             Prefs.CoverGlow=false;SettingsWindow.InspectSettingsPage("外观",1);await Task.Delay(150);
             var colors=SettingsWindow.InspectSettingsRangeControls().Where(s=>AutomationProperties.GetName(s) is "着色浓度" or "封面饱和度").ToArray();
             Record("Disabled cover glow disables both color sliders",colors.Length==2&&colors.All(s=>!s.IsEnabled),new{count=colors.Length});

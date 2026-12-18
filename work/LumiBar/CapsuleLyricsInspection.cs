@@ -145,7 +145,7 @@ public partial class App
                             running,progress,follow);
                     }).ToArray();
                 var dots=elements.OfType<LyricCountdownView>().FirstOrDefault(d=>Equals(d.Tag,"capsule-countdown")&&d.Opacity>0);
-                var fill=dots==null?0:VisibleTree(dots).OfType<Microsoft.UI.Xaml.Shapes.Ellipse>()
+                var fill=dots==null?0:dots.Children.OfType<Grid>().Select(cell=>(Microsoft.UI.Xaml.Shapes.Ellipse)cell.Children[1])
                     .Sum(dot=>dot.Clip is RectangleGeometry clip?clip.Rect.Width:0);
                 Trace("capsule-lyric-probe",$"{name}: visible labels={snapshot.Length}; countdown={dots!=null}");
                 return (snapshot,dots!=null,dots?.TransformToVisual(MusicCapsule.Body).TransformPoint(new(0,0)).X,fill);
@@ -181,7 +181,9 @@ public partial class App
             static string? Ink(InspectionText[] texts,string tag)=>texts.FirstOrDefault(t=>t.Tag=="capsule-"+tag)?.Ink;
             static double Sweep(InspectionText[] texts)=>texts.FirstOrDefault(t=>t.Tag=="capsule-original")?.HighlightedWidth??0;
             Lines=[];
+            LyricsMatching=true;
             var waitingForLyrics=await View("prelude while the lyric file loads",2);
+            LyricsMatching=false;
             Lines=lines;
             var intro=await View("intro with title, artist, and credits in the lyric file",2);
             var introLater=await WaitInCountdown("late intro",2,6.95);
@@ -215,8 +217,10 @@ public partial class App
             const string longTitle="A very long opening title with 灯光穿过夜色 and several more words at the other end";
             track=track with{Title=longTitle};
             Lines=[];
+            LyricsMatching=true;
             var unpaintedTitle=await View("overflowing title before lyrics are found",.6);
             await Task.Delay(2250);
+            LyricsMatching=false;
             Lines=lines.Skip(4).ToList();
             MusicCapsule.UpdateLyrics();
             await Task.Delay(40);
@@ -336,6 +340,37 @@ public partial class App
                 Record("FP16 surface retains HDR values above SDR white",Math.Abs(linear-3.5f)<.01f,new{linear});
             }
             MusicCapsule.LyricDisplay.InspectionWhite=3.5f;
+            int Notes()=>VisibleTree(MusicCapsule.Body).OfType<TextBlock>().Count(t=>t.Text=="♪");
+            var hdrIntro=await View("intro title with ordinary notes",3);
+            Record("HDR intro illuminates only the title between two static notes",
+                TitleSweep(hdrIntro.Text)>0&&Notes()==2&&HdrRows()==1&&Row(hdrIntro.Text,"artist").HighlightedWidth==0,
+                new{notes=Notes(),rows=HdrRows(),hdrIntro});
+            Lines=[];
+            var songStart=await View("instrumental at quarter",12);
+            var songEnd=await View("instrumental at three quarters",36);
+            var songRewind=await View("rewind an instrumental",6);
+            Record("Missing lyrics use track time, following seeks without moving notes or artist",HdrRows()==1&&Notes()==2&&
+                TitleSweep(songStart.Text)>0&&TitleSweep(songEnd.Text)>TitleSweep(songStart.Text)*2&&
+                TitleSweep(songRewind.Text)<TitleSweep(songStart.Text)&&Row(songEnd.Text,"artist").HighlightedWidth==0,
+                new{songStart,songEnd,songRewind});
+            using(var lookup=new CancellationTokenSource())
+            {
+                _lyricsCts=lookup;
+                var waitingLocal=await View("reading local instrumental lyrics",12);
+                _lyricsCts=null;
+                Record("Local lookup also holds off on the sweep",TitleSweep(waitingLocal.Text)==0&&Notes()==0&&HdrRows()==0,waitingLocal);
+            }
+            var missingPause=await View("pause an instrumental",12,playing:false);
+            Record("Pausing clears title progress, HDR and notes",HdrRows()==0&&Notes()==0&&TitleSweep(missingPause.Text)==0,missingPause);
+            track=track with{TimelineVerified=false};
+            var unverified=await View("unverified song clock",17);
+            Record("Unverified playback leaves metadata untouched",TitleSweep(unverified.Text)==0&&HdrRows()==0&&Notes()==0,unverified);
+            track=track with{TimelineVerified=true};
+            Prefs.KaraokeHighlight=false;
+            var noTitle=await View("title sweep off",12);
+            Record("Master switch suppresses song-title progress",Notes()==0&&HdrRows()==0&&TitleSweep(noTitle.Text)==0,noTitle);
+            Prefs.KaraokeHighlight=true;
+            Lines=lines;
             var timedHdr=await View("simulated HDR word",8.3);
             Record("Simulated HDR uses one word mask and leaves the translation in SDR",HdrRows()==1&&Sweep(timedHdr.Text)>0,
                 new{rows=HdrRows(),sweep=Sweep(timedHdr.Text)});
@@ -347,7 +382,11 @@ public partial class App
             Record("Karaoke off clears both HDR and word clips",HdrRows()==0&&Sweep(off.Text)==0&&LyricTexts(off.Text).Length==2,off);
             Prefs.KaraokeHighlight=true;
             var interlude=await View("interlude",18);
-            Record("An interlude never illuminates a preview",HdrRows()==0,new{rows=HdrRows()});
+            var activeDots=VisibleTree(MusicCapsule.Body).OfType<LyricCountdownView>().Single(d=>d.Opacity>0);
+            var maskWidth=activeDots.FilledDots().Children.OfType<Microsoft.UI.Xaml.Shapes.Ellipse>().Sum(e=>e.Clip.Rect.Width);
+            Record("HDR interlude lights the filled portions of three dots, leaving previews alone",
+                HdrRows()==0&&activeDots.HdrVisible&&maskWidth>0&&maskWidth<15&&Math.Abs(maskWidth-interlude.DotFill)<.01,
+                new{rows=HdrRows(),activeDots.HdrVisible,maskWidth,interlude.DotFill});
             MusicCapsule.LyricDisplay.InspectionWhite=0;
             Prefs.HdrLyricHighlights=false;
             Record("interlude shows the next lyric and following line with three dots",
@@ -572,6 +611,22 @@ public partial class App
             MusicWindow.UpdatePosition();await Task.Delay(100);MusicWindow.UpdatePosition();
             Record("Expanded simulated HDR follows the active karaoke row",hdrHost.HdrVisible,new{hdrHost.HdrVisible});
             var savedFocus=Lines;
+            var savedTrack=Track;
+            Lines=[new(7,"A vocal",VocalEnd:13),new(23,"Following")];
+            Track=track with{Position=3};
+            MusicWindow.RenderLyrics();MusicWindow.UpdatePosition();await Task.Delay(160);MusicWindow.UpdatePosition();
+            Record("Expanded intro uses HDR for title and countdown",MusicWindow.TitleHdrVisible&&hdrHost.HdrVisible,
+                new{MusicWindow.TitleHdrVisible,hdrHost.HdrVisible});
+            Track=track with{Position=18};
+            MusicWindow.UpdatePosition();await Task.Delay(160);MusicWindow.UpdatePosition();
+            Record("Expanded interlude uses HDR for dots without lighting the title",!MusicWindow.TitleHdrVisible&&hdrHost.HdrVisible&&
+                VisibleTree(MusicWindow.Body).OfType<LyricCountdownView>().Any(d=>d.Opacity>0&&Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(d)=="间奏倒计时"&&!testDots.Contains(d)),
+                new{MusicWindow.TitleHdrVisible,hdrHost.HdrVisible});
+            Lines=[];
+            MusicWindow.RenderLyrics();MusicWindow.UpdatePosition();await Task.Delay(160);MusicWindow.UpdatePosition();
+            Record("Expanded instrumental uses only its title HDR layer",MusicWindow.TitleHdrVisible&&!hdrHost.HdrVisible,
+                new{MusicWindow.TitleHdrVisible,hdrHost.HdrVisible});
+            Track=savedTrack;
             Lines=[new(0,"Opening"),new(18,"Sung line",Translation:"译文"),new(25,"Next line")];
             MusicWindow.RenderLyrics();await Task.Delay(160);MusicWindow.UpdatePosition();
             Record("Expanded simulated HDR supports a timed line without word timing",hdrHost.HdrVisible,new{hdrHost.HdrVisible});

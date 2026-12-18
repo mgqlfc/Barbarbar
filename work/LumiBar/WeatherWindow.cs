@@ -145,7 +145,7 @@ internal sealed class WeatherWindow : SurfaceWindow
         _pageStage.Children.Add(_center);
         Grid.SetRow(_centerToggle,1);Body.Children.Add(_centerToggle);
         var searchRow=new Grid{ColumnSpacing=8};searchRow.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});searchRow.ColumnDefinitions.Add(new(){Width=GridLength.Auto});searchRow.Children.Add(_search);
-        var go=_searchGo=new Button{Content="搜索"};go.Click+=async(_,_)=>await Search();Grid.SetColumn(go,1);searchRow.Children.Add(go);_search.KeyDown+=async(_,e)=>{if(e.Key==Windows.System.VirtualKey.Enter)await Search();};
+        var go=_searchGo=new Button{Content="搜索"};Ui.CommandFeedback(go);go.Click+=async(_,_)=>await Search();Grid.SetColumn(go,1);searchRow.Children.Add(go);_search.KeyDown+=async(_,e)=>{if(e.Key==Windows.System.VirtualKey.Enter)await Search();};
         _searchArea.Children.Add(searchRow);_searchArea.Children.Add(_searchStatus);_searchArea.Children.Add(new ScrollViewer{Content=_results,MaxHeight=210,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         _search.TextChanged+=(_,_)=>
         {
@@ -210,6 +210,7 @@ internal sealed class WeatherWindow : SurfaceWindow
     {
         var button=new Button{Content=$"{(saved?"已保存":"添加")} · {city.DisplayName}",
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left};
+        Ui.CommandFeedback(button);
         ToolTipService.SetToolTip(button,city.DisplayName);
         button.Click+=(_,_)=>ConfirmCity(city);
         _results.Children.Add(button);
@@ -337,7 +338,7 @@ internal sealed class WeatherWindow : SurfaceWindow
                     Padding=new Thickness(0),MinHeight=18,VerticalAlignment=VerticalAlignment.Center};
                 ToolTipService.SetToolTip(sources,"数据来源 · "+f.Source);
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(sources,"数据来源 · "+f.Source);
-                Ui.SoftAccentHover(sources);
+                Ui.CommandFeedback(sources);
                 sources.Click+=(_,_)=>{
                     var details=Ui.Stack(8);details.Children.Add(Ui.Text(f.Source,16));
                     foreach(var note in notes)details.Children.Add(Ui.Text(note,12,.8));
@@ -389,6 +390,7 @@ internal sealed class WeatherWindow : SurfaceWindow
             var banner=new InfoBar{IsOpen=true,Severity=InfoBarSeverity.Warning,Title=title,
                 Message=$"仍在显示 {WeatherClock.Local(f.ObservedAt??new DateTimeOffset(f.Updated),zone):M/d HH:mm} 保存的天气。",IsClosable=false};
             var action=new Button{Content="重试",IsEnabled=!app.WeatherStatus.Contains("正在更新")};
+            Ui.CommandFeedback(action);
             action.Click+=async(_,_)=>await RefreshWeather();
             banner.ActionButton=action;
             _content.Children.Add(banner);
@@ -469,7 +471,7 @@ internal sealed class WeatherWindow : SurfaceWindow
             _tenDayEntry=new Button{Content="十日详报 ›",FontSize=12,Padding=new Thickness(6,2,6,2),MinHeight=24,
                 CornerRadius=new CornerRadius(8),Background=Ui.Brush(Colors.Transparent),BorderThickness=new Thickness(0),
                 HorizontalAlignment=HorizontalAlignment.Right,Opacity=.78};
-            Ui.SoftAccentHover(_tenDayEntry);_tenDayEntry.Click+=(_,_)=>SetCenter(true,2);
+            Ui.CommandFeedback(_tenDayEntry);_tenDayEntry.Click+=(_,_)=>SetCenter(true,2);
             Grid.SetColumn(_tenDayEntry,1);
             dayHeader.Children.Add(_tenDayEntry);
         }
@@ -586,7 +588,7 @@ internal sealed class WeatherWindow : SurfaceWindow
         if(showRetry)
         {
             var retry=new Button{Content="重试",Margin=new Thickness(0,4,0,0)};
-            Ui.SoftAccentHover(retry);
+            Ui.CommandFeedback(retry);
             retry.Click+=async(_,_)=>await RefreshWeather();
             panel.Children.Add(retry);
         }
@@ -873,7 +875,7 @@ internal sealed class WeatherWindow : SurfaceWindow
         var location=app.LocatedCity;var locationSelected=prefs.AutoLocateCity&&SavedCities.Same(location,prefs.City);var locationContent=Ui.Row(5);
         locationContent.Children.Add(Ui.Icon("\uE81D",12));if(location!=null){var name=Ui.Text(location.Name,12);name.TextWrapping=TextWrapping.NoWrap;locationContent.Children.Add(name);}
         var locate=new Button{Content=locationContent,Height=28,MinHeight=0,MinWidth=28,CornerRadius=new CornerRadius(14),Padding=location==null?new Thickness(0):new Thickness(10,4,10,4),BorderThickness=new Thickness(0),IsEnabled=!app.LocationBusy};
-        Ui.SelectionState(locate,locationSelected);if(!locationSelected)locate.Background=Ui.Brush(ColorHelper.FromArgb(18,145,154,180));
+        Ui.PressFeedback(locate);Ui.SelectionState(locate,locationSelected);if(!locationSelected)locate.Background=Ui.Brush(ColorHelper.FromArgb(18,145,154,180));
         ToolTipService.SetToolTip(locate,app.LocationBusy?"正在读取系统位置":location==null?"定位当前城市":$"切换到定位城市 · {location.Name}");Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(locate,location==null?"定位当前城市":$"切换到定位城市：{location.Name}");
         locate.Click+=async(_,_)=>await app.UseSystemLocation();cities.Children.Add(locate);
         if(!prefs.AutoLocateCity&&prefs.City is {} current&&!saved.Any(c=>SavedCities.Same(c,current)))saved.Insert(0,current);
@@ -882,6 +884,7 @@ internal sealed class WeatherWindow : SurfaceWindow
             var selected=!prefs.AutoLocateCity&&SavedCities.Same(city,prefs.City);var content=Ui.Row(5);
             var name=Ui.Text(city.Name,12);name.TextWrapping=TextWrapping.NoWrap;content.Children.Add(name);
             var button=new Button{Content=content,Height=28,MinHeight=0,CornerRadius=new CornerRadius(15),BorderThickness=new Thickness(0),Padding=new Thickness(10,4,10,4),Background=selected?Ui.AccentBrush(46):Ui.Brush(ColorHelper.FromArgb(18,145,154,180))};
+            Ui.CommandFeedback(button);
             if(selected){button.Resources["ButtonBackgroundPointerOver"]=Ui.AccentBrush(65);button.Resources["ButtonBackgroundPressed"]=Ui.AccentBrush(78);}
             ToolTipService.SetToolTip(button,city.DisplayName);Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,$"切换城市：{city.Name}");
             button.Click+=(_,_)=>{ConfirmCity(city);};

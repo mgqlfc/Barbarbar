@@ -26,6 +26,16 @@ internal static class DefaultSettingsTests
             File.WriteAllText(Path.Combine(folder,"settings.json"),"""{"GlassOpacity":0.88,"Glow":0.33,"AutoStart":false,"AutoLocateCity":false}""");
             var partial=Preferences.Load();
             Check(partial.GlassOpacity==.88&&partial.Glow==.33&&!partial.AutoStart&&!partial.AutoLocateCity&&partial.Gap==4&&partial.LyricsFontSize==22,"Older partial settings retain saved choices and use shipping defaults only for missing fields");
+            Check(CapsuleLyricTimeline.SongProgress(15,60,true,false,false)==.25&&
+                CapsuleLyricTimeline.SongProgress(61,60,true,false,false)==1,"Song title tracks elapsed time and clamps a late player update");
+            Check(CapsuleLyricTimeline.SongProgress(3,0,true,false,false)==null&&
+                CapsuleLyricTimeline.SongProgress(double.NaN,80,true,false,false)==null&&
+                CapsuleLyricTimeline.SongProgress(3,80,false,false,false)==null&&
+                CapsuleLyricTimeline.SongProgress(3,80,true,true,false)==null&&
+                CapsuleLyricTimeline.SongProgress(3,80,true,false,true)==null,"Song title skips missing or untrusted clocks, loading and video");
+            var introClock=new CapsuleLyricTimeline([new LyricLine(9,"A first vocal")]);
+            Check(introClock.IntroProgress(4,1,60)==.5&&introClock.IntroProgress(8,1,60)==null&&
+                introClock.IntroProgress(1,7,60)==null,"Title progress respects offsets and stops at vocals or a brief intro");
             Check(partial.KaraokeHighlight&&!partial.HdrLyricHighlights,"Existing profiles retain SDR karaoke");
             Check(LyricHdrPolicy.White(true,true,false,true,200,1000)==3.5f&&
                 LyricHdrPolicy.White(true,true,false,true,200,240)==3f,"HDR ink targets 1.4 times SDR paper white up to panel peak");

@@ -73,7 +73,7 @@ internal sealed class LyricHdrLayer : IDisposable
     private long _retry;
     internal bool Visible=>_overlay!=null;
 
-    internal void Show(SpriteVisual output,CompositionSurfaceBrush motion,CompositionLinearGradientBrush fade,
+    internal void Show(SpriteVisual output,CompositionSurfaceBrush? motion,CompositionLinearGradientBrush? fade,
         FrameworkElement source,Vector2 size,Vector2 origin,Color tint,float white,Vector2 view)
     {
 
@@ -96,17 +96,21 @@ internal sealed class LyricHdrLayer : IDisposable
                 _sample=Own(c.CreateSurfaceBrush(_glyphs));
                 _sample.Stretch=CompositionStretch.None;
                 _sample.HorizontalAlignmentRatio=0;_sample.VerticalAlignmentRatio=0;
-                _shift=Own(c.CreatePropertySet());
-                var tracking=Own(c.CreateExpressionAnimation("scroll.Offset + shift.Origin"));
-                tracking.SetReferenceParameter("shift",_shift);
-                tracking.SetReferenceParameter("scroll",motion);
-                _shift.InsertVector2("Origin",origin);
                 _origin=origin;
-                _sample.StartAnimation("Offset",tracking);
-                var faded=Own(c.CreateMaskBrush());faded.Source=_sample;faded.Mask=fade;
-                _coverage=Own(c.CreateSpriteVisual());_coverage.Brush=faded;
-                _viewport=Own(c.CreateVisualSurface());_viewport.SourceVisual=_coverage;
-                var mask=Own(c.CreateSurfaceBrush(_viewport));
+                var mask=_sample;
+                if(motion!=null&&fade!=null)
+                {
+                    _shift=Own(c.CreatePropertySet());
+                    var tracking=Own(c.CreateExpressionAnimation("scroll.Offset + shift.Origin"));
+                    tracking.SetReferenceParameter("shift",_shift);
+                    tracking.SetReferenceParameter("scroll",motion);
+                    _shift.InsertVector2("Origin",origin);
+                    _sample.StartAnimation("Offset",tracking);
+                    var faded=Own(c.CreateMaskBrush());faded.Source=_sample;faded.Mask=fade;
+                    _coverage=Own(c.CreateSpriteVisual());_coverage.Brush=faded;
+                    _viewport=Own(c.CreateVisualSurface());_viewport.SourceVisual=_coverage;
+                    mask=Own(c.CreateSurfaceBrush(_viewport));
+                }
                 var hdr=Own(c.CreateMaskBrush());hdr.Source=light;hdr.Mask=mask;
                 _overlay=Own(c.CreateSpriteVisual());_overlay.Brush=hdr;
                 _parent=output;
@@ -125,7 +129,8 @@ internal sealed class LyricHdrLayer : IDisposable
             if(_origin!=origin){_shift!.InsertVector2("Origin",origin);_origin=origin;}
             if(_overlay!.Size!=view)
             {
-                _coverage!.Size=view;_viewport!.SourceSize=view;_overlay.Size=view;
+                if(_coverage!=null){_coverage.Size=view;_viewport!.SourceSize=view;}
+                _overlay.Size=view;
             }
         }
         catch(Exception ex)

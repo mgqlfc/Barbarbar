@@ -17,6 +17,7 @@ internal sealed class MusicCapsuleContent:Grid
     private long _lastControlPointerCheck;
     private readonly AlbumAtmosphere _album;private readonly CapsulePreviewData? _preview;private Track? ContentTrack=>_preview!=null?_preview.Track:App.Instance.Track;private readonly SpectrumBackdrop _spectrum=new();private readonly Image _cover;private readonly TextBlock _title,_artist;private readonly MarqueeTitle _marquee,_artistMarquee;private readonly Grid _names=new();private readonly StackPanel _metadata=Ui.Stack(0);private readonly Button _open;private readonly Grid _row=new(){ColumnSpacing=NameColumnSpacing};private bool _lite;private byte[]? _coverBytes;private int _artworkRevision;private readonly bool _large;
     private readonly CapsuleLyricContent? _lyrics;
+    private readonly SongTitleRow _titleRow;
     private List<LyricLine>? _lyricSource;
     private (string Key,string Title,string Artist,string? Album)? _lyricTrack;
     private CapsuleLyricTimeline? _timeline;
@@ -37,7 +38,7 @@ internal sealed class MusicCapsuleContent:Grid
             titleSweep.Foreground=_lyrics.SungInk;
         }
         _marquee=new(_title,titleSweep);_artistMarquee=new(_artist);
-        _metadata.Children.Add(_marquee);_metadata.Children.Add(_artistMarquee);
+        _titleRow=new(_title,_marquee);_metadata.Children.Add(_titleRow);_metadata.Children.Add(_artistMarquee);
         _names.Children.Add(_metadata);
         if(_lyrics!=null)
         {
@@ -138,7 +139,7 @@ internal sealed class MusicCapsuleContent:Grid
         if(_lyrics==null||!IsLoaded)return;
         var app=App.Instance;
         var lines=_preview?.Lines??app.Lines;var animate=_active&&!_lite&&app.Prefs.Animations&&Ui.SystemAnimationsEnabled;
-        if(!_active||_lite||_detailVisible||!app.Prefs.CompactLyrics||ContentTrack is not {Playing:true} track||lines.Count==0)
+        if(!_active||_lite||_detailVisible||!app.Prefs.CompactLyrics||ContentTrack is not {Playing:true} track)
         {
             ClearTitleCountdown();
             ShowLyrics(false,animate);
@@ -155,24 +156,14 @@ internal sealed class MusicCapsuleContent:Grid
         }
         if(_timeline?.Read(track.LivePosition,_preview?.Offset??app.CurrentLyricsOffset,track.Duration) is not {} frame)
         {
-            ClearTitleCountdown();
-            ShowLyrics(false,animate);
+            var progress=_timeline is {HasVocals:false}&&lines.Count==0
+                ?SongTitleRow.WithoutLyrics(track,_preview==null&&app.WaitingForLyrics):null;
+            ShowTitle(track,progress,animate);
             return;
         }
         if(frame.IsIntro)
         {
-            ShowLyrics(false,animate);
-            if(frame.Countdown is {} progress)
-            {
-                _lyrics.UpdatePalette(track);
-                if(!_titleCountdown)
-                {
-                    _titleCountdown=true;
-                    _title.Foreground=_lyrics.PendingInk;
-                }
-                _marquee.SetKaraoke(0,_title.Text.Length,progress);
-            }
-            else ClearTitleCountdown();
+            ShowTitle(track,frame.Countdown,animate);
             return;
         }
 
@@ -183,12 +174,17 @@ internal sealed class MusicCapsuleContent:Grid
         ShowLyrics(true,animate);
     }
 
+    private void ShowTitle(Track track,double? progress,bool animate)
+    {
+        ShowLyrics(false,animate);
+        _titleCountdown=progress.HasValue&&App.Instance.Prefs.KaraokeHighlight;
+        if(_titleCountdown)_lyrics!.UpdatePalette(track);
+        _titleRow.Update(progress,_lyrics!.PendingInk,reserved:_hoverControls?84:0);
+    }
     private void ClearTitleCountdown()
     {
-        if(!_titleCountdown)return;
         _titleCountdown=false;
-        _marquee.ClearKaraoke();
-        _title.ClearValue(TextBlock.ForegroundProperty);
+        _titleRow.Clear();
     }
     private void ShowLyrics(bool show,bool animate)
     {

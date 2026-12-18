@@ -969,7 +969,7 @@ internal sealed class WeatherCenterView : Grid
             if(_canRetry)
             {
                 var retry=new Button{Content="刷新",FontSize=11,Padding=new Thickness(10,3,10,3),MinHeight=24,CornerRadius=new CornerRadius(12)};
-                Ui.SoftAccentHover(retry);retry.Click+=(_,_)=>_reload();
+                Ui.CommandFeedback(retry);retry.Click+=(_,_)=>_reload();
                 SetColumn(retry,1);emptyRow.Children.Add(retry);
             }
             _indexNoticeHost.Child=emptyRow;
@@ -1077,6 +1077,7 @@ internal sealed class WeatherCenterView : Grid
             SetColumn(badge,2);cell.Children.Add(badge);
             var button=new Button{Content=cell,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,
                 Padding=new Thickness(8,6,8,6),CornerRadius=new CornerRadius(9),BorderThickness=new Thickness(1)};
+            Ui.PressFeedback(button);
             Style(button,tone,false);
             ToolTipService.SetToolTip(button,$"{item.Name} · {item.Category}");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,$"{item.Name} {item.Category}");
@@ -1452,6 +1453,7 @@ internal sealed class WeatherCenterView : Grid
                 HorizontalContentAlignment=HorizontalAlignment.Center,CornerRadius=new CornerRadius(11),BorderThickness=new Thickness(0)};
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,labels[i]);
             ToolTipService.SetToolTip(button,labels[i]);
+            Ui.PressFeedback(button);
             button.Click+=(_,_)=>choose(index);result[i]=button;
             SetRow(button,i/columns);SetColumn(button,i%columns);grid.Children.Add(button);
         }

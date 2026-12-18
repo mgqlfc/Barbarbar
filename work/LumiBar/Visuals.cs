@@ -3,6 +3,7 @@ using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
@@ -30,6 +31,7 @@ internal static class Ui
     }
     internal static void SoftAccentHover(Button button)
     {
+        if(AccessibilityMode.HighContrast)return;
         button.Resources["ButtonBackgroundPointerOver"]=AccentBrush(24);button.Resources["ButtonBackgroundPressed"]=AccentBrush(38);
     }
     internal static LinearGradientBrush CoverBrush(byte alpha,ElementTheme theme)
@@ -56,8 +58,7 @@ internal static class Ui
     public static Button IconButton(string glyph,string label,RoutedEventHandler click)
     {
         var b=new Button{Content=Icon(glyph),Width=38,Height=38,Padding=new Thickness(0),Background=Brush(Colors.Transparent),BorderThickness=new Thickness(0),CornerRadius=new CornerRadius(10)};
-        SoftAccentHover(b);
-        ToolTipService.SetToolTip(b,label);Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b,label);b.Click+=click;PressFeedback(b);return b;
+        ToolTipService.SetToolTip(b,label);Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b,label);b.Click+=click;CommandFeedback(b);return b;
     }
     public static StackPanel Stack(double gap=10)=>new(){Spacing=gap};
     public static StackPanel Row(double gap=10)=>new(){Orientation=Orientation.Horizontal,Spacing=gap,VerticalAlignment=VerticalAlignment.Center};
@@ -131,21 +132,37 @@ internal static class Ui
             v.StartAnimation("Scale",expand);
         }
     }
-    public static void PressFeedback(FrameworkElement element)
+    internal static void CommandFeedback(Button button)
     {
-        element.PointerPressed+=(_,_)=>{if(App.Instance.Prefs.Animations&&SystemAnimationsEnabled)Scale(element,.97f);};
-        element.PointerReleased+=(_,_)=>Reset();
-        element.PointerExited+=(_,_)=>Reset();
-        element.PointerCaptureLost+=(_,_)=>Reset();
-        void Reset()
+        SoftAccentHover(button);
+        PressFeedback(button);
+    }
+
+    // Follow the actual ButtonBase state. It also handles Space, capture loss,
+    // cancellation and dragging out of the button without invoking the action.
+    public static void PressFeedback(ButtonBase button)
+    {
+        button.RegisterPropertyChangedCallback(ButtonBase.IsPressedProperty,static (sender,_)=>
         {
-            if(App.Instance.Prefs.Animations&&SystemAnimationsEnabled)Scale(element,1);
-            else
-            {
-                var visual=ElementCompositionPreview.GetElementVisual(element);
-                visual.StopAnimation("Scale");
-                visual.Scale=Vector3.One;
-            }
+            var current=(ButtonBase)sender;
+            ApplyPress(current,current.IsPressed);
+        });
+        button.IsEnabledChanged+=static (sender,_)=>
+        {
+            if(sender is ButtonBase {IsEnabled:false} current)ApplyPress(current,false);
+        };
+    }
+
+    internal static void ApplyPress(ButtonBase button,bool pressed)
+    {
+        if(!button.IsLoaded)return;
+        if(button.IsEnabled&&!AccessibilityMode.HighContrast&&App.Instance.Prefs.Animations&&SystemAnimationsEnabled)
+            Scale(button,pressed ? .97f : 1);
+        else
+        {
+            var visual=ElementCompositionPreview.GetElementVisual(button);
+            visual.StopAnimation("Scale");
+            visual.Scale=Vector3.One;
         }
     }
     private static void Scale(FrameworkElement e,float scale){var v=ElementCompositionPreview.GetElementVisual(e);v.CenterPoint=new Vector3((float)e.ActualWidth/2,(float)e.ActualHeight/2,0);var a=v.Compositor.CreateVector3KeyFrameAnimation();a.InsertKeyFrame(1,new Vector3(scale,scale,1));a.Duration=TimeSpan.FromMilliseconds(140);v.StartAnimation("Scale",a);}

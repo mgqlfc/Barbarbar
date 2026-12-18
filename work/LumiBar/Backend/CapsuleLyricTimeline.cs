@@ -86,6 +86,23 @@ internal sealed class CapsuleLyricTimeline
         return Math.Max(0,end-start);
     }
 
+    internal bool HasVocals=>_vocals.Length!=0;
+
+    internal static double? SongProgress(double position,double duration,bool verified,bool matching,bool video)
+    {
+        if(!verified||matching||video||!double.IsFinite(position)||!double.IsFinite(duration)||duration<=0||position<0)return null;
+        return Math.Clamp(position/duration,0,1);
+    }
+
+    internal double? IntroProgress(double position,double offset,double duration)
+    {
+        if(!HasVocals||!double.IsFinite(position)||!double.IsFinite(offset))return null;
+        var end=_vocals[0].Start-offset;
+        if(!double.IsFinite(end)||end-MinimumTitleSweepSeconds<=TimestampTolerance||
+            position>=end||double.IsFinite(duration)&&duration>0&&end>=duration)return null;
+        return Math.Clamp(position/end,0,1);
+    }
+
     internal CapsuleLyricFrame? Read(double position,double offset,double duration)
     {
         if(_lines.Length==0||!double.IsFinite(position)||!double.IsFinite(offset))return null;
@@ -97,7 +114,7 @@ internal sealed class CapsuleLyricTimeline
         {
             var end=firstVocalStart-offset;
             if(!double.IsFinite(end)||end<=0||double.IsFinite(duration)&&duration>0&&end>=duration)return null;
-            double? sweep=end-MinimumTitleSweepSeconds>TimestampTolerance?Math.Clamp(elapsed/end,0,1):null;
+            var sweep=IntroProgress(elapsed,offset,duration);
             return Frame(0,clock,duration,sweep,true);
         }
 
