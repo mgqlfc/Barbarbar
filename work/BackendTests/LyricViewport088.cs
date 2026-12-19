@@ -94,6 +94,21 @@ internal static class LyricViewport088
         check(Parts("We ran and watched golden rivers flow",20,10).Select(p=>p.Text)
             .SequenceEqual(["We ran and watched","golden rivers flow"]),
             "A connector too early to form a phrase does not block a fitting English word boundary");
+        check(Parts("Drive away it's the same,drive away it's the same",15,10).Select(p=>p.Text)
+            .SequenceEqual(["Drive away it's the same,","drive away it's the same"]),
+            "Very narrow layouts keep explicit clauses rather than leaking words across punctuation");
+        const string triple="The early light that we were expecting is on the horizon";
+        foreach(var translated in new[]{false,true})
+        {
+            var three=Parts(triple,22,5,translated);
+            check(three.Length==3&&three.All(p=>p.Text.Length<=22&&triple.Substring(p.Start,p.Text.Length)==p.Text)&&
+                string.Join(" ",three.Select(p=>p.Text))==triple,"Long English phrases combine ordinary breaks with connectors");
+        }
+        check(Parts("“"+triple+"”",22,5).Length==1&&Parts(triple,22,.6).Length==1,
+            "English fallback respects quotations and brief lines");
+        check(LyricViewport.KeepVisible(120,414,440,180,false)==260&&
+            LyricViewport.KeepVisible(140,26,440,180,true)==0&&LyricViewport.KeepVisible(20,96,440,180,false)==20,
+            "Karaoke catches up at either trailing edge without shifting a readable syllable");
         var preview=new CapsuleLyricTimeline([new(2,"Intro"),new(4,"Heading out towards the coast",
             [new(4,5,"Heading out "),new(5.4,6,"towards the coast")],6)]);
         var before=preview.Read(2.5,0,6);

@@ -5,13 +5,13 @@ using System.Text;
 namespace LumiBar;
 
 // The Windows media session does not include a tab URL. Only inspect browser chrome
-// when its selected tab can be tied to the session. The optional clock reads
+// to tie the selected or a previously verified audible tab to the session. The clock reads
 // only labelled playback sliders in a confirmed music tab, never browser history.
 internal sealed class BrowserOriginProbe
 {
     private sealed record Request(string Key,long Revision,nint Foreground,string Source,string Title,long Deadline,Evidence? Previous,bool Initial,bool Clock);
     private sealed record BrowserWindow(nint Handle,uint Pid,string Caption,bool Gecko);
-    private sealed record Evidence(BrowserWindow Window,string Source,BrowserWindowEvidence Tabs,BrowserPlaybackClock? Clock)
+    private sealed record Evidence(BrowserWindow Window,string Source,BrowserWindowEvidence Tabs,BrowserPlaybackClock? Clock,int[]? MusicTab,bool Invalidate)
     {
         internal BrowserMediaSite Site=>Tabs.Site;
     }
@@ -20,6 +20,11 @@ internal sealed class BrowserOriginProbe
     private long _revision;
     private nint _window;
     private long _retryAt;
+    internal void Reset()
+    {
+        _previous=null;_pending=null;_clock=null;_key=null;
+        _site=BrowserMediaSite.Unknown;_retryAt=0;
+    }
     private BrowserMediaSite _site;
     private bool _firstProbe;
     private Evidence? _previous;
@@ -27,6 +32,7 @@ internal sealed class BrowserOriginProbe
     private int _workers;
     private const int ProbeBudgetMs=2400;
     private const int MaxWorkers=2;
+    private const int RuntimeIdProperty=30000,OffscreenProperty=30022;
     private const int ControlTypeProperty=30003,NameProperty=30005,HasKeyboardFocusProperty=30008,
         AutomationIdProperty=30011,HelpTextProperty=30013,ItemStatusProperty=30026,ValueProperty=30045,
         IsSelectedProperty=30079,LegacyDescriptionProperty=30094,FullDescriptionProperty=30159;
@@ -35,6 +41,7 @@ internal sealed class BrowserOriginProbe
     internal BrowserMediaSite Read(string key,long revision,string source,string title,Action ready,
         bool readClock,out BrowserPlaybackClock? clock)
     {
+        if(_previous!=null&&_previous.Source!=source)_previous=null;
         if(_key!=key||_revision!=revision)
         {
             _key=key;
@@ -138,10 +145,15 @@ internal sealed class BrowserOriginProbe
         {
             var signals=string.Join(";",evidence.Select(item=>
                 $"{item.Site},title={item.Tabs.TitleMatches},tabs={item.Tabs.Tabs},audible={item.Tabs.AudibleTabs},"+
-                $"selectedAudible={item.Tabs.SelectedAudible},complete={item.Tabs.Complete}"));
+                $"selectedAudible={item.Tabs.SelectedAudible},knownTab={item.MusicTab!=null},reused={item.Tabs.VerifiedAudio},complete={item.Tabs.Complete}"));
             App.Trace("browser-origin-probe",$"windows={windows.Count} scanComplete={scanComplete} match={match} [{signals}]");
         }
-        return match<0?null:evidence[match];
+        if(match>=0)return evidence[match];
+        // A committed non-music navigation on the known tab revokes its proof
+        // even when there is no match to return for the current track.
+        if(evidence.FirstOrDefault(item=>item.Invalidate) is {} invalid)
+            return invalid with{Tabs=invalid.Tabs with{Site=BrowserMediaSite.Unknown},Clock=null,MusicTab=null};
+        return null;
     }
 
     private static bool MatchesProcess(string source,uint pid)
@@ -180,18 +192,30 @@ internal sealed class BrowserOriginProbe
             var pending=new Queue<(BrowserAutomationClient.IElement Element,int Depth,int Tab)>();
             pending.Enqueue((root,0,-1));
             var visited=0;
-            var tabs=new List<(bool Selected,bool Audible)>();
+            var tabs=new List<(bool Selected,bool Audible,BrowserAutomationClient.IElement Element)>();
             var truncated=false;
             var site=BrowserMediaSite.Unknown;
             var addressEditing=false;
+            var addressPresent=false;
             BrowserAutomationClient.IElement? document=null;
             var documents=0;
+            BrowserAutomationClient.IElement? visibleDocument=null;
+            var visibleCount=0;
             while(pending.TryDequeue(out var node)&&visited++<300)
             {
                 if(Environment.TickCount64>=request.Deadline)return null;
                 var element=node.Element;
                 var type=element.GetCurrentPropertyValue(ControlTypeProperty);
-                if(type is DocumentControl){document=element;documents++;continue;}
+                if(type is DocumentControl)
+                {
+                    document=element;documents++;
+                    if(window.Gecko&&element.GetCurrentPropertyValue(OffscreenProperty) is false)
+                    {
+                        visibleDocument=element;
+                        visibleCount++;
+                    }
+                    continue;
+                }
                 if(node.Depth>14){truncated=true;continue;}
                 var tab=node.Tab;
                 if(type is TabItemControl)
@@ -205,18 +229,20 @@ internal sealed class BrowserOriginProbe
                         BrowserMediaSites.AudioTabLabel(element.GetCurrentPropertyValue(FullDescriptionProperty) as string)||
                         BrowserMediaSites.AudioTabLabel(element.GetCurrentPropertyValue(LegacyDescriptionProperty) as string);
                     tab=tabs.Count;
-                    tabs.Add((selected,audible));
+                    tabs.Add((selected,audible,element));
                 }
                 else if(type is ButtonControl&&tab>=0&&!tabs[tab].Audible&&
                     BrowserMediaSites.AudioTabButton(element.GetCurrentPropertyValue(NameProperty) as string))
-                    tabs[tab]=(tabs[tab].Selected,true);
+                    tabs[tab]=(tabs[tab].Selected,true,tabs[tab].Element);
                 if(type is EditControl&&
                     IsAddressBar(element.GetCurrentPropertyValue(AutomationIdProperty) as string,
                         element.GetCurrentPropertyValue(NameProperty) as string))
                 {
                     if(element.GetCurrentPropertyValue(HasKeyboardFocusProperty) is false)
                     {
-                        var observed=BrowserMediaSites.FromAddress(element.GetCurrentPropertyValue(ValueProperty) as string);
+                        var address=element.GetCurrentPropertyValue(ValueProperty) as string;
+                        addressPresent|=!string.IsNullOrWhiteSpace(address);
+                        var observed=BrowserMediaSites.FromAddress(address);
                         if(observed!=BrowserMediaSite.Unknown)site=observed;
                     }
                     else addressEditing=true;
@@ -230,17 +256,52 @@ internal sealed class BrowserOriginProbe
             }
             var foreground=window.Handle==request.Foreground&&window.Handle==Native.GetForegroundWindow();
             var complete=!truncated&&visited<=300&&tabs.Count>0;
-            // Do not descend into documents during the chrome walk. The one
-            // Gecko document exposed by the browser owns the committed URL.
+            // Do not descend into documents during the chrome walk. If Gecko exposes
+            // several documents, accept only the single visible one.
             var singleSelectedTab=tabs.Count(tab=>tab.Selected)==1;
+            var onlyVisible=window.Gecko&&BrowserMediaSites.UseVisibleDocument(documents,visibleCount);
+            if(onlyVisible)document=visibleDocument;
+            var uniqueDocument=documents==1||onlyVisible;
             if(window.Gecko&&site==BrowserMediaSite.Unknown&&!addressEditing&&complete&&singleSelectedTab&&
-                documents==1&&document!=null)
+                uniqueDocument&&document!=null)
                 site=BrowserMediaSites.FromGeckoDocument(document.GetCurrentPropertyValue(ValueProperty) as string);
             var clock=request.Clock&&foreground&&titleMatches&&complete&&site==BrowserMediaSite.Music&&
-                documents==1&&document!=null&&singleSelectedTab&&
+                uniqueDocument&&document!=null&&singleSelectedTab&&
                 !tabs.Any(tab=>!tab.Selected&&tab.Audible)?ReadClock(document):null;
+            var audibleCount=tabs.Count(tab=>tab.Audible);
+            var selectedAudible=tabs.Any(tab=>tab.Selected&&tab.Audible);
+            var prior=request.Previous;
+            var sameWindow=prior!=null&&prior.Source==request.Source&&prior.Window.Handle==window.Handle&&
+                prior.Window.Pid==window.Pid;
+            var audibleId=audibleCount==1?TabId(tabs.First(t=>t.Audible).Element):null;
+            var hiddenGecko=window.Gecko&&site==BrowserMediaSite.Unknown&&
+                BrowserMediaSites.MinimizedGeckoPage(window.Gecko,IsIconic(window.Handle),addressEditing,
+                    addressPresent,documents,visibleCount);
+            var selectedId=singleSelectedTab?(selectedAudible?audibleId:TabId(tabs.First(t=>t.Selected).Element)):null;
+            var invalidate=complete&&sameWindow&&prior?.MusicTab is {} known&&selectedId!=null&&
+                known.AsSpan().SequenceEqual(selectedId)&&site!=BrowserMediaSite.Music&&
+                !addressEditing&&!hiddenGecko&&(addressPresent||window.Gecko&&uniqueDocument);
+            var verified=BrowserMediaSites.SameAudibleTab(prior?.MusicTab,audibleId,sameWindow,
+                selectedAudible,hiddenGecko,audibleCount,complete&&singleSelectedTab);
+            if(verified)
+            {
+                // A different tab owns the foreground address, title and slider.
+                site=BrowserMediaSite.Music;titleMatches=false;clock=null;
+            }
+            int[]? musicTab=null;
+            if(site==BrowserMediaSite.Music&&singleSelectedTab&&complete)
+            {
+                if(verified||selectedAudible)musicTab=audibleId;
+                else if(audibleCount==0&&titleMatches)musicTab=selectedId;
+            }
             return new(window,request.Source,new(site,titleMatches,foreground,previousMusic,tabs.Count,
-                tabs.Count(tab=>tab.Audible),tabs.Any(tab=>tab.Selected&&tab.Audible),complete),clock);
+                audibleCount,selectedAudible,complete,verified),clock,musicTab,invalidate);
+
+            static int[]? TabId(BrowserAutomationClient.IElement tab)
+            {
+                try{return tab.GetCurrentPropertyValue(RuntimeIdProperty) as int[];}
+                catch(COMException){return null;}
+            }
 
             BrowserPlaybackClock? ReadClock(BrowserAutomationClient.IElement content)
             {
@@ -296,6 +357,7 @@ internal sealed class BrowserOriginProbe
         return text.ToString();
     }
 
+    [DllImport("user32.dll")]private static extern bool IsIconic(nint window);
     [DllImport("user32.dll")]private static extern bool EnumWindows(Native.EnumProc callback,nint data);
     [DllImport("user32.dll")]private static extern uint GetWindowThreadProcessId(nint hwnd,out uint pid);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]private static extern int GetWindowText(nint hwnd,StringBuilder text,int count);

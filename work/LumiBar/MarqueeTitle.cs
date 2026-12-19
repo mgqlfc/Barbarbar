@@ -58,6 +58,8 @@ internal sealed class MarqueeTitle : Grid
     private CompositionLinearGradientBrush? _mask;
     private CompositionMaskBrush? _masked;
     private SpriteVisual? _output;
+    private readonly bool _alignToPixels;
+    private XamlRoot? _pixelRoot;
     private InsetClip? _viewportClip;
     private bool _enabled=true,_active=true,_queued,_loaded,_running,_scrollPaused;
     private double _reserved,_natural,_visibleWidth,_textHeight;
@@ -83,8 +85,9 @@ internal sealed class MarqueeTitle : Grid
     private readonly record struct LayoutKey(string Text,double Width,string? Chinese,string? Western,bool Animate,bool Follow);
     private readonly record struct ScriptRun(Run Run,int Start);
 
-    internal MarqueeTitle(TextBlock text,TextBlock? sweep=null)
+    internal MarqueeTitle(TextBlock text,TextBlock? sweep=null,bool alignToPixels=false)
     {
+        _alignToPixels=alignToPixels;
         _text=text;
         _sweep=sweep;
         _text.HorizontalAlignment=HorizontalAlignment.Left;
@@ -119,6 +122,7 @@ internal sealed class MarqueeTitle : Grid
         Unloaded+=(_,_)=>
         {
             _loaded=false;
+            StopPixelAlignment();
             _system.AnimationsEnabledChanged-=SystemMotionChanged;
             ResetTravel();
             ReleaseSurface();
@@ -161,8 +165,37 @@ internal sealed class MarqueeTitle : Grid
     {
         if(_active==active)return;
         _active=active;
-        if(!active){_hdr?.Dispose();ResetTravel();}
+        if(!active){StopPixelAlignment();_hdr?.Dispose();ResetTravel();}
         else Schedule();
+    }
+
+    private void StopPixelAlignment()
+    {
+        if(_pixelRoot==null)return;
+        LayoutUpdated-=OnLayoutUpdated;
+        _pixelRoot.Changed-=OnRootChanged;
+        _pixelRoot=null;
+    }
+
+    private void OnLayoutUpdated(object? sender,object args)=>AlignOutput();
+    private void OnRootChanged(XamlRoot sender,XamlRootChangedEventArgs args)=>AlignOutput();
+
+    internal static Vector3 PixelCorrection(Point origin,double scale)
+    {
+        if(!double.IsFinite(scale)||scale<=0||!double.IsFinite(origin.X)||!double.IsFinite(origin.Y))
+            return Vector3.Zero;
+        float Snap(double value)=>(float)(Math.Round(value*scale)/scale-value);
+        return new(Snap(origin.X),Snap(origin.Y),0);
+    }
+
+    private void AlignOutput()
+    {
+        if(_pixelRoot==null||_output==null||ActualWidth<=0||ActualHeight<=0)return;
+        // Snap the viewport and its HDR child together. The brush inside still
+        // moves at fractional positions, even when a translation scrolls slowly.
+        var origin=TransformToVisual(null).TransformPoint(new(0,0));
+        var offset=PixelCorrection(origin,_pixelRoot.RasterizationScale);
+        if(_output.Offset!=offset)_output.Offset=offset;
     }
 
     internal void SetScrollPaused(bool paused)
@@ -325,6 +358,13 @@ internal sealed class MarqueeTitle : Grid
     {
         if(!_loaded||!_active||ActualWidth<1){ResetTravel();return;}
         Build();
+        if(_alignToPixels&&_pixelRoot==null&&XamlRoot is {} root)
+        {
+            _pixelRoot=root;
+            root.Changed+=OnRootChanged;
+            LayoutUpdated+=OnLayoutUpdated;
+            AlignOutput();
+        }
         var prefs=App.Instance.Prefs;
         var animate=_enabled&&prefs.Animations&&_system.AnimationsEnabled;
         var follow=_timing is {Follow:true};
@@ -614,6 +654,10 @@ internal sealed class MarqueeTitle : Grid
             _offset+=delta;
             if(Math.Abs(target-_offset)<.025)_offset=target;
         }
+        // Soft follow may lag through a fast run of syllables. Keep the sung
+        // edge inside the readable area even when the speed limit would hide it.
+        if(LyricSeconds>0)
+            _offset=LyricViewport.KeepVisible(_offset,edge,_natural,visible,_rightToLeft);
         _previousEdge=edge;
         _lastFollowUpdate=now;
         _state!.InsertScalar("Follow",(float)_offset);

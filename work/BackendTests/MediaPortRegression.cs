@@ -95,6 +95,39 @@ internal static class MediaPortRegression
             !MediaRules.BrowserLyricsBlocked("MSEdge",PlaybackKind.Music,true,BrowserMediaSite.Music),
             "Strict mode still requires the selected audible tab's verified music URL");
         DuplicateLyricRegression.Run(check);
+        check(BrowserMediaSites.UseVisibleDocument(2,1)&&BrowserMediaSites.UseVisibleDocument(4,1)&&
+            !BrowserMediaSites.UseVisibleDocument(2,2)&&!BrowserMediaSites.UseVisibleDocument(2,0),
+            "Firefox resolves one visible page beside hidden documents and rejects ambiguity");
+        check(BrowserMediaSites.AwaitBrowserTrack("MSEdge",BrowserApplicationIds.StandardFirefoxId,false,1550,1000)&&
+            BrowserMediaSites.AwaitBrowserTrack("MSEdge","",false,2300,1000)&&
+            !BrowserMediaSites.AwaitBrowserTrack("MSEdge","",false,3500,1000)&&
+            !BrowserMediaSites.AwaitBrowserTrack("MSEdge",BrowserApplicationIds.StandardFirefoxId,true,1550,1000)&&
+            !BrowserMediaSites.AwaitBrowserTrack("MSEdge","MSEdge",false,1100,1000)&&
+            !BrowserMediaSites.AwaitBrowserTrack("cloudmusic.exe","MSEdge",false,1100,1000),
+            "Browser track gaps ignore paused competitors only during the existing metadata grace period");
+        check(BrowserMediaSites.MinimizedGeckoPage(true,true,false,false,2,0)&&
+            !BrowserMediaSites.MinimizedGeckoPage(true,false,false,false,2,0)&&
+            !BrowserMediaSites.MinimizedGeckoPage(true,true,false,true,2,0)&&
+            !BrowserMediaSites.MinimizedGeckoPage(true,true,true,false,2,0),
+            "Only a minimized Firefox window without contrary address evidence can reuse a hidden selected tab");
+        int[] tabId=[42,781,9];
+        check(BrowserMediaSites.SameAudibleTab(tabId,[42,781,9],true,false,false,1,true)&&
+            BrowserMediaSites.SameAudibleTab(tabId,[42,781,9],true,true,true,1,true),
+            "An already identified music tab can keep playing when unselected or minimized");
+        check(!BrowserMediaSites.SameAudibleTab(tabId,[42,781,8],true,false,false,1,true)&&
+            !BrowserMediaSites.SameAudibleTab(null,tabId,true,false,false,1,true)&&
+            !BrowserMediaSites.SameAudibleTab([],[],true,false,false,1,true)&&
+            !BrowserMediaSites.SameAudibleTab(tabId,tabId,false,false,false,1,true)&&
+            !BrowserMediaSites.SameAudibleTab(tabId,tabId,true,false,false,2,true)&&
+            !BrowserMediaSites.SameAudibleTab(tabId,tabId,true,false,false,1,false)&&
+            !BrowserMediaSites.SameAudibleTab(tabId,tabId,true,true,false,1,true),
+            "A new tab, different window, unconfirmed navigation or competing audio cannot borrow music proof");
+        var background=music with{SelectedAudible=false,VerifiedAudio=true};
+        check(BrowserMediaSites.PickWindow([background,silent],true)==0&&
+            BrowserMediaSites.PickWindow([background,silent],false)<0&&
+            BrowserMediaSites.PickWindow([background,video],true)<0&&
+            BrowserMediaSites.PickWindow([background,silent with{Complete=false}],true)<0,
+            "A verified background player still needs one sound source across a complete scan");
         GeckoBrowserIdentity(check);
         BrowserLibrary(check);
         check(!MediaRules.CanObserveLyrics(0,PlaybackKind.Music,false)&&!MediaRules.CanObserveLyrics(double.NaN,PlaybackKind.Music,false),"Unconfirmed timeline cannot create a zero-duration lyric entry");

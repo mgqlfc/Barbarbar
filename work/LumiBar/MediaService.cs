@@ -58,7 +58,9 @@ internal sealed class MediaService : IDisposable
     private long _lastMetadataAt;
     private readonly MediaTimelineIdentity _timelineIdentity=new();
     private MediaTimelineStatus? _lastTimelineStatus;
-    internal bool IsTimelineSettling=>_timelineIdentity.ShouldRetrySoon(Environment.TickCount64);
+    private bool _awaitingBrowserTrack;
+    internal bool IsTimelineSettling=>_timelineIdentity.ShouldRetrySoon(Environment.TickCount64)||
+        _awaitingBrowserTrack&&MediaRules.WithinMediaMetadataGrace(Environment.TickCount64,_lastMetadataAt);
     private readonly BrowserOriginProbe _browserOrigin=new();
     private readonly BrowserOriginProbe _competingBrowser=new();
     private long _browserOriginRevision;
@@ -196,6 +198,17 @@ internal sealed class MediaService : IDisposable
                 Position=lastKnown.LivePosition,PositionStamp=System.Diagnostics.Stopwatch.GetTimestamp()
             };
         }
+        if(_lastReported is {} lastBrowser&&previous!=session&&
+            BrowserMediaSites.AwaitBrowserTrack(lastBrowser.Source,source,
+                play?.PlaybackStatus==GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
+                Environment.TickCount64,_lastMetadataAt))
+        {
+            _awaitingBrowserTrack=true;
+            // Wait only for the existing metadata grace period. Never advance
+            // a disconnected clock or disregard a real playing challenger.
+            return _lastReported=lastBrowser with{Playing=false,Position=lastBrowser.LivePosition,
+                PositionStamp=System.Diagnostics.Stopwatch.GetTimestamp()};
+        }
         SelectSession(session);
         if(session==null||props==null||play==null)
         {
@@ -224,7 +237,9 @@ internal sealed class MediaService : IDisposable
         if(browserSource)
         {
             site=BrowserMediaSites.FromMetadata(props.Subtitle,props.Artist,props.AlbumTitle,props.AlbumArtist);
-            var readClock=App.Instance.Prefs.BrowserPlaybackFallback&&kind!=PlaybackKind.Video&&site!=BrowserMediaSite.Video&&
+            var video=kind==PlaybackKind.Video||site==BrowserMediaSite.Video;
+            if(video)_browserOrigin.Reset();
+            var readClock=App.Instance.Prefs.BrowserPlaybackFallback&&!video&&
                 (reported<=0||raw<0||updated.Year<2000||DateTimeOffset.UtcNow-updated>TimeSpan.FromSeconds(5));
             if((site is BrowserMediaSite.Unknown or BrowserMediaSite.MusicServiceLabel)&&kind!=PlaybackKind.Video||readClock)
             {
@@ -569,7 +584,11 @@ internal sealed class MediaService : IDisposable
     }
     private void SelectSession(GlobalSystemMediaTransportControlsSession? next)
     {
+        _awaitingBrowserTrack=false;
         if(Session==next)return;
+        _competingBrowser.Reset();
+        if(next==null||Session==null||next.SourceAppUserModelId!=_lastReported?.Source)
+            _browserOrigin.Reset();
         Interlocked.Increment(ref _browserOriginRevision);
         if(Session is {} previous)
         {

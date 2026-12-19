@@ -823,22 +823,65 @@ public partial class App
             SetWidth(false,160);
             Jump(1.3);
             await Task.Delay(350);
+            var narrowStart=Snapshot("first complete clause in a narrow capsule");
             Jump(8.5);
             await Task.Delay(260);
             var narrow=Snapshot("same lyric after narrowing until each phrase is too wide");
-            Record("a narrow capsule uses the full line instead of cutting a clause into fragments",
-                LyricTexts(narrow.Text).SequenceEqual(new[]{longMonolingual,"Back home tomorrow"})&&
+            Record("a narrow capsule retains each complete clause with its own travel time",
+                LyricTexts(narrowStart.Text).SequenceEqual(new[]{firstPhrase,followingPhrase})&&
+                LyricTexts(narrow.Text).SequenceEqual(new[]{followingPhrase,"Back home tomorrow"})&&
                 Row(narrow.Text,"original").ViewportWidth<Row(longStart.Text,"original").ViewportWidth-40&&
                 Row(narrow.Text,"original").GlyphWidth>Row(narrow.Text,"original").ViewportWidth&&
                 (!CanAnimate()||Row(narrow.Text,"original").Progress>.3),narrow);
 
             const string ChineseFallback="中间没有标点也要让这整句话完整留在原位慢慢滚动过去";
-            const string EngLead="Walking through the dark past the empty railway to";
-            const string EngTail=" the only light that still shines on the hill";
+            const string EngLead="“Walking through the dark past the empty railway to";
+            const string EngTail=" the only light that still shines on the hill”";
             const string EngFallback=EngLead+EngTail;
             Lines=[new(3,EngFallback,[new(3,8,EngLead),new(8,13,EngTail)],13,ChineseFallback),
                 new(17,"Waiting for sunrise")];
             var fallStart=await View("whole unpunctuated English and Chinese rows near their start",3.5);
+            var movingRows=VisibleTree(MusicCapsule.Body).OfType<TextBlock>()
+                .Where(t=>t.Tag as string is "capsule-original" or "capsule-secondary")
+                .Select(t=>FindMarquee(t)!).ToArray();
+            double[] scales=[1,1.25,1.5,1.65625,1.75,2,2.25,2.5,3];
+            var gridCases=from factor in scales
+                from x in new[]{-2.25,0,51,83.125}
+                from y in new[]{12.367924,28.367924,15.5,32}
+                let shift=MarqueeTitle.PixelCorrection(new(x,y),factor)
+                select new{factor,x,y,error=Math.Max(
+                    Math.Abs((x+shift.X)*factor-Math.Round(x*factor)),
+                    Math.Abs((y+shift.Y)*factor-Math.Round(y*factor)))};
+            var worst=gridCases.Max(c=>c.error);
+            Record("Both axes snap to the nearest physical pixel at integer and fractional scales",
+                worst<.0001,new{scales,count=gridCases.Count(),worst});
+            var samples=new List<(double Time,double First,double Second,double Error)>();
+            double GridError(MarqueeTitle row)
+            {
+                var pt=row.TransformToVisual(null).TransformPoint(new(0,0));
+                var offset=ElementCompositionPreview.GetElementChildVisual(row).Offset;
+                var dpi=row.XamlRoot.RasterizationScale;
+                double Residual(double v)=>Math.Abs(v*dpi-Math.Round(v*dpi));
+                return Math.Max(Residual(pt.X+offset.X),Residual(pt.Y+offset.Y));
+            }
+            var playback=System.Diagnostics.Stopwatch.StartNew();
+            while(playback.Elapsed.TotalSeconds<1.5&&movingRows.Length==2)
+            {
+                var seconds=playback.Elapsed.TotalSeconds;
+                Jump(6.75+seconds);
+                var first=ReadMarqueeTravel(movingRows[0]).Follow;
+                var second=ReadMarqueeTravel(movingRows[1]).Progress*
+                    (movingRows[1].NaturalWidth-movingRows[1].ActualWidth);
+                samples.Add((seconds,first*scale,second*scale,movingRows.Max(GridError)));
+                await Task.Delay(16);
+            }
+            bool Smooth(double[] positions)=>positions.Distinct().Count()>8&&
+                positions.Count(p=>Math.Abs(p-Math.Round(p))>.02)>5&&
+                positions.Zip(positions.Skip(1)).All(pair=>pair.Second>=pair.First-.01);
+            Record("Both lyric origins stay on device pixels while words and translation travel continuously",
+                samples.Count>10&&samples.All(f=>f.Error<.001)&&(!CanAnimate()||
+                    Smooth(samples.Select(f=>f.First).ToArray())&&Smooth(samples.Select(f=>f.Second).ToArray())),
+                new{scale,samples=samples.Select(f=>new{f.Time,f.First,f.Second,f.Error})});
             var fallEnd=await View("whole unpunctuated English and Chinese rows late in the line",11.8);
             Record("an unsplittable English original follows the sung text and the Chinese translation scrolls in place",
                 LyricTexts(fallStart.Text).SequenceEqual(new[]{EngFallback,ChineseFallback})&&
@@ -847,6 +890,34 @@ public partial class App
                 Math.Abs((Row(fallEnd.Text,"original").Top??100)-(Row(fallStart.Text,"original").Top??-100))<.5&&
                 (!CanAnimate()||Row(fallEnd.Text,"original").Follow>Row(fallStart.Text,"original").Follow+5&&
                     Row(fallEnd.Text,"secondary").Progress>Row(fallStart.Text,"secondary").Progress+.25),new{fallStart,fallEnd});
+
+            var endOfRun=Row((await View("last syllables of an indivisible phrase",12.8)).Text,"original");
+            Record("a long unsplittable run reveals its tail before the next lyric",
+                !CanAnimate()||endOfRun.GlyphWidth+8-endOfRun.Follow<=endOfRun.ViewportWidth,endOfRun);
+
+            async Task CheckEnglish(string line,double[] beats,string meaning)
+            {
+                var tokens=line.Split(' ');
+                var words=tokens.Select((t,i)=>new LyricWord(beats[i],beats[i+1],t+(i+1<tokens.Length?" ":""))).ToArray();
+                Lines=[new(beats[0],line,words,beats[^1],meaning),new(beats[^1],"A new line")];
+                var shown=new List<InspectionText>();
+                foreach(var beat in beats.SkipLast(1))
+                {
+                    var sample=await View("English phrase at word onset",beat+.015);
+                    var row=Row(sample.Text,"original");
+                    if(shown.LastOrDefault()?.Text!=row.Text)shown.Add(row);
+                }
+                var tail=Row((await View("before line change",beats[^1]-.28)).Text,"original");
+                var rewind=Row((await View("return to first phrase",beats[0]+.05)).Text,"original");
+                Record("English word breaks preserve every word and reveal the final phrase before the next line",
+                    shown.Count is 2 or 3&&string.Join(" ",shown.Select(r=>r.Text))==line&&
+                    shown.All(r=>r.GlyphWidth+8<=r.ViewportWidth)&&tail.Text==shown[^1].Text&&
+                    tail.HighlightedWidth>0&&rewind.Text==shown[0].Text,new{shown,tail,rewind});
+            }
+            await CheckEnglish("Now you're so confident you cannot recognize dawn from the shore",
+                [2.96,3.35,3.59,4.13,5,5.18,5.87,6.71,7.34,7.58,7.82,9.08],"每当晨雾从水面升起，就能看见海岸");
+            await CheckEnglish("Yet not everything that you are recalling is as it started",
+                [17.28,17.52,17.84,18.71,18.8,18.92,19.22,20.21,20.63,20.96,21.17,22.22],"有些回忆里的场景早已悄悄改变模样");
 
             const string fastWords="Letters from the window drift across the rooftops and disappear into the evening";
             const string fastMeaning="远方的灯火在窗外渐渐熄灭我们沿着寂静的河岸走过熟悉的路口走向远处的星光";
@@ -950,6 +1021,12 @@ public partial class App
             await Task.Delay(1950);
             Jump(7.5);await Task.Delay(120);
             var steadyPreview=Snapshot("unbreakable preview stays at its opening");
+            var previewErrors=VisibleTree(MusicCapsule.Body).OfType<TextBlock>()
+                .Where(t=>t.Tag as string is "capsule-original" or "capsule-secondary")
+                .Select(t=>GridError(FindMarquee(t)!)).ToArray();
+            Record("Without translation the current and upcoming lyrics both align to the screen",
+                previewErrors.Length==2&&previewErrors.All(error=>error<.001)&&
+                Row(steadyPreview.Text,"secondary").Text==ChineseFallback+"在远方",new{scale,previewErrors});
             Record("An unbreakable next lyric never auto-scrolls under a moving sung line",
                 Row(steadyPreview.Text,"secondary") is {AutoScroll:false,Follow:0,Progress:0} nextFixed&&
                 nextFixed.GlyphWidth>nextFixed.ViewportWidth&&(!CanAnimate()||Row(steadyPreview.Text,"original").Progress>.5),
@@ -967,6 +1044,11 @@ public partial class App
             var lateJp=await View("Japanese second clause resumed",11.797);
             await CaptureInspectionImage(MusicCapsule.Body,Path.Combine(Preferences.DataPath,"jp-after.png"));
             var backJp=await View("Japanese paired rewind",6.5);
+            var restored=VisibleTree(MusicCapsule.Body).OfType<TextBlock>()
+                .Where(t=>t.Tag as string is "capsule-original" or "capsule-secondary")
+                .Select(t=>GridError(FindMarquee(t)!)).ToArray();
+            Record("Static bilingual rows align after a pause, page change and rewind",
+                restored.Length==2&&restored.All(error=>error<.001),new{scale,restored});
             Record("Japanese spacing holds both first phrases until the second onset",
                 LyricTexts(holdJp.Text).SequenceEqual(new[]{jpA,zhA})&&
                 LyricTexts(onsetJp.Text).SequenceEqual(new[]{jpB,zhB}),new{holdJp,onsetJp});

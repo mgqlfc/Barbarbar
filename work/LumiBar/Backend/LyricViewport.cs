@@ -6,6 +6,14 @@ internal static class LyricViewport
     internal static bool TooFast(double overflow,double seconds)=>
         double.IsFinite(seconds)&&seconds>0&&overflow>Math.Max(1,seconds*SpeedLimit);
 
+    internal static double KeepVisible(double offset,double edge,double natural,double visible,bool rtl)
+    {
+        var overflow=Math.Max(0,natural-visible);
+        var headroom=Math.Min(36,visible*.2);
+        var limit=rtl?edge-headroom:edge+headroom-visible;
+        return Math.Clamp(rtl?Math.Min(offset,limit):Math.Max(offset,limit),0,overflow);
+    }
+
     internal static double Travel(double progress,double overflow,double seconds,bool linear)
     {
         var p=double.IsFinite(progress)?Math.Clamp(progress,0,1):0;

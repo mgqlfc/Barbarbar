@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.8.23"
+  #define AppVersion "0.8.24"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\package-" + AppVersion

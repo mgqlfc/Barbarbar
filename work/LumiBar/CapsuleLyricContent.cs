@@ -306,7 +306,7 @@ internal sealed class CapsuleLyricContent : Grid
             _original.TextWrapping=TextWrapping.NoWrap;_original.Foreground=owner._pending;_original.Tag="capsule-original";
             var sweep=Ui.Text("",originalSize);
             sweep.FontWeight=_original.FontWeight;sweep.TextWrapping=TextWrapping.NoWrap;sweep.Foreground=owner._sung;
-            _originalMarquee=new(_original,sweep);
+            _originalMarquee=new(_original,sweep,alignToPixels:true);
             _originalMarquee.SetScrollPaused(true);
             _countdown=new(false,owner._sung,owner._pending)
             {
@@ -325,7 +325,7 @@ internal sealed class CapsuleLyricContent : Grid
             _secondary.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
             _secondary.Tag="capsule-secondary";_secondary.TextWrapping=TextWrapping.NoWrap;
             _secondary.Foreground=owner._pending;
-            _secondaryMarquee=new(_secondary);
+            _secondaryMarquee=new(_secondary,alignToPixels:true);
             _secondaryMarquee.SetScrollPaused(true);
             Children.Add(_secondaryMarquee);
         }

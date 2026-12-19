@@ -3,7 +3,7 @@ namespace LumiBar;
 internal enum BrowserMediaSite { Unknown, MusicServiceLabel, Music, Video, Checking }
 
 internal readonly record struct BrowserWindowEvidence(BrowserMediaSite Site,bool TitleMatches,bool Foreground,
-    bool PreviouslyVerified,int Tabs,int AudibleTabs,bool SelectedAudible,bool Complete);
+    bool PreviouslyVerified,int Tabs,int AudibleTabs,bool SelectedAudible,bool Complete,bool VerifiedAudio=false);
 internal readonly record struct BrowserPlaybackClock(double Position,double Duration,DateTimeOffset Observed)
 {
     internal static BrowserPlaybackClock? ReadLabel(string? value,DateTimeOffset observed)
@@ -133,8 +133,28 @@ internal static class BrowserMediaSites
         "静音标签页" or "标签页静音" or "对此标签页静音" or "将此网站静音" or "將分頁設為靜音" or
         "將這個分頁靜音" or "將分頁靜音";
 
-    // The address bar always belongs to the selected tab. Treat a background
-    // audible tab as competing evidence, even when its URL is unavailable.
+    // Gecko may expose a second, hidden document alongside the actual page.
+    internal static bool UseVisibleDocument(int documents,int visibleCount)=>
+        documents>1&&visibleCount==1;
+
+    // A browser may briefly withdraw its session while switching tracks.
+    // Do not let a different, paused player steal the handoff during that gap.
+    internal static bool AwaitBrowserTrack(string previous,string next,bool nextPlaying,long now,long lastRead)=>
+        !nextPlaying&&previous!=next&&MediaRules.WithinMediaMetadataGrace(now,lastRead)&&
+        MediaRules.IsBrowser(previous);
+
+    internal static bool MinimizedGeckoPage(bool gecko,bool minimized,bool editing,bool addressPresent,
+        int documents,int visibleCount)=>gecko&&minimized&&!editing&&!addressPresent&&
+            documents>1&&visibleCount==0;
+
+    // A background tab must have its own previously verified identity. A title,
+    // browser process, or the currently selected tab's URL alone is insufficient.
+    internal static bool SameAudibleTab(int[]? confirmed,int[]? playing,bool sameWindow,
+        bool selected,bool hiddenGeckoPage,int audibleCount,bool complete)=>
+        sameWindow&&complete&&audibleCount==1&&(!selected||hiddenGeckoPage)&&
+        confirmed is {Length:>0}&&playing is {Length:>0}&&confirmed.AsSpan().SequenceEqual(playing);
+
+    // The address bar always belongs to the selected tab.
     internal static int PickWindow(IReadOnlyList<BrowserWindowEvidence> windows,bool scanComplete)
     {
         var titleMatch=-1;
@@ -146,7 +166,7 @@ internal static class BrowserMediaSites
             var window=windows[i];
             complete&=window.Complete;
             audibleTabs+=window.AudibleTabs;
-            if(window.SelectedAudible)audibleMatch=i;
+            if(window.SelectedAudible||window.VerifiedAudio)audibleMatch=i;
             if(window.TitleMatches)
             {
                 if(titleMatch!=-1)return -1;
@@ -156,7 +176,7 @@ internal static class BrowserMediaSites
         if(titleMatch>=0)
         {
             var matched=windows[titleMatch];
-            if(matched.Site!=BrowserMediaSite.Unknown&&matched.SelectedAudible)return titleMatch;
+            if(matched.Site!=BrowserMediaSite.Unknown&&matched.SelectedAudible&&!matched.VerifiedAudio)return titleMatch;
         }
         if(complete&&audibleTabs==1&&audibleMatch>=0&&windows[audibleMatch].Site!=BrowserMediaSite.Unknown)
             return audibleMatch;
