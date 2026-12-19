@@ -5,6 +5,12 @@ internal static class LibraryArtworkTests
     internal static async Task<List<string>> Run()
     {
         var results=new List<string>();void Check(bool pass,string name)=>results.Add($"{(pass?"PASS":"FAIL")} {name}");
+        Check(MediaRules.CanCheckSharedCover(new(213,true,MediaTimelineStatus.Recovered))&&
+            MediaRules.CanCheckSharedCover(new(213,true,MediaTimelineStatus.Confirmed))&&
+            !MediaRules.CanCheckSharedCover(new(213,false,MediaTimelineStatus.Recovered))&&
+            !MediaRules.CanCheckSharedCover(new(213,false,MediaTimelineStatus.Stabilizing))&&
+            !MediaRules.CanCheckSharedCover(new(0,true,MediaTimelineStatus.Recovered)),
+            "An advancing recovered clock can verify a shared cover without trusting a stale duration");
         var track=new LyricLibraryEntry("a","Song A","Artist","Album","player",180,DateTimeOffset.UtcNow);
         Check(LibraryArtworkCache.Key(track)==LibraryArtworkCache.Key(track with{Key="b",Title="Song B",Player="other",Duration=240}),"Artwork cache shares one album across songs and players");
         Check(LibraryArtworkCache.Key(track)==LibraryArtworkCache.Key(track with{Artist=" artist ",Album="  ALBUM "}),"Artwork album keys normalize harmless case and spacing differences");

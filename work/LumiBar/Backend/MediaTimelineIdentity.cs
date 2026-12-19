@@ -42,7 +42,8 @@ internal sealed class MediaTimelineIdentity
     internal bool ShouldRetrySoon(long now)=>
         _candidate!=null&&now-_candidateSince<FastRetryMs||_waiting&&now-_transitionSince<FastRetryMs;
 
-    internal MediaTimelineIdentityResult Read(bool sameSession,bool sameMetadata,MediaTimelineReading reading,long now)
+    internal MediaTimelineIdentityResult Read(bool sameSession,bool sameMetadata,MediaTimelineReading reading,long now,
+        bool recentBrowserSong=false)
     {
         if(!sameSession)Reset();
         if(!sameSession||!sameMetadata)
@@ -162,13 +163,27 @@ internal sealed class MediaTimelineIdentity
 
         // Windows delivers the timeline and metadata independently. A new
         // duration alone must not replace the outgoing title's confirmed clock.
-        if(_clockLead!=null)
+        if(_clockLead is {} leadClock)
         {
-            if(now-_candidateSince<ClockLeadHoldMs)return new(_duration,false,MediaTimelineStatus.Stabilizing);
+            // A browser can send the new title with the old position still near
+            // zero. Let a fresh restart drive display only after a second reading.
+            // Keep the lead for a late title and never commit this provisional match.
+            var displaySoon=_waiting&&_sawPreviousClock&&recentBrowserSong&&
+                reading.Playing&&sample.Position is >=0 and <=2&&
+                reading.HasPosition&&reading.Position<=3&&reading.HasClock&&
+                sample.Updated>leadClock.Outgoing.Updated&&reading.Updated>=sample.Updated;
+            var hold=displaySoon?NewTrackSettleMs:ClockLeadHoldMs;
+            if(now-_candidateSince<hold)return new(_duration,false,MediaTimelineStatus.Stabilizing);
             // A possible switch can update the display, never the outgoing lyric library entry.
             return Accept(reading,sample.Duration,MediaTimelineStatus.Recovered);
         }
         var settleFor=_duration>0?DurationOnlySettleMs:NewTrackSettleMs;
+        // Rapid skips can briefly pair a new title with exactly the previous
+        // duration, even after the position and event timestamp have reset.
+        if(recentBrowserSong&&_waiting&&sample.Position is >=0 and <=2&&
+            (SameDuration(sample.Duration,_previous.Duration)||SameDuration(sample.Duration,_previousCandidate.Duration)||
+             SameDuration(sample.Duration,_handoffFloor.Duration)))
+            settleFor=950;
         if(now-_candidateSince<settleFor)return new(_duration,false,MediaTimelineStatus.Stabilizing);
         return Accept(reading,sample.Duration,MediaTimelineStatus.Confirmed);
     }

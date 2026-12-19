@@ -50,6 +50,47 @@ internal static class DuplicateLyricRegression
         var start=new DateTimeOffset(2026,12,3,0,0,0,TimeSpan.Zero);
         MediaTimelineReading At(double duration,double position,double seconds=0)=>new(duration,position,start.AddSeconds(seconds),Playing:true);
         var gate=new MediaTimelineIdentity();
+        void BrowserSwitch()
+        {
+            gate.Read(false,false,At(313.4,0),0);
+            gate.Read(true,true,At(313.4,0),400);
+            gate.Read(true,false,At(313.4,0),6000);
+            gate.Read(true,true,At(234.52,0,6.4),6400,true);
+        }
+        BrowserSwitch();
+        check(gate.Read(true,true,At(234.52,0,6.4),6500,true).Duration==0&&
+            gate.Read(true,true,At(234.52,0,6.4),6780,true) is {Duration:234.52,UseTimeline:true,Status:MediaTimelineStatus.Recovered}&&
+            !gate.IsVerified&&!MediaRules.CanObserveLyrics(234.52,PlaybackKind.Music,false,gate.IsVerified),
+            "A newly verified browser title can display a fresh event clock without storing a guessed recording");
+        gate.Read(true,false,At(234.52,1.1,7.5),7500);
+        check(gate.Read(true,true,At(234.52,1.5,7.9),7900).Duration==234.52&&gate.IsVerified,
+            "A later title still claims the clock after a provisional browser display");
+        BrowserSwitch();
+        check(gate.Read(true,true,At(234.52,.4,6.8),6800,false).Duration==0&&
+            gate.Read(true,true,At(234.52,.4,6.8) with{Playing=false},6900,true).Duration==0,
+            "An unconfirmed page or paused browser cannot shorten the cross-song guard");
+        BrowserSwitch();
+        gate.Read(true,true,At(231.093,.2,6.7),6700,true);
+        check(gate.Read(true,true,At(231.093,.3,6.8),6800,true).Duration==0&&
+            gate.Read(true,true,At(231.093,.7,7.2),7200,true).Duration==231.093,
+            "An intermediate duration during rapid skips must settle again");
+        gate.Read(false,false,At(309.16,0),0);
+        gate.Read(true,true,At(309.16,0),400);
+        gate.Read(true,false,At(234.52,0,1),1000,true);
+        gate.Read(true,true,At(234.52,.4,1.4),1400,true);
+        gate.Read(true,true,At(199.013,0,1.6),1600,true);
+        check(gate.Read(true,true,At(199.013,.4,2),2000,true) is {Duration:234.52,UseTimeline:false}&&gate.IsVerified,
+            "A recently confirmed browser song keeps its duration if another clock beats its title");
+        gate.Read(false,false,At(156.129,0),0);
+        gate.Read(true,true,At(156.129,.1,.1),400);
+        gate.Read(true,false,At(156.129,0,.5),500,true);
+        check(gate.Read(true,true,At(156.129,.5,1),1000,true).Duration==0&&
+            gate.Read(true,true,At(231.093,0,1.1),1100,true).Duration==0&&
+            gate.Read(true,true,At(231.093,.4,1.5),1500,true).Duration==231.093&&gate.IsVerified,
+            "A Firefox fast skip cannot persist the previous duration while its replacement is still arriving");
+        gate.Read(true,false,At(231.093,0,1.6),1600,true);
+        check(gate.Read(true,true,At(231.093,0,1.6),2600,true).Duration==231.093&&gate.IsVerified,
+            "An actual same-length browser recording still confirms after the short settling period");
         var first=At(172.5,33);
         check(gate.Read(false,false,first,100).Duration==0&&gate.ShouldRetrySoon(325)&&
             gate.Read(true,true,first,460).Duration==172.5,

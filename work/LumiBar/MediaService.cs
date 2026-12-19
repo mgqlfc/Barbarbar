@@ -48,7 +48,7 @@ internal sealed class MediaService : IDisposable
     private ArtworkImage? _previousTrackArtwork;
     private CancellationTokenSource? _catalogArtworkCts;
     private byte[]? _ambiguousArtworkPixels;
-    private bool _catalogArtworkTried;
+    private string? _catalogArtworkKey;
     private readonly SemaphoreSlim _transport=new(1,1);
     private readonly object _transportState=new();
     private CancellationTokenSource? _seekCts;
@@ -56,6 +56,7 @@ internal sealed class MediaService : IDisposable
     private int _transportUsers;
     private Track? _lastReported;
     private long _lastMetadataAt;
+    private long? _browserTitleChangedAt;
     private readonly MediaTimelineIdentity _timelineIdentity=new();
     private MediaTimelineStatus? _lastTimelineStatus;
     private bool _awaitingBrowserTrack;
@@ -259,7 +260,14 @@ internal sealed class MediaService : IDisposable
             if(site==BrowserMediaSite.Video)kind=PlaybackKind.Video;
             else if((site is BrowserMediaSite.Music or BrowserMediaSite.MusicServiceLabel)&&kind==PlaybackKind.Unknown)kind=PlaybackKind.Music;
         }
-        var identity=_timelineIdentity.Read(previous==session,retained!=null,new(reported,raw,updated,playing,rate),Environment.TickCount64);
+        var now=Environment.TickCount64;
+        if(!browserSource||previous!=session||_lastReported?.Source!=source||kind==PlaybackKind.Video)
+            _browserTitleChangedAt=null;
+        else if(_lastReported.Title!=title)
+            _browserTitleChangedAt=now;
+        var recentBrowserSong=site==BrowserMediaSite.Music&&kind==PlaybackKind.Music&&
+            _browserTitleChangedAt is {} changedAt&&now-changedAt<=2500;
+        var identity=_timelineIdentity.Read(previous==session,retained!=null,new(reported,raw,updated,playing,rate),now,recentBrowserSong);
         var duration=identity.Duration;
         if(retained==null||_lastTimelineStatus!=identity.Status)
         {
@@ -312,12 +320,18 @@ internal sealed class MediaService : IDisposable
             _retryArtworkAt=Environment.TickCount64+(_artworkAttempts<4?1200:15000);
             _=LoadArtwork(coverKey,props,work,browserSource,artworkReadVersion);
         }
-        if(_ambiguousArtworkPixels!=null&&!_catalogArtworkTried&&_currentArtwork==null&&_artworkAttempts>=2&&
-            App.Instance.Prefs.AutoLyrics&&_timelineIdentity.IsVerified&&duration>0&&
+        if(_currentArtwork is {CatalogVerified:true}&&_catalogArtworkKey!=key)
+        {
+            _currentArtwork=null;
+            _artworkNeedsRefresh=true;
+        }
+        if(_ambiguousArtworkPixels!=null&&_catalogArtworkKey!=key&&_currentArtwork==null&&_artworkAttempts>=2&&
+            App.Instance.Prefs.AutoLyrics&&MediaRules.CanCheckSharedCover(identity)&&
             !string.IsNullOrWhiteSpace(artist)&&kind==PlaybackKind.Music&&site==BrowserMediaSite.Music)
         {
-            _catalogArtworkTried=true;
-            var lookup=new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            _catalogArtworkCts?.Cancel();
+            _catalogArtworkKey=key;
+            var lookup=new CancellationTokenSource(TimeSpan.FromSeconds(11));
             _catalogArtworkCts=lookup;
             _=ConfirmSharedArtwork(coverKey,new(key,title,artist,album,source,duration,DateTimeOffset.UtcNow),lookup);
         }
@@ -413,7 +427,7 @@ internal sealed class MediaService : IDisposable
     private void ResetArtworkConfirmation()
     {
         var lookup=_catalogArtworkCts;_catalogArtworkCts=null;lookup?.Cancel();
-        _ambiguousArtworkPixels=null;_catalogArtworkTried=false;
+        _ambiguousArtworkPixels=null;_catalogArtworkKey=null;
     }
 
     private async Task ConfirmSharedArtwork(string key,LyricLibraryEntry track,CancellationTokenSource work)
@@ -424,11 +438,14 @@ internal sealed class MediaService : IDisposable
             if(await OnlineLyricCatalog.FindArtwork(track,token,requireDuration:true) is not {} bytes)return;
             var artwork=await DecodeArtwork(bytes);
             token.ThrowIfCancellationRequested();
-            if(key!=_coverKey||_lastReported is not {Kind:PlaybackKind.Music,BrowserSite:BrowserMediaSite.Music,TimelineVerified:true} current||
+            if(key!=_coverKey||_lastReported is not {Kind:PlaybackKind.Music,BrowserSite:BrowserMediaSite.Music} current||
                 current.Key!=track.Key||!ReferenceEquals(_catalogArtworkCts,work)||_currentArtwork!=null||
-                !MediaRules.SameArtworkPixels(_ambiguousArtworkPixels,artwork.Pixels))return;
-            AcceptArtwork(key,artwork with{CatalogVerified=true});
-            App.Trace("media-artwork","catalog confirmed shared cover for current recording");
+                !App.Instance.Prefs.AutoLyrics||!MediaTimelineIdentity.SameDuration(current.Duration,track.Duration))return;
+            // Use the strictly matched recording's image, never the stale browser
+            // thumbnail. Keep it tied to this duration, outside the title-only cache.
+            _currentArtwork=artwork with{CatalogVerified=true};
+            App.Trace("media-artwork",MediaRules.SameArtworkPixels(_ambiguousArtworkPixels,artwork.Pixels)
+                ?"catalog confirmed shared cover for current recording":"matched recording supplied its own cover");
             Changed?.Invoke();
         }
         catch(OperationCanceledException){}

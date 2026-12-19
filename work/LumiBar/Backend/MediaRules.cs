@@ -61,6 +61,11 @@ internal static class MediaRules
     internal static bool CanObserveLyrics(double duration,PlaybackKind kind,bool browserBlocked,bool timelineVerified=true)=>
         timelineVerified&&double.IsFinite(duration)&&duration>0&&kind!=PlaybackKind.Video&&!browserBlocked;
 
+    internal static bool CanCheckSharedCover(MediaTimelineIdentityResult clock)=>
+        double.IsFinite(clock.Duration)&&clock.Duration>0&&
+        (clock.Status==MediaTimelineStatus.Confirmed||
+         clock.Status==MediaTimelineStatus.Recovered&&clock.UseTimeline);
+
     internal static bool ArtworkMatchesPreviousAlbum(byte[]? previous,byte[] incoming)=>
         previous!=null&&previous.AsSpan().SequenceEqual(incoming);
 
