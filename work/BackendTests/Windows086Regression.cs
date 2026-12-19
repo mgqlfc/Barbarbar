@@ -25,7 +25,7 @@ internal static class Windows086Regression
             var song=db.Observe("key","Orchard","Green Garden","Riverside","QQMusic",170);
             var lines=Enumerable.Range(1,40).Select(i=>new LyricLine(i*4,$"Line {i}")).ToArray();
             var wrong=new LyricCandidate(song.Title,song.Artist,song.Album,170,"QQ",lines.Select(line=>line with{
-                Translation="译文",Words=[new(line.Seconds,line.Seconds+2,line.Text)]}).ToArray(),"123");
+                Translation="译文",Words=[new(line.Seconds,line.Seconds+1,"Line "),new(line.Seconds+1,line.Seconds+2,line.Text[5..])]}).ToArray(),"123");
             var other=wrong with{CatalogId="124",Lines=lines};
             var key=LyricDecisions.Key(wrong);
             var flagged=db.Replace(song,song.SetExcluded(key,true));

@@ -39,6 +39,7 @@ if(args.Contains("--catalog-source-qa"))
         .All(source=>catalog.Any(item=>item.Source==source&&item.Lines.Any(line=>double.IsFinite(line.Seconds))))?0:1;
 }
 LyricMatchingHandoffTests.Run(Check);
+Windows0826Regression.Run(Check);
 Qa077MediaTests.Run(Check);
 Qa077WeatherTests.Run(Check);
 results.AddRange(await Qa077LibraryTests.Run());

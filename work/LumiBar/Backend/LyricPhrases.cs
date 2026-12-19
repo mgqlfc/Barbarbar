@@ -10,7 +10,7 @@ internal static partial class CapsuleLyricPages
         {"across","along","around","behind","beneath","beyond","down","from","in","into","near","on","outside","over","through","under","with","without","towards","against"};
     private static readonly HashSet<string> Incomplete=new(StringComparer.OrdinalIgnoreCase)
         {"a","an","the","of","to","at","by","my","your","our","their","his","her","some","for","this","these","those","that","i","you","we","they","he","she","it","am","is","are","was","were","be","been","have","has","will","would","could","should","can","cannot","not","don't","it's","i'm","i'll","you're","so","no"};
-    private static readonly string[] ChineseLinks={"可是","但是","于是","因为","所以","如果","虽然","直到","然后","然而","而且","却又","当我","当你","而我","而你","我们","你们","他们","她们","它们","大家","我会","我想","我在","你在","你却","我却","只要","就算","哪怕","即使","曾经","再也","从此","依然","终于","仍然","走过","穿过","望着","看着","听见","看见","沿着","回到","带着","向着"};
+    private static readonly string[] ChineseLinks={"可是","但是","于是","因为","所以","如果","虽然","直到","然后","然而","而且","却又","当我","当你","而我","而你","我们","你们","他们","她们","它们","大家","我会","我想","我在","你在","你却","我却","只要","就算","哪怕","即使","曾经","再也","从此","依然","终于","仍然","走过","穿过","望着","看着","听见","看见","沿着","回到","带着","向着","於是","因為","雖然","然後","我們","你們","他們","她們","它們","我會","你卻","我卻","曾經","從此","終於","走過","穿過","望著","看著","聽見","看見","沿著","帶著","向著"};
     private const int EnglishTailLimit=6;
     private const string OpenEnd="的得地与和把被向跟将从在为于对让却就还也很或着比到只又再而没我你他她它们";
     private const string UnfinishedBeforeSpace="的得地与和把被向跟将从在为于对让却就还也很或着比到只又再而没與將從為於對讓卻還沒著";
@@ -18,10 +18,37 @@ internal static partial class CapsuleLyricPages
     private static readonly Regex SharedToken=new(@"[0-9]+(?:[.:][0-9]+)*|[a-zA-Z]{2,}(?:['’][a-zA-Z]+)?");
     private static bool Han(char c)=>c is >= '\u3400' and <= '\u9fff';
 
+    private static bool Kana(char c)=>c is >= 'ぁ' and <= 'ゖ' or >= 'ァ' and <= 'ヺ' or >= '\uff66' and <= '\uff9d';
+    private static bool Latin(char c)=>char.IsAsciiLetter(c)||char.IsLetter(c)&&
+        c is >= '\u00c0' and <= '\u024f' or >= '\u1e00' and <= '\u1eff' or >= 'Ａ' and <= 'Ｚ' or >= 'ａ' and <= 'ｚ';
+
     // Without trustworthy boundaries, keep one complete line. Never manufacture
     // a break just because a glyph, a space or a word timestamp is available.
     internal static CapsuleLyricPage[] ForDisplay(string text,double width,double seconds,bool translation,
-        Func<string,double> measure,int[]? pauses=null,Func<string,IReadOnlySet<int>?>? tokenize=null)
+        Func<string,double> measure,int[]? pauses=null,Func<string,IReadOnlySet<int>?>? tokenize=null,
+        CapsuleWordClock? clock=null,bool canScroll=true)
+    {
+        var pages=Plan(text,width,seconds,translation,measure,pauses,tokenize,clock,canScroll);
+        if(canScroll||!double.IsFinite(width)||width<=0||text.Length is 0 or >1024||
+            pages.All(page=>measure(page.Text)<=width))return pages;
+        return StaticPages(text,width,measure,seconds,clock,text.Any(Han)?tokenize?.Invoke(text):null);
+    }
+
+    internal static double Position(int offset,int length,CapsuleWordClock? clock)=>
+        clock?.At(offset,length)??offset/(double)Math.Max(1,length);
+
+    internal static bool Readable(CapsuleLyricPage[] pages,int length,double seconds,CapsuleWordClock? clock)
+    {
+        for(var i=0;i<pages.Length&&seconds>0;i++)
+        {
+            var end=i+1<pages.Length?pages[i+1].Start:length;
+            if(seconds*(Position(end,length,clock)-Position(pages[i].Start,length,clock))<.36)return false;
+        }
+        return true;
+    }
+
+    private static CapsuleLyricPage[] Plan(string text,double width,double seconds,bool translation,
+        Func<string,double> measure,int[]? pauses,Func<string,IReadOnlySet<int>?>? tokenize,CapsuleWordClock? clock,bool canScroll)
     {
         CapsuleLyricPage[] whole=[new(0,text)];
         if(width<=0||!double.IsFinite(width)||text.Length is 0 or >1024)return whole;
@@ -29,10 +56,10 @@ internal static partial class CapsuleLyricPages
         if(length<=width||seconds is >0 and <.72)return whole;
         var fast=LyricViewport.TooFast(length-width,seconds);
         var han=text.Any(Han);
-        var english=!han&&text.Any(char.IsAsciiLetter)&&!text.Any(c=>char.IsLetter(c)&&!char.IsAsciiLetter(c));
+        var english=!han&&text.Any(Latin)&&!text.Any(c=>char.IsLetter(c)&&!Latin(c));
         // Measure the actual visible prefix in this font. A short tail can glide
         // into view, but a long held note should not force two screens to scroll.
-        if(length<width*1.55)
+        if(canScroll&&length<width*1.55)
         {
             // Round to the nearest Han cell so fractional layout and a
             // separator cannot turn roughly four characters into five.
@@ -45,15 +72,18 @@ internal static partial class CapsuleLyricPages
                 var prefix=text.Length;
                 while(prefix>0)
                 {
-                    if(char.IsAsciiLetterOrDigit(text[prefix-1])&&remaining--==0)break;
+                    if((Latin(text[prefix-1])||char.IsDigit(text[prefix-1]))&&remaining--==0)break;
                     prefix--;
                 }
                 if(prefix==0||measure(text[..prefix])<=width)return whole;
             }
         }
         var punctuated=Split(text,width,measure);
-        if(punctuated.Length is 2 or 3&&
-            (seconds<=0||punctuated.All(p=>seconds*p.Text.Length/text.Length>=.36)))return punctuated;
+        if(punctuated.Length is 2 or 3&&Readable(punctuated,text.Length,seconds,clock))return punctuated;
+        // The source can stand on its own when the translation is absent,
+        // unspaced or in the opposite order. It does not prove bilingual pairing.
+        if(!translation&&text.Any(Kana)&&text.Any(char.IsWhiteSpace)&&Phrases(text) is {} japanese&&
+            Readable(japanese,text.Length,seconds,clock))return japanese;
         // Slow Chinese originals still need readable pages. Prefer explicit
         // separators. Without them, only consider existing clause cues.
         var chinese=!translation&&text.Any(Han)&&!text.Any(c=>char.IsLetter(c)&&!Han(c));
@@ -131,7 +161,7 @@ internal static partial class CapsuleLyricPages
                 var w=scaled[b]-scaled[a]-gaps[a];
                 if(w>width)fits=false;
                 if((!spaced&&w<length/n*.52)||!CanReadAlone(text[a..b].Trim()))return;
-                if(seconds>0&&seconds*(b-a)/text.Length<.36)return;
+                if(seconds>0&&seconds*(Position(b,text.Length,clock)-Position(a,text.Length,clock))<.36)return;
                 if(a!=0)
                 {
                     if(!char.IsWhiteSpace(text[a-1]))explicitOnly=false;
@@ -159,35 +189,86 @@ internal static partial class CapsuleLyricPages
         return choice.Zip(choice.Skip(1),(a,b)=>new CapsuleLyricPage(a,text[a..b].TrimEnd())).ToArray();
     }
 
+    // Reduced motion disables the marquee. Use static, whole-word pages
+    // instead of sacrificing the last few words to an ellipsis. Fall back
+    // to a grapheme boundary only when a single token exceeds the viewport.
+    private static CapsuleLyricPage[] StaticPages(string text,double width,Func<string,double> measure,
+        double seconds,CapsuleWordClock? clock,IReadOnlySet<int>? tokens)
+    {
+        var starts=System.Globalization.StringInfo.ParseCombiningCharacters(text).Append(text.Length).ToArray();
+        var pages=new List<CapsuleLyricPage>();
+        var first=0;
+        while(first<starts.Length-1)
+        {
+            while(first<starts.Length-1&&char.IsWhiteSpace(text[starts[first]]))first++;
+            if(first>=starts.Length-1)break;
+            int lo=first+1,hi=starts.Length-1;
+            while(lo<hi)
+            {
+                var mid=(lo+hi+1)/2;
+                if(measure(text[starts[first]..starts[mid]].TrimEnd())<=width)lo=mid;
+                else hi=mid-1;
+            }
+            var last=lo;
+            if(last<starts.Length-1)
+            {
+                var best=double.PositiveInfinity;
+                var startTime=Position(starts[first],text.Length,clock);
+                // Near the end, leave enough time and space for the final word.
+                // Prefer a real segment boundary over a split inside a Han word.
+                for(var k=lo;k>first&&lo-k<48;k--)
+                {
+                    var at=starts[k];
+                    var next=text[at];
+                    var prior=text[at-1];
+                    if(Closing.Contains(next)||ClausePunctuation.Contains(next))continue;
+                    var explicitBreak=char.IsWhiteSpace(next)||char.IsWhiteSpace(prior)||ClausePunctuation.Contains(prior);
+                    if(!explicitBreak&&!Han(prior)&&!Kana(prior))continue;
+                    var cut=Position(at,text.Length,clock);
+                    double cost=(lo-k)/(double)(lo-first);
+                    if(!explicitBreak&&tokens!=null&&!tokens.Contains(at))cost+=1;
+                    if(OpenEnd.Contains(prior)||WeakStart.Contains(next))cost+=1;
+                    if(k-first<4||starts.Length-1-k<4)cost+=2;
+                    if(seconds>0&&seconds*Math.Min(cut-startTime,1-cut)<.36)cost+=4;
+                    if(cost>=best)continue;
+                    best=cost;last=k;
+                    if(cost==0)break;
+                }
+            }
+            pages.Add(new(starts[first],text[starts[first]..starts[last]].TrimEnd()));
+            first=last;
+        }
+        return pages.Count>0?pages.ToArray():[new(0,text)];
+    }
+
+    private static CapsuleLyricPage[]? Phrases(string line)
+    {
+        var chunks=Regex.Matches(line,@"\S+");
+        if(chunks.Count is <2 or >3)return null;
+        var pages=new CapsuleLyricPage[chunks.Count];
+        var depth=0;
+        for(var i=0;i<chunks.Count;i++)
+        {
+            var part=chunks[i];
+            if(!CanReadAlone(part.Value)||part.Length<line.Length*.52/chunks.Count)return null;
+            foreach(var c in part.Value)
+            {
+                if(Opening.Contains(c))depth++;
+                else if(Closing.Contains(c))depth--;
+            }
+            if(depth!=0)return null;
+            pages[i]=new(part.Index,part.Value);
+        }
+        return pages;
+    }
+
     // One or two matching spaces in Japanese and Chinese lyrics can be explicit
     // phrase markers, even when the singer holds a note right up to the next onset.
     internal static (CapsuleLyricPage[] Original,CapsuleLyricPage[] Translation)? JapaneseSpacePair(
         string text,string meaning,double seconds)
     {
-        static bool Kana(char c)=>c is >= 'ぁ' and <= 'ゖ' or >= 'ァ' and <= 'ヺ';
         if(text.Length is 0 or >1024||meaning.Length is 0 or >1024||!text.Any(Kana)||
             meaning.Any(Kana)||!meaning.Any(Han)||!text.Any(char.IsWhiteSpace)||!meaning.Any(char.IsWhiteSpace))return null;
-
-        static CapsuleLyricPage[]? Phrases(string line)
-        {
-            var chunks=Regex.Matches(line,@"\S+");
-            if(chunks.Count is <2 or >3)return null;
-            var pages=new CapsuleLyricPage[chunks.Count];
-            var depth=0;
-            for(var i=0;i<chunks.Count;i++)
-            {
-                var part=chunks[i];
-                if(!CanReadAlone(part.Value)||part.Length<line.Length*.52/chunks.Count)return null;
-                foreach(var c in part.Value)
-                {
-                    if(Opening.Contains(c))depth++;
-                    else if(Closing.Contains(c))depth--;
-                }
-                if(depth!=0)return null;
-                pages[i]=new(part.Index,part.Value);
-            }
-            return pages;
-        }
 
         if(Phrases(text) is not {} a||Phrases(meaning) is not {} b||a.Length!=b.Length||
             ConflictingOrder(text,meaning))return null;

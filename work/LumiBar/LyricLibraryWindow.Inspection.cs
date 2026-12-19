@@ -263,6 +263,7 @@ internal sealed partial class LyricLibraryWindow
                         new{grades=scores.Select(item=>new{item.Format,item.Score,item.Grade}),explanation=score?.Text});
                     await App.CaptureInspectionImage(content,Path.Combine(Preferences.DataPath,"candidate-grades.png"));
                     var flag=FindInspectionButton(content,"标错");
+                    var keyFocus=flag?.Focus(FocusState.Keyboard)==true;
                     if(flag is {IsEnabled:true})InvokeInspectionButton(flag);
                     var marked=await WaitForInspection(()=>FindInspectionButton(content,"撤销标错") is {IsEnabled:true}
                         &&!dialog.IsPrimaryButtonEnabled&&Service.Library.Find(music.Key)?.ExcludedLyrics?.Length==1);
@@ -285,12 +286,15 @@ internal sealed partial class LyricLibraryWindow
                         return false;
                     }
                     var markedVisible=marked&&await SelectionSettled();
+                    var focusAfterMark=flag?.FocusState==FocusState.Keyboard;
                     await App.CaptureInspectionImage(content,Path.Combine(Preferences.DataPath,"candidate-flag.png"));
                     if(marked)InvokeInspectionButton(FindInspectionButton(content,"撤销标错")!);
                     var undone=await WaitForInspection(()=>dialog.IsPrimaryButtonEnabled&&
                         FindInspectionButton(content,"标错") is {IsEnabled:true}&&Service.Library.Find(music.Key)?.ExcludedLyrics==null);
                     entry=Service.Library.Find(music.Key)!;
                     var restoredVisible=undone&&await SelectionSettled();
+                    Record("键盘标错和撤销后焦点留在操作按钮",keyFocus&&focusAfterMark&&flag?.FocusState==FocusState.Keyboard,
+                        new{keyFocus,focusAfterMark,focusAfterUndo=flag?.FocusState.ToString()});
                     Record("标错和撤销后重排仍能看见选中版本",markedVisible&&restoredVisible,new{markedVisible,restoredVisible});
                     Record("标错和撤销只作用于当前候选，已锁定正文与本地候选均保留",marked&&undone&&entry.Locked&&entry.HasLyrics&&
                         Service.Candidates(entry,default).Length>=3&&ScoreVisibleAboveLyrics(),new{marked,undone});
@@ -308,6 +312,11 @@ internal sealed partial class LyricLibraryWindow
                     Record("改输入后保持窗口位置，隐藏旧候选并显示搜索指引",hidesStale,
                         new{previewCount=preview.Items.Count,candidateCount=candidates.Items.Count,
                             canLock=dialog.IsPrimaryButtonEnabled,filledHeight,editHeight,hasGuidance=Guidance()!=null});
+                    if(refreshSources is {IsEnabled:true})InvokeInspectionButton(refreshSources);
+                    var changedNotice=await WaitForInspection(()=>refreshSources?.IsEnabled==true&&candidates.Items.Count>0&&
+                        InspectionTree(content).OfType<TextBlock>().Any(block=>IsVisibleInside(block,content)&&
+                        block.Text.Contains("按搜索词评分")&&block.Text.Contains("自动匹配仍用原曲信息")));
+                    Record("改用搜索词后，候选和自动匹配依据同时可见",changedNotice);
                     searchTitle.Text=originalTerms;
                     // A real click occurs after WinUI delivers the edit's TextChanged event.
                     await Task.Delay(100);
@@ -320,7 +329,7 @@ internal sealed partial class LyricLibraryWindow
                         VisibleLyricRows(preview)>=2);
                     var message=InspectionTree(content).OfType<TextBlock>().FirstOrDefault(block=>
                         AutomationProperties.GetLiveSetting(block)==AutomationLiveSetting.Polite)?.Text;
-                    Record("本地候选重新出现后扩大预览，评分仍在歌词上方",reopened,
+                    Record("本地候选重新出现后扩大预览，评分仍在歌词上方",reopened&&message?.Contains("个本地版本")==true,
                         new{height=content.ActualHeight,scoreTop=ScoreTop(),visibleRows=VisibleLyricRows(preview),
                             localReady,message,terms=searchTitle.Text,candidateCount=candidates.Items.Count});
 

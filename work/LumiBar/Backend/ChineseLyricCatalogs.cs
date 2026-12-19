@@ -14,11 +14,12 @@ internal static partial class OnlineLyricCatalog
     private static readonly Regex KugouWord=new(@"<([0-9]{1,9}),([0-9]{1,9}),[0-9]+>",RegexOptions.CultureInvariant);
     private static readonly UTF8Encoding CheckedUtf8=new(false,true);
 
-    internal static async Task<LyricCandidate[]> Netease(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token)
+    internal static async Task<LyricCandidate[]> Netease(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token,Action? detailFailed=null)
     {
         const string host="https://music.163.com";
         using var search=await Read(host+"/api/search/get/web?s="+Encode(terms.Combined(track))+"&type=1&limit=12",token,host+"/");
         if(search==null)return [];
+        CheckNeteaseResponse(search.RootElement);
         var recordings=Array(Property(search.RootElement,"result"),"songs").Take(12)
             .Select(item=>new LyricCandidate(Text(item,"name"),Names(item,"artists"),Text(Property(item,"album"),"name"),
                 Seconds(item,"duration",.001),NeteaseName,[],PositiveId(item,"id"),
@@ -29,16 +30,32 @@ internal static partial class OnlineLyricCatalog
         {
             using var detail=await Read(host+"/api/song/lyric?id="+recording.CatalogId+"&lv=-1&tv=-1&yv=-1",ct,host+"/");
             return detail==null?[]:ParseNeteaseLyrics(detail.RootElement);
-        },token);
+        },token,detailFailed);
+    }
+
+    private static void CheckNeteaseResponse(JsonElement root)
+    {
+        // An HTTP 200 can still contain a service error (for example code
+        // 405). Treat it as retryable, not as a successful empty search.
+        if(root.ValueKind!=JsonValueKind.Object||Property(root,"code").ValueKind!=JsonValueKind.Undefined&&Number(root,"code")!=200)
+            throw new HttpRequestException("网易云音乐暂时无法返回歌词。");
     }
 
     internal static LyricLine[] ParseNeteaseLyrics(JsonElement root)
     {
+        CheckNeteaseResponse(root);
         string Lyric(string name)=>Text(Property(root,name),"lyric");
         var lineTranslation=ParseLrc(Lyric("tlyric"));
         var lineLyrics=PairProviderTranslation(ParseLrc(Lyric("lrc")),lineTranslation,NeteaseName);
         var wordLines=ParseMillisecondLyrics(Lyric("yrc"),NeteaseWord,false);
-        if(wordLines.Count(LyricMatchScore.HasWordTiming)<2&&lineLyrics.Length>0)return lineLyrics;
+        var ytlrc=Lyric("ytlrc");
+        var wordTranslations=ParseMillisecondLyrics(ytlrc,NeteaseWord,false);
+        var alternateTranslations=ParseLrc(ytlrc);
+        if(wordLines.Length==0)
+        {
+            PairProviderTranslation(lineLyrics,wordTranslations,NeteaseName);
+            return PairProviderTranslation(lineLyrics,alternateTranslations,NeteaseName);
+        }
 
         // These are two timelines for the same provider recording. Plain translations
         // follow LRC times, while the original line can begin later on the YRC timeline.
@@ -61,13 +78,34 @@ internal static partial class OnlineLyricCatalog
                 .Select(row=>row.Text).Prepend(lineLyrics.FirstOrDefault()?.OpeningCredits)).Trim();
             if(credits.Length>0)wordLines[0]=wordLines[0] with{OpeningCredits=credits};
         }
-        var ytlrc=Lyric("ytlrc");
-        PairProviderTranslation(wordLines,ParseMillisecondLyrics(ytlrc,NeteaseWord,false),NeteaseName);
-        PairProviderTranslation(wordLines,ParseLrc(ytlrc),NeteaseName);
-        return lineLyrics.Length==0?PairProviderTranslation(wordLines,lineTranslation,NeteaseName):wordLines;
+        PairProviderTranslation(wordLines,wordTranslations,NeteaseName);
+        PairProviderTranslation(wordLines,alternateTranslations,NeteaseName);
+        if(lineLyrics.Length==0)return PairProviderTranslation(wordLines,lineTranslation,NeteaseName);
+
+        // An excerpt of YRC must not displace a complete LRC. Compare the
+        // amount of vocal text, not the number of line breaks. Transfer only
+        // unambiguous, in-bounds tokens, keeping the complete original clock.
+        static int Size(LyricLine[] lines)=>lines.Where(line=>!TimedLyrics.IsCredit(line.Text)&&!LyricMatchScore.IsHeader(line))
+            .Sum(line=>LyricMatchScore.Identity(line.Text).Length);
+        if(wordLines.Count(LyricMatchScore.UsableWordTiming)>=2&&Size(wordLines)>=Size(lineLyrics)*.9)return wordLines;
+        var rowsByText=lineLyrics.ToLookup(line=>LyricMatchScore.Identity(line.Text));
+        for(var i=0;i<lineLyrics.Length;i++)
+        {
+            var row=lineLyrics[i];
+            var key=LyricMatchScore.Identity(row.Text);
+            if(key.Length==0||TimedLyrics.IsCredit(row.Text))continue;
+            var matched=wordsByText[key].Where(line=>Math.Abs(row.Seconds-line.Seconds)<=1.2).Take(2).ToArray();
+            if(matched.Length!=1||rowsByText[key].Count(line=>Math.Abs(line.Seconds-matched[0].Seconds)<=1.2)!=1)continue;
+            var next=i+1<lineLyrics.Length?lineLyrics[i+1].Seconds:double.PositiveInfinity;
+            var filled=LyricTranslation.WithWordTiming(row,matched[0],next)??row;
+            lineLyrics[i]=filled.Translation==null&&matched[0].Translation!=null?
+                filled with{Translation=matched[0].Translation,TranslationSource=NeteaseName}:filled;
+        }
+        PairProviderTranslation(lineLyrics,wordTranslations,NeteaseName);
+        return PairProviderTranslation(lineLyrics,alternateTranslations,NeteaseName);
     }
 
-    internal static async Task<LyricCandidate[]> Qq(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token)
+    internal static async Task<LyricCandidate[]> Qq(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token,Action? detailFailed=null)
     {
         const string host="https://c.y.qq.com";
         const string referer="https://y.qq.com/";
@@ -86,10 +124,10 @@ internal static partial class OnlineLyricCatalog
             var root=detail.RootElement;
             return PairProviderTranslation(ParseLrc(DecodeProviderLrc(Text(root,"lyric"))),
                 ParseLrc(DecodeProviderLrc(Text(root,"trans"))),QqName);
-        },token);
+        },token,detailFailed);
     }
 
-    internal static async Task<LyricCandidate[]> Kugou(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token)
+    internal static async Task<LyricCandidate[]> Kugou(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token,Action? detailFailed=null)
     {
         const string host="https://lyrics.kugou.com";
         var duration=double.IsFinite(track.Duration)?Math.Clamp(track.Duration,0,86_400):0;
@@ -118,10 +156,10 @@ internal static partial class OnlineLyricCatalog
             }
             using var lrc=await Read(endpoint+"&fmt=lrc",ct);
             return lrc==null?[]:ParseLrc(DecodeProviderLrc(Text(lrc.RootElement,"content")));
-        },token);
+        },token,detailFailed);
     }
 
-    internal static async Task<LyricCandidate[]> Kuwo(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token)
+    internal static async Task<LyricCandidate[]> Kuwo(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token,Action? detailFailed=null)
     {
         const string host="https://www.kuwo.cn";
         using var search=await Read("https://search.kuwo.cn/r.s?all="+Encode(terms.Combined(track))+
@@ -136,7 +174,7 @@ internal static partial class OnlineLyricCatalog
         {
             using var detail=await Read(host+"/openapi/v1/www/lyric/getlyric?musicId="+recording.CatalogId,ct,host+"/");
             return detail==null?[]:ParseKuwoLyrics(Property(detail.RootElement,"data"));
-        },token);
+        },token,detailFailed);
     }
 
     internal static LyricLine[] ParseKuwoLyrics(JsonElement data)
@@ -160,7 +198,7 @@ internal static partial class OnlineLyricCatalog
     }
 
     private static async Task<LyricCandidate[]> FetchDetails(LyricLibraryEntry track,LyricSearchTerms terms,IEnumerable<LyricCandidate> recordings,
-        Func<LyricCandidate,CancellationToken,Task<LyricLine[]>> fetch,CancellationToken token)
+        Func<LyricCandidate,CancellationToken,Task<LyricLine[]>> fetch,CancellationToken token,Action? detailFailed=null)
     {
         var target=terms.Reference(track);
         var best=recordings.Where(item=>item.Title.Length>0&&item.CatalogId!=null)
@@ -170,11 +208,14 @@ internal static partial class OnlineLyricCatalog
         var results=await Task.WhenAll(best.Select(async item=>
         {
             try{return (Item:item with{Lines=await fetch(item,token)},Failed:false);}
-            catch(Exception ex) when(!token.IsCancellationRequested&&ex is
-                (HttpRequestException or JsonException or InvalidDataException or OperationCanceledException or System.Xml.XmlException))
+            catch(Exception ex) when((detailFailed!=null||!token.IsCancellationRequested)&&ex is
+                (HttpRequestException or JsonException or IOException or InvalidDataException or OperationCanceledException or System.Xml.XmlException))
             {return(Item:item,Failed:true);}
         }));
-        token.ThrowIfCancellationRequested();
+        // The catalog budget may expire after one detail already arrived.
+        // Gather checks the user's cancellation separately before publishing.
+        if(detailFailed==null)token.ThrowIfCancellationRequested();
+        if(results.Any(result=>result.Failed))detailFailed?.Invoke();
         if(results.Length>0&&results.All(result=>result.Failed))throw new HttpRequestException("暂时连不上歌词详情。");
         return results.Select(result=>result.Item).Where(item=>item.Lines.Length>0).ToArray();
     }

@@ -24,10 +24,11 @@ internal static partial class OnlineLyricCatalog
         Search(track,new LyricSearchTerms(null,null,query),token);
 
     internal static async Task<(LyricCandidate[] Items,bool PartialFailure)> Search(
-        LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token,bool includeLrclib=true)
+        LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token,bool includeLrclib=true,Action<LyricSourceBatch>? report=null)
     {
         var requested=includeLrclib?LyricSource.Catalog:LyricSource.Catalog&~LyricSource.Lrclib;
         var batch=await Query(track,terms,requested,token);
+        report?.Invoke(batch);
         if(batch.Failed==requested&&batch.Items.Length==0)throw new HttpRequestException("暂时连不上在线歌词来源。");
         return(batch.Items,batch.PartialFailure);
     }
@@ -45,31 +46,33 @@ internal static partial class OnlineLyricCatalog
                 var exact=await FindLrclib(track,ct);
                 return new(exact.Candidate==null?[]:[exact.Candidate],source,0,exact.Instrumental,exact.Mismatch);
             }
+            var failed=false;
+            void DetailFailed()=>failed=true;
             var items=await (source switch
             {
                 LyricSource.Lrclib=>Lrclib(track,search,ct),
-                LyricSource.Amll=>Amll(track,search,ct),
-                LyricSource.Netease=>Netease(track,search,ct),
-                LyricSource.Qq=>Qq(track,search,ct),
-                LyricSource.Kugou=>Kugou(track,search,ct),
-                LyricSource.Kuwo=>Kuwo(track,search,ct),
-                LyricSource.Migu=>Migu(track,search,ct),
+                LyricSource.Amll=>Amll(track,search,ct,DetailFailed),
+                LyricSource.Netease=>Netease(track,search,ct,DetailFailed),
+                LyricSource.Qq=>Qq(track,search,ct,DetailFailed),
+                LyricSource.Kugou=>Kugou(track,search,ct,DetailFailed),
+                LyricSource.Kuwo=>Kuwo(track,search,ct,DetailFailed),
+                LyricSource.Migu=>Migu(track,search,ct,DetailFailed),
                 LyricSource.Soda=>Soda(track,search,ct),
-                LyricSource.Megalobiz=>Megalobiz(track,search,ct),
+                LyricSource.Megalobiz=>Megalobiz(track,search,ct,DetailFailed),
                 _=>throw new ArgumentOutOfRangeException(nameof(source))
             });
-            return new(items,source,0);
+            return new(items,source,failed?source:LyricSource.None);
         }
         var batch=await LyricSourceSearch.Gather(track,requested,source=>ReadSource(source,terms),token,preview,allowWordTiming);
         var aliasSources=requested&(LyricSource.Netease|LyricSource.Qq|LyricSource.Lrclib);
-        if(terms.HasFields||terms.Query.Length>0||aliasSources==0||
+        if(!terms.IsOriginalQuery(track)||aliasSources==0||
             (retryAlias??LyricMatchScore.VerifiedSearchArtist(track,batch.Items)) is not {} artist)return batch;
         if(ct.IsCancellationRequested)return batch with{Failed=batch.Failed|aliasSources,Alias=artist};
 
         var alias=new LyricSearchTerms(null,artist);
         var extra=await LyricSourceSearch.Gather(track,aliasSources,source=>ReadSource(source,alias),token);
         var verified=extra.Items.Select(item=>LyricMatchScore.VerifyAliasResult(track,artist,item)).OfType<LyricCandidate>();
-        return batch with{Items=verified.Concat(batch.Items).DistinctBy(item=>(item.Source,item.CatalogId)).ToArray(),
+        return batch with{Items=LyricMatchScore.BestVersions(track,verified.Concat(batch.Items),allowWordTiming),
             Failed=batch.Failed|extra.Failed,Alias=artist};
     }
 
@@ -116,7 +119,7 @@ internal static partial class OnlineLyricCatalog
             Number(item,"duration"),"LRCLIB",lines,PositiveId(item,"id"));
     }
 
-    private static async Task<LyricCandidate[]> Amll(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token)
+    private static async Task<LyricCandidate[]> Amll(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token,Action? detailFailed=null)
     {
         var target=terms.Reference(track);
         var title=terms.Query.Length>0?terms.Query:terms.Song(track);
@@ -139,7 +142,7 @@ internal static partial class OnlineLyricCatalog
             var record=Property(detail.RootElement,"data");
             if(PositiveId(record,"id")!=candidate.CatalogId||Text(record,"lyrics") is not {Length:>0 and <=1048576} ttml)return [];
             return LyricDocument.Parse(ttml,true).Select(line=>line with{TranslationSource=line.Translation==null?null:"AMLL"}).ToArray();
-        },token);
+        },token,detailFailed);
     }
 
     private static async Task<JsonDocument?> Read(string url,CancellationToken token,string? referer=null,bool allowJsonp=false)

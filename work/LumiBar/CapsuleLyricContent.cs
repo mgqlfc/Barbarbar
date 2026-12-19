@@ -22,6 +22,7 @@ internal sealed class CapsuleLyricContent : Grid
     private string? _trackKey;
     private long _fadeStarted;
     private (Color Primary,Color Secondary,bool Dark)? _lastPalette;
+    private double _reserved;
     private readonly PagePlan _originalPages=new(),_secondaryPages=new();
 
     internal CapsuleLyricContent(double originalSize,double secondarySize)
@@ -72,15 +73,16 @@ internal sealed class CapsuleLyricContent : Grid
     {
         // The incoming layer can be collapsed until the next layout pass.
         // Both layers share one stable viewport, even during a fade or a countdown.
-        var width=MarqueeTitle.UnreservedReadableWidth(ActualWidth);
-        var (original,sameOriginalPlan)=_originalPages.Get(width,frame.Original,_current.OriginalRow,frame.LineSeconds,false,frame.Pauses);
+        var canScroll=App.Instance.Prefs.Animations&&Ui.SystemAnimationsEnabled;
+        var width=MarqueeTitle.UnreservedReadableWidth(ActualWidth-(canScroll?0:_reserved));
+        var (original,sameOriginalPlan)=_originalPages.Get(width,frame.Original,_current.OriginalRow,frame.LineSeconds,false,frame.Pauses,frame.WordClock,canScroll);
         CapsuleLyricPage[] translated=[];
         var clauseTiming=false;
         var spaced=false;
         var pivot=0d;
         if(frame.IsTranslation)
         {
-            translated=_secondaryPages.Get(width,frame.Secondary,_current.SecondaryRow,frame.TranslationSeconds,true,null).Pages;
+            translated=_secondaryPages.Get(width,frame.Secondary,_current.SecondaryRow,frame.TranslationSeconds,true,null,null,canScroll).Pages;
             if(!ReferenceEquals(_pairedOriginal,original)||!ReferenceEquals(_pairedTranslation,translated))
             {
                 _pairedOriginal=original;_pairedTranslation=translated;
@@ -90,8 +92,15 @@ internal sealed class CapsuleLyricContent : Grid
                     CapsuleLyricPages.JapaneseSpacePair(frame.Original,frame.Secondary,frame.LineSeconds);
                 _clauses=_originalPages.Fits||_inverted||_pairable?null:
                     CapsuleLyricPages.SubjectPair(frame.Original,frame.Secondary,translated);
+                if(!canScroll)
+                {
+                    if(_spacedPair is {} plan&&(!_originalPages.CanFit(plan.Original,_current.OriginalRow,width)||
+                        !_secondaryPages.CanFit(plan.Translation,_current.SecondaryRow,width)))_spacedPair=null;
+                    if(_clauses!=null&&!_originalPages.CanFit(_clauses,_current.OriginalRow,width))_clauses=null;
+                }
             }
-            if(!frame.SharedTranslation&&_spacedPair is {} pair)
+            if(!frame.SharedTranslation&&_spacedPair is {} pair&&
+                CapsuleLyricPages.Readable(pair.Original,frame.Original.Length,frame.LineSeconds,frame.WordClock))
             {
                 (original,translated)=pair;
                 spaced=true;
@@ -106,14 +115,6 @@ internal sealed class CapsuleLyricContent : Grid
                 }
             }
         }
-        // Some providers put the separator on the next word. Its first
-        // sung character starts immediately, not halfway through the note.
-        if(original.Length>1&&frame.Sweep is {} token&&token.Start<token.End)
-        {
-            var start=token.Start;
-            while(start<token.End&&char.IsWhiteSpace(frame.Original[start]))start++;
-            if(start!=token.Start)frame=frame with{Sweep=token with{Start=start}};
-        }
         var cursor=frame.Sweep is {} word
             ?word.Start+(word.End-word.Start)*word.Fraction
             :frame.LineProgress*frame.Original.Length;
@@ -121,6 +122,9 @@ internal sealed class CapsuleLyricContent : Grid
         var lookup=frame.Sweep is {Fraction:>=1} sung&&sung.End>sung.Start?Math.BitDecrement(cursor):cursor;
         var index=CapsuleLyricPages.IndexAt(original,lookup);
         var page=original[index];
+        var pageEnd=index+1<original.Length?original[index+1].Start:frame.Original.Length;
+        var pageFraction=CapsuleLyricPages.Position(pageEnd,frame.Original.Length,frame.WordClock)-
+            CapsuleLyricPages.Position(page.Start,frame.Original.Length,frame.WordClock);
         var local=original.Length==1?frame.LineProgress:Math.Clamp((cursor-page.Start)/Math.Max(1,page.Text.Length),0,1);
         var second=frame.Secondary;
         var progress=frame.TranslationProgress;
@@ -130,11 +134,11 @@ internal sealed class CapsuleLyricContent : Grid
         {
             // Preview exactly the phrase that will move to the top row.
             second=index+1<original.Length?original[index+1].Text:
-                _secondaryPages.Get(width,second,_current.OriginalRow,frame.NextSeconds,false,frame.NextPauses).Pages[0].Text;
+                _secondaryPages.Get(width,second,_current.OriginalRow,frame.NextSeconds,false,frame.NextPauses,frame.NextWordClock,canScroll).Pages[0].Text;
         }
-        else if(translated.Length>1&&!_inverted)
+        else if(translated.Length>1&&(!_inverted||!canScroll))
         {
-            paired=spaced||(!frame.SharedTranslation&&_pairable)||clauseTiming;
+            paired=spaced||(!frame.SharedTranslation&&_pairable&&!_inverted)||clauseTiming;
             var partIndex=index;
             if(!paired||clauseTiming&&index>0)
             {
@@ -156,14 +160,14 @@ internal sealed class CapsuleLyricContent : Grid
         {
             Original=page.Text,Secondary=second,Sweep=frame.Sweep is {} sweep?page.Project(sweep):null,
             LineProgress=local,TranslationProgress=progress,TranslationSeconds=seconds,
-            LineSeconds=frame.LineSeconds*page.Text.Length/Math.Max(1,frame.Original.Length),
+            LineSeconds=frame.LineSeconds*Math.Clamp(pageFraction,0,1),
             PageIndex=frame.IsTranslation&&!paired?0:index
         },changedWithinPair&&sameOriginalPlan&&page.Text!=_current.Original);
     }
 
     private sealed class PagePlan
     {
-        private (string Text,double Width,string? Chinese,string? Western,double Seconds,bool Translation,int[]? Pauses)? _key;
+        private (string Text,double Width,string? Chinese,string? Western,double Seconds,bool Translation,int[]? Pauses,CapsuleWordClock? Clock,bool CanScroll)? _key;
         private CapsuleLyricPage[] _pages=[];
         private static Windows.Data.Text.WordsSegmenter? _words;
         private static IReadOnlySet<int>? Boundaries(string text)
@@ -178,15 +182,20 @@ internal sealed class CapsuleLyricContent : Grid
         }
 
         internal bool Fits{get;private set;}
-        internal (CapsuleLyricPage[] Pages,bool Reused) Get(double width,string text,MarqueeTitle row,double seconds,bool translation,int[]? pauses)
+        internal bool CanFit(CapsuleLyricPage[] pages,MarqueeTitle row,double width)
+        {
+            var measure=row.MeasureLyricPages();
+            return pages.All(page=>measure(page.Text)<=width);
+        }
+        internal (CapsuleLyricPage[] Pages,bool Reused) Get(double width,string text,MarqueeTitle row,double seconds,bool translation,int[]? pauses,CapsuleWordClock? clock,bool canScroll)
         {
             var prefs=App.Instance.Prefs;
             if(width<=0&&_key is {} prior)width=prior.Width;
-            var key=(text,width,prefs.ChineseFontFamily,prefs.WesternFontFamily,seconds,translation,pauses);
+            var key=(text,width,prefs.ChineseFontFamily,prefs.WesternFontFamily,seconds,translation,pauses,clock,canScroll);
             if(key==_key)return (_pages,true);
             var measure=row.MeasureLyricPages();
             Fits=width>0&&measure(text)<=width;
-            _pages=CapsuleLyricPages.ForDisplay(text,width,seconds,translation,measure,pauses,Boundaries);
+            _pages=CapsuleLyricPages.ForDisplay(text,width,seconds,translation,measure,pauses,Boundaries,clock,canScroll);
             _key=key;
             return (_pages,false);
         }
@@ -271,6 +280,7 @@ internal sealed class CapsuleLyricContent : Grid
 
     internal void SetReserved(double reserved,bool animate)
     {
+        _reserved=reserved;
         _first.SetReserved(reserved,animate);
         _second.SetReserved(reserved,animate);
     }

@@ -1056,6 +1056,21 @@ public partial class App
                 Has(pauseJp.Text,"title",track.Title)&&
                 LyricTexts(lateJp.Text).SequenceEqual(new[]{jpB,zhB})&&
                 LyricTexts(backJp.Text).SequenceEqual(new[]{jpA,zhA}),new{lateJp,backJp});
+            var animationsForJp=Prefs.Animations;
+            Prefs.Animations=false;
+            var stillJpA=await View("static Japanese held syllable",8.699);
+            var stillJpB=await View("static Japanese second onset",8.70);
+            Record("Reduced motion keeps fitting Japanese and Chinese phrases on the same onset",
+                LyricTexts(stillJpA.Text).SequenceEqual(new[]{jpA,zhA})&&
+                LyricTexts(stillJpB.Text).SequenceEqual(new[]{jpB,zhB}),new{stillJpA,stillJpB});
+            lyricSurface.SetReserved(84,false);
+            var narrowJp=await View("static bilingual under transport controls",9.25);
+            lyricSurface.SetReserved(0,false);
+            var fullJp=await View("static bilingual after transport controls",9.25);
+            Record("Reduced motion adapts to transport controls and restores paired text on exit",
+                LyricTexts(narrowJp.Text).Count()==2&&
+                LyricTexts(fullJp.Text).SequenceEqual(new[]{jpB,zhB}),new{narrowJp,fullJp});
+            Prefs.Animations=animationsForJp;
             Lines=[new(3,jpA+"　"+jpB,[new(3,8.5,jpA),new(8.7,8.86,"　"+jpB[..1]),
                 new(8.86,12.314,jpB[1..])],12.314,zhA+"  "+zhB),new(12.32,"Next line")];
             var stillJp=await View("Japanese gap after completed word",8.65);

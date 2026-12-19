@@ -10,10 +10,10 @@ internal static class LyricMatchingHandoffTests
         var lines=new[]
         {
             new LyricLine(0,"作词：Artiste"),
-            new LyricLine(10,"Écoute le vent",[new(10,11,"Écoute le vent")],11,ParagraphEnd:12),
-            new LyricLine(24,"Nous longeons la rive",[new(24,25,"Nous longeons la rive")],25,"已有翻译","AMLL",26),
-            new LyricLine(39,"Fais venir le jour",[new(39,40,"Fais venir le jour")],40,ParagraphEnd:42),
-            new LyricLine(55,"N'oublie pas ce moment",[new(55,56,"N'oublie pas ce moment")],56,ParagraphEnd:58)
+            new LyricLine(10,"Écoute le vent",[new(10,10.25,"Écoute "),new(10.25,10.5,"le "),new(10.5,11,"vent")],11,ParagraphEnd:12),
+            new LyricLine(24,"Nous longeons la rive",[new(24,24.25,"Nous "),new(24.25,24.5,"longeons "),new(24.5,24.75,"la "),new(24.75,25,"rive")],25,"已有翻译","AMLL",26),
+            new LyricLine(39,"Fais venir le jour",[new(39,39.25,"Fais "),new(39.25,39.5,"venir "),new(39.5,39.75,"le "),new(39.75,40,"jour")],40,ParagraphEnd:42),
+            new LyricLine(55,"N'oublie pas ce moment",[new(55,55.25,"N'oublie "),new(55.25,55.5,"pas "),new(55.5,55.75,"ce "),new(55.75,56,"moment")],56,ParagraphEnd:58)
         };
         var primary=new LyricCandidate(track.Title,track.Artist,track.Album,null,"AMLL",lines,"1");
         var donor=new LyricCandidate(track.Title,track.Artist,"Other album",120.7,OnlineLyricCatalog.NeteaseName,
@@ -49,20 +49,23 @@ internal static class LyricMatchingHandoffTests
         var fragmented=primary with{Lines=
         [
             new(10,"Écoute",[new(10,10.4,"Écoute")],10.4,ParagraphEnd:10.5),
-            new(10.6,"le vent",[new(10.6,11,"le vent")],11,ParagraphEnd:12),
+            new(10.6,"le vent",[new(10.6,10.8,"le "),new(10.8,11,"vent")],11,ParagraphEnd:12),
             lines[2],lines[3],lines[4]
         ]};
         var joined=LyricTranslation.Fill(track,fragmented,[donor]);
-        check(joined.Length==4&&joined[0].Text=="Écoute le vent"&&joined[0].Words?.Count==3&&
+        check(joined.Length==4&&joined[0].Text=="Écoute le vent"&&joined[0].Words?.Count==4&&
             joined[0].VocalEnd==11&&joined[0].ParagraphEnd==12&&joined[0].Translation=="听风",
             "A translated clause can join adjacent timed fragments without destroying word times or paragraph end");
         var preserved=LyricTranslation.Fill(track,fragmented,[donor],preserveLineBoundaries:true);
-        check(preserved.Length==fragmented.Lines.Length&&preserved[0]==fragmented.Lines[0]&&
-            preserved[1]==fragmented.Lines[1]&&preserved[3].Translation=="天将亮"&&
-            preserved[3].Words==fragmented.Lines[3].Words&&preserved[3].Seconds==fragmented.Lines[3].Seconds,
-            "Filling an existing lyric leaves split lines and timing intact while adding aligned translations");
-        check(ReferenceEquals(LyricTranslation.Fill(track,fragmented,[firstDonor],preserveLineBoundaries:true),fragmented.Lines),
-            "A translation that would require joining existing lines does not trigger an unchanged cache write");
+        check(preserved.Length==fragmented.Lines.Length&&preserved[0].Translation=="听风"&&
+            preserved[1].Translation=="听风"&&preserved[3].Translation=="天将亮"&&
+            preserved.Select((line,i)=>line with{Translation=fragmented.Lines[i].Translation,
+                TranslationSource=fragmented.Lines[i].TranslationSource}).SequenceEqual(fragmented.Lines),
+            "A shared translation does not change split lines, timing, existing translation or word tokens");
+        var once=LyricTranslation.Fill(track,fragmented,[firstDonor],preserveLineBoundaries:true);
+        check(once[0].Translation=="听风"&&once[1].Translation=="听风"&&
+            ReferenceEquals(LyricTranslation.Fill(track,fragmented with{Lines=once},[firstDonor],preserveLineBoundaries:true),once),
+            "Refilling a shared translation does not trigger an unchanged cache write");
         var automatic=track with{Lines=lines,Source="逐字歌词 · AMLL"};
         check(LyricTranslation.Eligible(automatic)&&LyricTranslation.Eligible(automatic with{Source="LRCLIB 歌词 · 缓存"})&&
             !LyricTranslation.Eligible(automatic with{Locked=true})&&!LyricTranslation.Eligible(automatic with{ManualSource=true})&&
@@ -128,14 +131,14 @@ internal static class LyricMatchingHandoffTests
         var cachedWithGap=primary with{Source=OnlineLyricCatalog.NeteaseName,CatalogId=null,
             Lines=lines.Select((line,index)=>index==3?line with{Words=null,VocalEnd=null}:line).ToArray()};
         var freshRecording=donor with{Lines=[
-            donor.Lines[0],donor.Lines[1],new(38.7,lines[3].Text,[new(38.7,39.7,lines[3].Text)],39.7,"天将亮"),
+            donor.Lines[0],donor.Lines[1],new(38.7,lines[3].Text,lines[3].Words!.Select(w=>w with{Start=w.Start-.3,End=w.End-.3}).ToArray(),39.7,"天将亮"),
             donor.Lines[3]]};
         var patchedLines=LyricTranslation.Fill(track,cachedWithGap,[freshRecording],preserveLineBoundaries:true);
         var patchedWords=LyricTranslation.FillWordTiming(track,cachedWithGap with{Lines=patchedLines},[freshRecording]);
         check(LyricMatchScore.HasWordCoverage(cachedWithGap.Lines)&&
             LyricTranslation.HasWordTimingGaps(track with{Lines=cachedWithGap.Lines})&&
-            patchedWords[3] is {Seconds:39,Translation:"天将亮",VocalEnd:40,Words.Count:1,ParagraphEnd:42}&&
-            patchedWords[3].Words![0].Start==39&&patchedWords[3].Words![0].End==40&&patchedWords[2]==lines[2],
+            patchedWords[3] is {Seconds:39,Translation:"天将亮",VocalEnd:40,Words.Count:4,ParagraphEnd:42}&&
+            patchedWords[3].Words![0].Start==39&&patchedWords[3].Words![^1].End==40&&patchedWords[2]==lines[2],
             "A mostly timed auto cache accepts safe same-provider word and translation gap repairs while preserving other rows and line boundaries");
         var elsewhere=cachedWithGap with{CatalogId="different"};
         check(ReferenceEquals(LyricTranslation.Fill(track,elsewhere,[freshRecording]),cachedWithGap.Lines)&&
@@ -276,7 +279,7 @@ internal static class LyricMatchingHandoffTests
         var splitUpgrade=LyricMatchScore.PickCachedUpgrade(legacy with{Lines=donor.Lines},
             [fragmented with{Lines=joined}],true,review:true);
         check(splitUpgrade is {Lines.Length:4}&&splitUpgrade.Lines[0].Translation=="听风"&&
-            splitUpgrade.Lines[0].Words?.Count==3&&
+            splitUpgrade.Lines[0].Words?.Count==4&&
             LyricTranslation.HasTranslationCoverage(legacy,donor.Lines,splitUpgrade),
             "Optional translation enrichment across verified fragments keeps a qualified word upgrade eligible");
         var interleaved=fragmented with{Lines=fragmented.Lines.Select((line,i)=>i==0?

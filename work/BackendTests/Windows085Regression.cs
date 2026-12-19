@@ -29,7 +29,7 @@ internal static class Windows085Regression
             !Keep("unknown",PlaybackKind.Unknown,default,BrowserMediaSite.Video),"085 don't pin arbitrary players or videos");
         var track=new LyricLibraryEntry("test","Orchard","Green Garden","Riverside","QQMusic",170,now);
         LyricLine[] Cue(int count)=>Enumerable.Range(1,40).Select(i=>new LyricLine(i*4,$"Line {i}",
-            i<=count?[new(i*4,i*4+2,$"Line {i}")]:null)).ToArray();
+            i<=count?[new(i*4,i*4+1,"Line "),new(i*4+1,i*4+2,$"{i}")]:null)).ToArray();
         var candidate=new LyricCandidate(track.Title,track.Artist,track.Album,170,"QQ",Cue(24));
         foreach(var pair in new[]{("Radio Edit","Remix"),("Sped Up","Slowed"),("加速版","慢速版"),("TV Size","Extended Mix")})
             check(!LyricMatchScore.SameVersion(track with{Album=pair.Item1},candidate with{Album=pair.Item2}),"085 distinguish "+pair.Item1);

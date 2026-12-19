@@ -12,7 +12,7 @@ internal static class Windows087SourceRegression
         var plain=new LyricCandidate(track.Title,track.Artist,track.Album,track.Duration,"LRCLIB",lines,"100");
         var timed=plain with{Source=OnlineLyricCatalog.NeteaseName,CatalogId="101",
             Lines=lines.Select(line=>line with{Translation="译 "+line.Text,
-                Words=[new(line.Seconds,line.Seconds+1,line.Text)]}).ToArray()};
+                Words=[new(line.Seconds,line.Seconds+.5,"Verse "),new(line.Seconds+.5,line.Seconds+1,line.Text[6..])]}).ToArray()};
         var slow=new TaskCompletionSource<LyricSourceBatch>(TaskCreationOptions.RunContinuationsAsynchronously);
         var previews=new List<LyricCandidate>();
         var batchTask=LyricSourceSearch.Gather(track,LyricSource.Exact|LyricSource.Qq|LyricSource.Netease,

@@ -9,7 +9,7 @@ internal static partial class OnlineLyricCatalog
 {
     internal const string MiguName="咪咕音乐",SodaName="汽水音乐",MegalobizName="Megalobiz";
 
-    internal static async Task<LyricCandidate[]> Megalobiz(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token)
+    internal static async Task<LyricCandidate[]> Megalobiz(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token,Action? detailFailed=null)
     {
         const string api="https://api.megalobiz.com/api/public/v1";
         var query=terms.Query.Length>0?terms.Query:terms.Song(track);
@@ -25,10 +25,10 @@ internal static partial class OnlineLyricCatalog
             using var request=new HttpRequestMessage(HttpMethod.Get,$"{api}/lrc/{song.CatalogId}?format=lrc");
             var lines=ParseLrc(await LyricText(request,ct));
             return lines.Length<=3&&lines.Any(line=>line.Text.Count(ch=>ch=='\n')>=7)?[]:lines;
-        },token);
+        },token,detailFailed);
     }
 
-    internal static async Task<LyricCandidate[]> Migu(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token)
+    internal static async Task<LyricCandidate[]> Migu(LyricLibraryEntry track,LyricSearchTerms terms,CancellationToken token,Action? detailFailed=null)
     {
         const string referer="https://m.music.migu.cn/";
         const string endpoint="https://pd.musicapp.migu.cn/MIGUM2.0/v1.0/content/search_all.do";
@@ -48,7 +48,7 @@ internal static partial class OnlineLyricCatalog
             await Task.WhenAll(original,translation);
             var lines=ParseLrc(await original);
             return PairProviderTranslation(lines,await translation??[],MiguName);
-        },token);
+        },token,detailFailed);
     }
 
     private static double? MiguDuration(JsonElement song)

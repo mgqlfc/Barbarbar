@@ -17,6 +17,14 @@ internal sealed record LyricSourceBatch(LyricCandidate[] Items,LyricSource Reque
     bool Instrumental=false,bool Mismatch=false,string? Alias=null)
 {
     internal bool PartialFailure=>Failed!=LyricSource.None;
+    internal string[] FailedNames=>new (LyricSource Mask,string Name)[]
+    {
+        (LyricSource.Netease,OnlineLyricCatalog.NeteaseName),(LyricSource.Kugou,OnlineLyricCatalog.KugouName),
+        (LyricSource.Qq,OnlineLyricCatalog.QqName),(LyricSource.Kuwo,OnlineLyricCatalog.KuwoName),
+        (LyricSource.Lrclib|LyricSource.Exact,"LRCLIB"),(LyricSource.Amll,"AMLL"),
+        (LyricSource.Migu,OnlineLyricCatalog.MiguName),(LyricSource.Soda,OnlineLyricCatalog.SodaName),
+        (LyricSource.Megalobiz,OnlineLyricCatalog.MegalobizName)
+    }.Where(item=>(Failed&item.Mask)!=0).Select(item=>item.Name).ToArray();
 }
 
 internal static class LyricSourceSearch
@@ -34,8 +42,7 @@ internal static class LyricSourceSearch
         if(!preserveTiming&&LyricMatchScore.NeedsAutomaticReview(entry))return LyricSource.Catalog;
         var sources=LyricSource.None;
         if(WantsWords(entry,allowWordTiming,preserveTiming))sources|=LyricSource.Words;
-        if(entry.Lines!.Any(line=>double.IsFinite(line.Seconds)&&!TimedLyrics.IsCredit(line.Text)&&
-            !LyricMatchScore.IsHeader(line)&&string.IsNullOrWhiteSpace(line.Translation)))
+        if(entry.Lines!.Any(LyricMatchScore.NeedsTranslation))
             sources|=LyricSource.Translation;
         return sources;
     }
@@ -50,6 +57,8 @@ internal static class LyricSourceSearch
     internal static LyricLibraryEntry Enrich(LyricLibraryEntry entry,LyricCandidate[] catalog,bool partialFailure,
         bool allowWordTiming,bool preserveTiming)
     {
+        if(!LyricTranslation.Eligible(entry))return entry;
+        catalog=LyricMatchScore.BestVersions(entry,catalog,allowWordTiming);
         var source=OnlineLyricCatalog.SourceName(entry.Source!)??entry.Source!;
         var original=new LyricCandidate(entry.Title,entry.Artist,entry.Album,entry.Duration,source,entry.Lines!,SavedKey:entry.Adoption?.Key);
         var review=!preserveTiming&&LyricMatchScore.NeedsAutomaticReview(entry);
@@ -64,11 +73,13 @@ internal static class LyricSourceSearch
         if(allowWordTiming&&!preserveTiming)
             lines=LyricTranslation.FillWordTiming(entry,(better??original) with{Lines=lines},catalog.Append(original));
         var reviewed=review&&(!partialFailure||better!=null);
+        var gainedWords=better==null&&!preserveTiming&&allowWordTiming&&
+            !LyricMatchScore.HasWordCoverage(original.Lines)&&LyricMatchScore.HasWordCoverage(lines);
         return entry with
         {
             Lines=lines,
             Adoption=better==null?entry.Adoption:LyricAdoption.Capture(entry,better),
-            Source=better==null?entry.Source:Status(better with{Lines=lines}),
+            Source=better!=null?Status(better with{Lines=lines}):gainedWords?Status(original with{Lines=lines}):entry.Source,
             AutomaticMatchingRestored=better==null&&entry.AutomaticMatchingRestored,
             AutomaticMatchRevision=reviewed?LyricMatchScore.AutomaticMatchRevision:entry.AutomaticMatchRevision
         };

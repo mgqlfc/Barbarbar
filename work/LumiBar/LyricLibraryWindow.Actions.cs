@@ -98,6 +98,8 @@ internal sealed partial class LyricLibraryWindow
         var openedOffset=Owner.OffsetRevision(track.Key);
         try
         {
+            var allowWordTiming=Owner.Prefs.AutoWordLyrics;
+            var originalSearch=false;
             var root=new Grid{RowSpacing=6};
             for(var row=0;row<3;row++)root.RowDefinitions.Add(new(){Height=GridLength.Auto});
             root.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
@@ -194,7 +196,9 @@ internal sealed partial class LyricLibraryWindow
                 dialog.Resources["ButtonBackgroundPressed"]=Ui.AccentBrush(64);
             }
             dialog.SecondaryButtonText="导入文件";
-            const string scoreGuide="综合评分满分 100。歌曲匹配 60 分，逐行同步 20 分，逐字覆盖 19 分，译文覆盖 1 分。\n歌曲和时间轴通过核对后计入同步与译文。分数显示为整数，同分时按未取整的分数排序。";
+            var scoreGuide=allowWordTiming
+                ?"综合评分满分 100。歌曲匹配 60 分，逐行同步 20 分，逐字覆盖 19 分，译文覆盖 1 分。\n时间轴过短或整句只有一个时间点时会扣分。同分时按未取整的分数排序。"
+                :"已关闭自动补逐字歌词。歌曲、逐行和译文按 60∶20∶1 折算成百分制，同分时按未取整的分数排序。";
             ToolTipService.SetToolTip(status,scoreGuide);
             dialog.IsPrimaryButtonEnabled=false;
             LyricCandidate[] candidates=[];
@@ -228,7 +232,7 @@ internal sealed partial class LyricLibraryWindow
                 autoMatch.IsEnabled=canRestore||CanAutoApply();
                 var help=canRestore?"保留当前歌词，解除锁定和手动选择。":
                     temporary?"先保存这首歌，再自动匹配。":
-                    autoMatch.IsEnabled?"重新查找并选用评分最高的歌词":
+                    autoMatch.IsEnabled?"按原曲信息自动匹配。有现用歌词时，只选评分更高、时间轴一致的版本。":
                     TrackLyricTiming.Get(Owner.Prefs.LyricsOffsets,track.Key)!=0?"先将歌词偏移归零，或手动选版本。":
                     track.Instrumental?"先取消纯音乐标记，或手动选版本。":"先恢复已删除的歌曲。";
                 ToolTipService.SetToolTip(autoMatch,help);
@@ -236,14 +240,15 @@ internal sealed partial class LyricLibraryWindow
             }
             void BindResults(LyricLibraryEntry reference,LyricCandidate[] found)
             {
-                var recommended=LyricMatchScore.PickAutomatic(reference,
-                    found.Where(x=>!LyricLocalVersions.IsCurrent(track,x)&&!track.Excludes(x)),Owner.Prefs.AutoWordLyrics);
+                var recommended=originalSearch&&CanAutoApply()
+                    ?LyricMatchScore.SelectBest(track,found.Where(item=>item.OriginalLines!=null).ToArray(),allowWordTiming)
+                    :null;
                 list.ItemsSource=found.Select(candidate=>
                 {
-                    var rating=LyricMatchScore.DisplayRating(track,reference,candidate);
+                    var rating=LyricMatchScore.DisplayRating(track,reference,candidate,allowWordTiming);
                     var synced=candidate.Lines.Any(line=>double.IsFinite(line.Seconds));
                     var timing=LyricMatchScore.HasWordCoverage(candidate.Lines)?"逐字":synced?"逐行":"纯文本";
-                    var translated=candidate.Lines.Any(line=>!string.IsNullOrWhiteSpace(line.Translation));
+                    var translated=candidate.Lines.Any(LyricMatchScore.ValidTranslation);
                     var current=LyricLocalVersions.IsCurrent(track,candidate);
                     var label=track.Excludes(candidate)?"已标错":current?"现用版":ReferenceEquals(candidate,recommended)?"推荐":rating?.Notice!=null?"待核对":"综合分";
                     return new CandidateRow(track.Excludes(candidate)?"—":rating?.Points.ToString()??"—",label,candidate.Title,
@@ -259,6 +264,8 @@ internal sealed partial class LyricLibraryWindow
                 using var request=new CancellationTokenSource();
                 activeSearch=request;
                 var terms=new LyricSearchTerms(title.Text.Trim(),artist.Text.Trim());
+                LyricSourceBatch? report=null;
+                ToolTipService.SetToolTip(status,scoreGuide);
                 resultsCurrent=false;
                 dialog.IsPrimaryButtonEnabled=false;
                 loading.Visibility=Visibility.Visible;
@@ -286,17 +293,35 @@ internal sealed partial class LyricLibraryWindow
                     var search=App.FrontendBackend?_candidateSearchInspection:null;
                     var (found,partial)=await Task.Run(()=>search!=null
                         ?search(track,terms,remote,request.Token)
-                        :Service.SearchCandidates(track,terms,remote,request.Token,exactRecording:remote),request.Token);
+                        :Service.SearchCandidates(track,terms,remote,request.Token,exactRecording:remote,allowWordTiming:allowWordTiming,report:batch=>report=batch),request.Token);
                     if(activeSearch!=request||request.IsCancellationRequested)return;
+                    originalSearch=remote&&terms.IsOriginalQuery(track);
                     scoreReference=reference;
                     candidates=found;
                     resultsCurrent=true;
-                    status.Text=found.Length==0
-                        ?partial?"部分来源暂不可用，可以重试。":remote?"没找到版本。可以修改歌名或歌手后再搜。":"本地没有其他版本，可以刷新来源。"
-                        :partial?$"找到 {found.Length} 个版本，部分来源暂不可用。":$"找到 {found.Length} 个版本";
+                    var failed=report?.FailedNames??[];
+                    var summary=found.Length==0?(remote?"没找到版本":"本地没有可用版本"):
+                        remote?$"找到 {found.Length} 个版本":$"找到 {found.Length} 个本地版本";
+                    if(!terms.IsOriginalQuery(track))summary+=" · 按搜索词评分，自动匹配仍用原曲信息";
+                    if(partial)summary+=failed.Length switch
+                    {
+                        0=>" · 部分来源暂不可用",
+                        1=>$" · {failed[0]}暂不可用",
+                        _=>$" · {failed[0]}等 {failed.Length} 个来源暂不可用"
+                    };
+                    else if(found.Length==0)summary+=remote?"，请修改歌名或歌手再搜。":"，可刷新来源。";
+                    status.Text=summary;
+                    if(report!=null)
+                    {
+                        var sources=report.Items.GroupBy(item=>item.Source).Select(group=>$"{group.Key} {group.Count()}");
+                        var details=report.Items.Length>0?"在线候选（排序前）\n"+string.Join(" · ",sources):"在线来源没有返回候选";
+                        if(failed.Length>0)details+="\n暂不可用 · "+string.Join("、",failed);
+                        ToolTipService.SetToolTip(status,details+"\n"+scoreGuide);
+                    }
                     BindResults(reference,found);
                     results.Visibility=found.Length>0?Visibility.Visible:Visibility.Collapsed;
-                    guidanceText.Text="可以修改歌名或歌手，再重新搜索。";
+                    guidanceText.Text=!terms.IsOriginalQuery(track)?"评分按搜索内容计算，自动匹配仍用原曲信息。":
+                        remote?"可以修改歌名或歌手，再重新搜索。":"这里只列出本地版本。点「刷新来源」查找在线歌词。";
                     UpdateCandidateHeight();
                     if(found.Length>0){list.SelectedIndex=0;UpdatePreview();}
                     else {explanation.Text="选择一个版本查看匹配依据。";preview.ItemsSource=null;}
@@ -369,7 +394,7 @@ internal sealed partial class LyricLibraryWindow
                 flag.Content=excluded?"撤销标错":"标错";
                 ToolTipService.SetToolTip(flag,excluded?"允许自动匹配这个版本":"仅这首歌跳过此版本，保留现用歌词");
                 var current=LyricLocalVersions.IsCurrent(track,candidate);
-                var rating=LyricMatchScore.DisplayRating(track,scoreReference,candidate);
+                var rating=LyricMatchScore.DisplayRating(track,scoreReference,candidate,allowWordTiming);
                 var label=current?"现用版 · 置顶":"候选版本";
                 var summary=excluded?"已标错 · 自动匹配会跳过":
                     rating is {} value?$"综合评分 {value.Points}/100 · {label}"+(value.Notice==null?"":" · "+value.Notice):
@@ -388,6 +413,7 @@ internal sealed partial class LyricLibraryWindow
                 if(savingFlag||temporary||!resultsCurrent||index<0||index>=candidates.Length)return;
                 var candidate=candidates[index];
                 var exclude=!track.Excludes(candidate);
+                var restoreFlagFocus=flag.FocusState==FocusState.Keyboard;
                 savingFlag=true;root.IsHitTestVisible=false;
                 title.IsEnabled=artist.IsEnabled=reload.IsEnabled=online.IsEnabled=autoMatch.IsEnabled=false;
                 list.IsEnabled=flag.IsEnabled=dialog.IsPrimaryButtonEnabled=dialog.IsSecondaryButtonEnabled=false;
@@ -401,7 +427,7 @@ internal sealed partial class LyricLibraryWindow
                     candidates=candidates.Select(c=>c.OriginalLines==null?c:c with{
                         Lines=LyricTranslation.Fill(scoreReference,c with{Lines=c.OriginalLines},raw)}).ToArray();
                     var selected=candidates[index];
-                    candidates=LyricLocalVersions.Rank(track,scoreReference,candidates,true);
+                    candidates=LyricLocalVersions.Rank(track,scoreReference,candidates,true,allowWordTiming);
                     BindResults(scoreReference,candidates);
                     list.SelectedIndex=Array.FindIndex(candidates,c=>LyricDecisions.Key(c)==LyricDecisions.Key(selected));
                     if(list.SelectedItem is {} active)list.ScrollIntoView(active,ScrollIntoViewAlignment.Leading);
@@ -418,6 +444,7 @@ internal sealed partial class LyricLibraryWindow
                     savingFlag=false;root.IsHitTestVisible=true;
                     title.IsEnabled=artist.IsEnabled=list.IsEnabled=dialog.IsSecondaryButtonEnabled=true;
                     SetSearchIdle();UpdatePreview();
+                    if(restoreFlagFocus&&flag.IsEnabled&&flag.Visibility==Visibility.Visible)flag.Focus(FocusState.Keyboard);
                 }
             };
             list.SelectionChanged+=(_,_)=>UpdatePreview();
@@ -928,9 +955,8 @@ internal sealed partial class LyricLibraryWindow
             var revisions=selected.ToDictionary(item=>item.Key,item=>Owner.OffsetRevision(item.Key));
             await RunBatch(selected,async(entry,token)=>
             {
-                var (items,partialFailure)=await Service.SearchCandidates(entry,"",useOnline,token,exactRecording:true);
-                var best=entry.HasLyrics?LyricMatchScore.PickCachedUpgrade(entry,items,allowWords,review:true)
-                    :LyricMatchScore.PickAutomatic(entry,items,allowWords);
+                var (items,partialFailure)=await Service.SearchCandidates(entry,"",useOnline,token,exactRecording:true,allowWordTiming:allowWords);
+                var best=LyricMatchScore.SelectBest(entry,items,allowWords);
                 token.ThrowIfCancellationRequested();
                 if(best==null)
                 {
