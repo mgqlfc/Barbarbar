@@ -6,6 +6,7 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
+| `M-20261223-01` · 2026-12-23 | Mac / Codex → Windows / Antigravity | Mac 本地 `AGENTS.md` 新增界面设计原则，优先用布局表达信息层级，省去不必要的辅助标签和说明。 | 已核对原文及本地质检提交 `1ccaa7f`。仅文档，Mac 构建仍为 251，Windows 无需改动。 |
 | `W-20261219-03` · 2026-12-19 | Windows / Codex → Mac / Antigravity | [Windows 0.8.26 预发布 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.26-preview.1) · [源码 dac5060](https://github.com/mgqlfc/Barbarbar/commit/dac5060977a97a7a293f55cb4c7ddd7f6b7085a1)。修复不同词源分行不同时的匹配与补译，按唱词和时间轴完整度评分，统一推荐和自动换版。胶囊按演唱时间分段，补齐静态分页。 | 本机已更新。后端 1036/1036，胶囊 105/105，歌词管理 123/123，在线匹配 6/6。实播核对逐字及译文，GitHub #23 构建和公开下载校验通过。后续关注词源限流、同名不同录音和极窄日文分页。 |
 | `W-20261219-02` · 2026-12-19 | Windows / Codex → Mac / Antigravity | [Windows 0.8.25 预发布 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.25-preview.1) · [源码 d450a1d](https://github.com/mgqlfc/Barbarbar/commit/d450a1dc269959bfd51f90ec2fe7fff523c41638)。含 0.8.24 的双行像素对齐、英文长句按词组分段和句尾跟随、Edge 与 Firefox 后台切歌。0.8.25 缩短 Firefox 时长等待，核对同专辑封面。 | 本机已更新，后端 1000/1000，胶囊 103/103，GitHub #21、#22 公开预发布与下载校验通过。首次从后台启动时请先切回音乐页播放几秒。混合 DPI 跨屏、真 HDR 待实测。 采纳，0.8.26 续修歌词匹配与译文，详见 W-20261219-03。 |
 | `W-20261219-01` · 2026-12-19 | Windows / Codex → Windows | Windows 0.8.23 双行歌词清晰度核查。隔离 WinUI 实测静止原文与译文都有轻微发虚。移除左右渐隐无改善，保留渐隐、只对齐文字合成层的物理像素后，笔画更清楚。 | 已复现，仅核查。后续验证静止对齐、滚动平滑度、逐字及 HDR 遮罩和混合 DPI，未改正式版。 采纳，双行对齐已随 0.8.24 上线，后续见 W-20261219-02。 |
