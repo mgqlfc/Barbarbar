@@ -12,8 +12,8 @@ Universal Serial Bars
 
 | 系统 | 直接下载 | 预发布说明 |
 | --- | --- | --- |
-| Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.251/Barbarbar-0.2.2-251-macOS-arm64.dmg)** | [0.2.2 · Build 251](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.251) |
-| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.23-preview.1/Barbarbar-0.8.23-Windows11-x64-Setup.exe)** | [0.8.23 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.23-preview.1) |
+| Mac · Apple 芯片 · macOS 27 或更高版本 | **[下载 Mac 版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.262/Barbarbar-0.2.2-262-macOS-arm64.dmg)** | [0.2.2 · Build 262](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.262) |
+| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.26-preview.1/Barbarbar-0.8.26-Windows11-x64-Setup.exe)** | [0.8.26 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.26-preview.1) |
 
 **Mac** 打开 DMG，将 Barbarbar 拖入「应用程序」。从 LumiBar 升级时请先退出旧版，将旧应用移出「应用程序」并保留备份。预发布版使用临时签名，未经 Apple 公证。[查看 Mac 安装与使用指南](MACOS_HANDOFF.md)
 
@@ -35,13 +35,13 @@ Universal Serial Bars
 
 天气和音乐胶囊排在任务栏上。完整的音乐胶囊可以直接显示两行歌词，点开还能看歌词详情和播放控件。天气详情里可以继续查看逐时趋势、生活指数和十日预报。
 
-**Windows 0.8.23 · 预览版 1**　没有匹配歌词时，歌名会跟随播放进度亮起。胶囊和展开页都支持前奏歌名、间奏倒计时的 HDR 高亮，可在「设置 → 音乐胶囊 → 歌词」中开启。按钮按下时轻轻缩小，暂时不可用的选项连同说明和数值一起变灰。
+**Windows 0.8.26 · 预览版 1**　歌词评分更看重唱词是否完整、逐字时间是否准确。不同来源分行不同时也能补上译文，自动匹配和推荐结果保持一致。胶囊跟着演唱节奏分段，关闭动画后长句也能翻页看完。
 
 ### macOS
 
-天气和音乐胶囊并排待在菜单栏。音乐胶囊悬停显示歌名、歌手和专辑，点封面打开三键播控。**卡拉OKBar** 在屏幕顶部显示两行歌词，自动避开刘海。点左侧小箭头可展开查看更多歌词和播放进度。天气与歌词窗口采用 macOS 的液态玻璃风格。
+天气和音乐胶囊并排待在菜单栏。音乐胶囊悬停显示歌名、歌手和专辑，点封面打开三键播控。**歌词 Bar** 在屏幕顶部显示两行歌词，自动避开刘海。点左侧小箭头可展开查看更多歌词和播放进度。天气与歌词窗口采用 macOS 的液态玻璃风格。
 
-**Mac 0.2.2 · 预览版 251**　卡拉OKBar 收起时，间奏倒计时的三个点会淡出，歌词平滑回到正唱时的大小和位置。译文跟随原文移动，逐字高亮仍跟随演唱进度。
+**Mac 0.2.2 · 预览版 262**　用当前歌曲预览无刘海、普通刘海和胶囊刘海三种布局。无刘海下，按钮与歌词的距离默认 12 pt，可在 0–22 pt 之间单独调整。还可选用三种专辑取色方式，光晕随封面配色自动变化。
 
 歌词的逐字高亮和译文取决于这首歌能匹配到的数据。天气预警和临近降水详情随地点与数据源而异。
 
