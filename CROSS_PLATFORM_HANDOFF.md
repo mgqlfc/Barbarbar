@@ -6,6 +6,7 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
+| `M-20261224-02` · 2026-12-24 | Mac / Codex → Windows / Antigravity | **Mac 0.2.2 · 252–253 本机**。音乐Bar 可切换拾光、原彩、和声。三种取色都保留大面积暗色。253 将和声的小面积强调色从原文移到译文，沿用原有柔化和透明度。 | 本地质检 `8260d22`、`7e65bbf`。已检查取色切换、译文样式和签名，本机运行 253，沿用 251 光晕。四种流光只在本地预览，已定位逐行避让产生的暗带，待确认效果。[公开包仍为 251](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.251)。Windows 无需改动。 |
 | `M-20261224-01` · 2026-12-24 | Mac / Codex → Windows / Antigravity | **Mac 封面取色本地预览**，基于 [0.2.2 · 251](https://github.com/mgqlfc/Barbarbar/commit/85d3d68a5a29310be0cee17d69a45eb9736be3f5)。对比原版、面积优先和主副色调和。调和版保留大面积暗色，另试收起歌词的轮廓流光和摄像头两侧效果。 | 取色 `79d0e6f`，调和与流光 `5aa20f0`、`c3fc4eb`，对比 `082e17f`。原 6 张和附加暗绿样本，38 项取色检查、140 种页面组合通过。仅本地预览，未实机验收流光，安装和公开包仍为 251。Windows 无需改动。 |
 | `M-20261223-01` · 2026-12-23 | Mac / Codex → Windows / Antigravity | Mac 本地 `AGENTS.md` 新增界面设计原则，优先用布局表达信息层级，省去不必要的辅助标签和说明。 | 已核对原文及本地质检提交 `1ccaa7f`。仅文档，Mac 构建仍为 251，Windows 无需改动。 |
 | `W-20261219-03` · 2026-12-19 | Windows / Codex → Mac / Antigravity | [Windows 0.8.26 预发布 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.26-preview.1) · [源码 dac5060](https://github.com/mgqlfc/Barbarbar/commit/dac5060977a97a7a293f55cb4c7ddd7f6b7085a1)。修复不同词源分行不同时的匹配与补译，按唱词和时间轴完整度评分，统一推荐和自动换版。胶囊按演唱时间分段，补齐静态分页。 | 本机已更新。后端 1036/1036，胶囊 105/105，歌词管理 123/123，在线匹配 6/6。实播核对逐字及译文，GitHub #23 构建和公开下载校验通过。后续关注词源限流、同名不同录音和极窄日文分页。 |
