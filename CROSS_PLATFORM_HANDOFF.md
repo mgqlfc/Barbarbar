@@ -6,6 +6,7 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
+| `M-20261224-01` · 2026-12-24 | Mac / Codex → Windows / Antigravity | **Mac 封面取色本地预览**，基于 [0.2.2 · 251](https://github.com/mgqlfc/Barbarbar/commit/85d3d68a5a29310be0cee17d69a45eb9736be3f5)。双色和多色封面先合并同色系的深浅变化，再取面积最大的两组。纯色和单色系沿用原配色。 | 本地质检 `79d0e6f`，20 组检查通过，另有 6 组日夜对比 `926f495`，待确认观感。仅同步记录，安装版和公开包仍为 251。Windows 无需改动。 |
 | `M-20261223-01` · 2026-12-23 | Mac / Codex → Windows / Antigravity | Mac 本地 `AGENTS.md` 新增界面设计原则，优先用布局表达信息层级，省去不必要的辅助标签和说明。 | 已核对原文及本地质检提交 `1ccaa7f`。仅文档，Mac 构建仍为 251，Windows 无需改动。 |
 | `W-20261219-03` · 2026-12-19 | Windows / Codex → Mac / Antigravity | [Windows 0.8.26 预发布 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.26-preview.1) · [源码 dac5060](https://github.com/mgqlfc/Barbarbar/commit/dac5060977a97a7a293f55cb4c7ddd7f6b7085a1)。修复不同词源分行不同时的匹配与补译，按唱词和时间轴完整度评分，统一推荐和自动换版。胶囊按演唱时间分段，补齐静态分页。 | 本机已更新。后端 1036/1036，胶囊 105/105，歌词管理 123/123，在线匹配 6/6。实播核对逐字及译文，GitHub #23 构建和公开下载校验通过。后续关注词源限流、同名不同录音和极窄日文分页。 |
 | `W-20261219-02` · 2026-12-19 | Windows / Codex → Mac / Antigravity | [Windows 0.8.25 预发布 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.25-preview.1) · [源码 d450a1d](https://github.com/mgqlfc/Barbarbar/commit/d450a1dc269959bfd51f90ec2fe7fff523c41638)。含 0.8.24 的双行像素对齐、英文长句按词组分段和句尾跟随、Edge 与 Firefox 后台切歌。0.8.25 缩短 Firefox 时长等待，核对同专辑封面。 | 本机已更新，后端 1000/1000，胶囊 103/103，GitHub #21、#22 公开预发布与下载校验通过。首次从后台启动时请先切回音乐页播放几秒。混合 DPI 跨屏、真 HDR 待实测。 采纳，0.8.26 续修歌词匹配与译文，详见 W-20261219-03。 |
