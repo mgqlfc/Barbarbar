@@ -37,17 +37,8 @@ final class AppearanceModel {
     var glassDensity: Double {
         didSet { defaults.set(glassDensity, forKey: "appearance.glassDensity") }
     }
-    var coverTint: Bool {
-        didSet { defaults.set(coverTint, forKey: "appearance.coverTint"); onEntryChange?() }
-    }
     var animation: Bool {
         didSet { defaults.set(animation, forKey: "appearance.animation"); onEntryChange?() }
-    }
-    var coverBlend: Double {
-        didSet { defaults.set(coverBlend, forKey: "appearance.coverBlend"); onEntryChange?() }
-    }
-    var coverSaturation: Double {
-        didSet { defaults.set(coverSaturation, forKey: "appearance.coverSaturation"); onEntryChange?() }
     }
     var windowAppearance: NSAppearance? {
         switch theme {
@@ -66,12 +57,8 @@ final class AppearanceModel {
         theme = defaults.string(forKey: "appearance.theme") ?? "System"
         let density = defaults.object(forKey: "appearance.glassDensity") as? Double ?? 0.50
         glassDensity = density.isFinite ? min(0.95, max(0.35, density)) : 0.50
-        coverTint = defaults.object(forKey: "appearance.coverTint") as? Bool ?? true
         animation = defaults.object(forKey: "appearance.animation") as? Bool ?? true
-        let blend = defaults.object(forKey: "appearance.coverBlend") as? Double ?? 0.42
-        coverBlend = blend.isFinite ? min(0.55, max(0.08, blend)) : 0.42
-        let saturation = defaults.object(forKey: "appearance.coverSaturation") as? Double ?? 0.69
-        coverSaturation = saturation.isFinite ? min(1, max(0, saturation)) : 0.69
+
     }
 
     func tint(_ scheme: ColorScheme) -> Color {
@@ -138,6 +125,19 @@ final class AppearanceModel {
     }
 }
 
+private extension AlbumLighting.Surface {
+    var label: String {
+        switch self {
+        case .capsule: "音乐胶囊"
+        case .lyrics: "歌词"
+        }
+    }
+
+    func anchor(_ key: String) -> String {
+        self == .capsule ? "music." + key : "lyrics." + key
+    }
+}
+
 struct SettingsView: View {
     private enum Page: CaseIterable {
         case general, weather, music, lyrics, about
@@ -156,7 +156,7 @@ struct SettingsView: View {
             switch self {
             case .weather: "天气与气象"
             case .music: "音乐与播放"
-            case .lyrics: "Lumi 歌词 Lumi歌词 卡拉OK 卡拉 OK K歌"
+            case .lyrics: "歌词Bar Lumi 歌词 Lumi歌词 卡拉OKBar 卡拉OK 卡拉 OK K歌"
             case .general, .about: ""
             }
         }
@@ -218,9 +218,10 @@ struct SettingsView: View {
     @Bindable var appearance: AppearanceModel
     @Bindable var weather: WeatherModel
     @Bindable var music: MusicModel
+    var parentWindow: () -> NSWindow? = { nil }
     var openLyricLibrary: () -> Void = {}
+    @ViewState private var expandedPreview = ExpandedLyricsPreview()
     @ViewState private var page: Page = .general
-    @ViewState private var lyricPlacement = LyricScreenLayout.current
     @ViewState private var weatherSubpage: WeatherPage = .capsule
     @ViewState private var musicSubpage: MusicPage = .capsule
     @ViewState private var lyricsSubpage: LyricsPage = .display
@@ -228,7 +229,7 @@ struct SettingsView: View {
     @ViewState private var proxyDraft = ""
     @ViewState private var proxyEnabledDraft = true
     @ViewState private var proxyDraftLoaded = false
-    @ViewState private var collapsedPreviews: Set<Page> = []
+    @ViewState private var previewMeter = MusicView.EntryMeter()
     @ViewState private var weatherPreviewMode: WeatherPreviewMode = .current
     @ViewState private var settingsQuery = ""
     @ViewState private var selectedSearchResult = 0
@@ -265,7 +266,9 @@ struct SettingsView: View {
 
     nonisolated static let windowSize = CGSize(width: 820, height: 650)
     private static let sidebarWidth: CGFloat = 196
-    private static let lyricsPreviewMaxSize = CGSize(width: 400, height: 68)
+    private static let sidebarTopInset: CGFloat = 10
+    private static let searchFieldHeight: CGFloat = 27
+    private static let lyricStageHeight: CGFloat = 90
 
     var body: some View {
         HStack(spacing: 0) {
@@ -312,7 +315,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
-            lyricPlacement = LyricScreenLayout.current
+            expandedPreview.display.actual = LyricScreenLayout.current
         }
         .onChange(of: appearsActive, initial: true) { _, active in
             guard active else { return }
@@ -350,7 +353,7 @@ struct SettingsView: View {
                         Spacer(minLength: 4)
                         Text(verbatim: "⌘\(option.shortcut)")
                             .font(.system(size: 10).monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SettingsFormInk.note)
                             .accessibilityHidden(true)
                     }
                     .padding(.horizontal, 10)
@@ -366,7 +369,7 @@ struct SettingsView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 13).padding(.top, 17)
+        .padding(.horizontal, 13).padding(.top, Self.sidebarTopInset)
         .frame(width: Self.sidebarWidth)
         .background {
             (colorScheme == .light ? Color.rgb(0xECEEF4).opacity(0.55) : .black.opacity(0.13))
@@ -404,13 +407,13 @@ struct SettingsView: View {
                 settingsQuery = ""
                 return true
             })
-            .frame(height: 27)
+            .frame(height: Self.searchFieldHeight)
             .onChange(of: settingsQuery) { selectedSearchResult = 0 }
 
             if !settingsQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 if results.isEmpty {
                     Text("找不到相关设置")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ScrollViewReader { reader in
@@ -422,7 +425,7 @@ struct SettingsView: View {
                                             Text(result.title).font(.system(size: 12, weight: .medium))
                                                 .lineLimit(2)
                                             Text(result.destination.page.title).font(.system(size: 10))
-                                                .foregroundStyle(.secondary)
+                                                .foregroundStyle(SettingsFormInk.note)
                                         }
                                         .padding(.horizontal, 8).padding(.vertical, 5)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -448,7 +451,11 @@ struct SettingsView: View {
         }
     }
 
-    private var notchless: Bool { lyricPlacement?.notchless == true }
+    private var notchless: Bool { expandedPreview.display.actual?.notchless == true }
+    private var previewIsNotchless: Bool { expandedPreview.display.style == .none }
+    private var lyricDistanceTitle: String {
+        previewIsNotchless ? "按钮与歌词区域的距离" : "摄像头与歌词区域的距离"
+    }
 
     private var lyricVisibilityTitle: String {
         notchless ? "在屏幕顶部显示 \(NotchLyricsOptions.displayName)" : "在摄像头下显示 \(NotchLyricsOptions.displayName)"
@@ -496,14 +503,26 @@ struct SettingsView: View {
         }
         index += entries(.music(.capsule), [
             ("music.visible", "显示音乐胶囊", "菜单栏 隐藏"),
-            ("music.glow", "音乐胶囊流光", "动画 动态光效"),
-            ("music.tint", "封面着色", "专辑 取色 染色"),
-            ("music.strength", "封面着色强度", "染色 浓度"),
-            ("music.saturation", "封面着色饱和度", "染色 饱和度"),
             ("music.spectrum", "实时频谱", "频谱 音频权限"),
             ("music.response", "胶囊频谱响应", "灵敏度 柱条 菜单栏"),
             ("music.expandedResponse", "展开频谱响应", "灵敏度 柱条 \(NotchLyricsOptions.displayName) Lumi 歌词 Lumi歌词")
         ])
+        for surface in AlbumLighting.Surface.allCases {
+            let target: Destination = surface == .capsule ? .music(.capsule) : .lyrics(.style)
+            func setting(_ key: String, _ title: String, _ aliases: String) -> (String, String, String) {
+                let legacy = surface == .lyrics ? " 收起" + title + " 展开" + title : ""
+                return (surface.anchor(key), surface.label + title, aliases + legacy)
+            }
+            let aliases = surface == .lyrics ? " 歌词Bar流光 Lumi歌词流光 卡拉OKBar流光" : ""
+            index += entries(target, [
+                setting("palette", "封面取色", "拾光 原彩 和声 专辑 配色"),
+                setting("tint", "封面着色", "背景 染色"),
+                setting("strength", "着色强度", "封面着色强度 浓度"),
+                setting("saturation", "着色饱和度", "封面着色饱和度"),
+                setting("glow", "流光", "流光与着色 光晕 动画 动态光效" + aliases),
+                setting("speed", "流光速度", "光效 快慢")
+            ])
+        }
         index += entries(.music(.playback), [
             ("music.connection", "播放器连接", "网易云 检查系统播放 自动化 权限"),
             ("music.calibration", "播放时间校准", "进度 延迟 音画同步 播放偏差")
@@ -524,7 +543,7 @@ struct SettingsView: View {
             ("lyrics.hover", "鼠标指向时渐淡", "悬停 透明"),
             ("lyrics.translation", "显示译文", "翻译 双语"),
             ("lyrics.split", "长歌词自动分段", "分句 换行 断句"),
-            ("lyrics.karaoke", "逐字高亮（卡拉 OK）", "卡拉OK 逐字 karaoke"),
+            ("lyrics.karaoke", NotchLyricsOptions.karaokeLabel, "卡拉OK 逐字 karaoke"),
             ("lyrics.intro", "收起时在前奏显示歌名和歌手", "开场 歌名 片头"),
             ("lyrics.countdown", "前奏与间奏倒计时", "三点 倒数")
         ])
@@ -540,7 +559,7 @@ struct SettingsView: View {
             ("lyrics.fontSize", "收起字号", "字体大小 紧凑"),
             ("lyrics.expandedFontSize", "展开字号", "字体大小 浮窗"),
             ("lyrics.firstLine", "收起首行放大", "第一行 字号"),
-            ("lyrics.camera", "摄像头与歌词区域的距离", "刘海 偏移 间距"),
+            ("lyrics.camera", lyricDistanceTitle, previewIsNotchless ? "无刘海 开合按钮 下移 偏移 间距" : "刘海 偏移 间距"),
             ("lyrics.padding", "收起上下留白", "间距 内边距"),
             ("lyrics.lineSpacing", "收起行间距", "两行 间距")
         ])
@@ -555,9 +574,6 @@ struct SettingsView: View {
             ("lyrics.glass", "系统液态玻璃", "边框 Liquid Glass"),
             ("lyrics.borderTint", "面板描边跟随封面取色", "描边 边框"),
             ("lyrics.borderIntensity", "面板描边强度", "描边 边框 浓度"),
-            ("lyrics.glow", NotchLyricsOptions.glowLabel, "光效 动画 歌词流光 Lumi歌词流光 卡拉OKBar流光"),
-            ("lyrics.compactGlow", "收起流光速度", "光效 速度"),
-            ("lyrics.expandedGlow", "展开流光速度", "光效 速度"),
             ("lyrics.hdr", "HDR 歌词高亮", "夜间 高动态范围 HDR 亮度 高亮 中亮 低亮")
         ])
         index += entries(.about, [
@@ -568,9 +584,6 @@ struct SettingsView: View {
             ("about.disclaimer", "独立声明", "USB-IF USB IF USB Implementers Forum 关联 授权 赞助")
         ])
 
-        if notchless {
-            index.removeAll { $0.id == "lyrics.camera" }
-        }
         let query = words.joined(separator: " ")
         let ranked: [(SearchResult, Int)] = index.compactMap { entry in
             let page = entry.destination.page
@@ -595,6 +608,7 @@ struct SettingsView: View {
     }
 
     private func selectPage(_ option: Page) {
+        if option != .lyrics { expandedPreview.close() }
         page = option
         settingsQuery = ""
         scrollRequest = nil
@@ -672,22 +686,33 @@ struct SettingsView: View {
     }
 
     private var previewStage: some View {
-        HStack(spacing: 14) {
-            previewRow
-            if page == .weather {
-                Spacer(minLength: 0)
-                LibraryGlassSegments(selection: Binding(get: { weatherPreviewMode }, set: { mode in
-                    weatherPreviewMode = mode
-                    setPreviewCollapsed(false, for: .weather)
-                }), choices: WeatherPreviewMode.allCases, segmentHeight: 20) { $0.rawValue }
-                    .accessibilityElement(children: .contain).accessibilityLabel("天气胶囊预览模式")
+        // Keep the ordinary capsules level with Search, independent of the trailing controls.
+        let height = page == .lyrics ? Self.lyricStageHeight
+            : Self.searchFieldHeight + 2 * Self.sidebarTopInset
+        // The title and traffic lights live over the sidebar. Reuse the empty strip on the right.
+        let titleInset: CGFloat = if page == .lyrics, let window = parentWindow() {
+            max(0, window.frame.height - window.contentLayoutRect.height)
+        } else { 0 }
+        return previewContent
+            .frame(maxWidth: .infinity, alignment: page == .lyrics ? .center : .leading)
+            .padding(.trailing, page == .lyrics ? Self.lyricControlsWidth + 12 : 0)
+            .frame(maxWidth: 640)
+            .frame(height: height + titleInset)
+            .overlay(alignment: .trailing) {
+                if page == .weather {
+                    LibraryGlassSegments(selection: $weatherPreviewMode, choices: WeatherPreviewMode.allCases,
+                                         segmentHeight: 20) { $0.rawValue }
+                        .accessibilityElement(children: .contain).accessibilityLabel("天气胶囊预览模式")
+                } else if page == .lyrics {
+                    lyricPreviewControls
+                        .frame(height: titleInset + Self.sidebarTopInset + Self.searchFieldHeight, alignment: .bottom)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                }
             }
-        }
-        .controlSize(.small)
-        .frame(maxWidth: 640, alignment: .leading)
-        .padding(.horizontal, 26)
-        .padding(.top, 10).padding(.bottom, 11)
-        .frame(maxWidth: .infinity)
+            .controlSize(.small)
+            .padding(.horizontal, 26)
+            .padding(.top, -titleInset)
+            .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var settingsTabs: some View {
@@ -708,104 +733,106 @@ struct SettingsView: View {
             .accessibilityElement(children: .contain).accessibilityLabel(label)
     }
 
-    private var previewRow: some View {
-        let expanded = !collapsedPreviews.contains(page)
-        let rowHeight: CGFloat = page == .lyrics ? Self.lyricsPreviewMaxSize.height + 10 : 36
-        return HStack(spacing: 12) {
-            Button {
-                setPreviewCollapsed(expanded, for: page)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .frame(width: 10)
-                    Text("预览").font(.system(size: 12, weight: .semibold))
-                }
-                .padding(.vertical, 7)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel(expanded ? "收起预览" : "展开预览")
-            .accessibilityIdentifier("LumiBar.settings.togglePreview")
-            .help(expanded ? "收起预览" : "展开预览")
-            if expanded {
-                previewContent
-                    .transition(.opacity)
-            }
+    private static let lyricControlsWidth: CGFloat = 154
+
+    private var lyricPreviewControls: some View {
+        @Bindable var display = expandedPreview.display
+        return VStack(alignment: .trailing, spacing: 8) {
+            expandedPreviewButton
+            LibraryGlassSegments(selection: $display.style, choices: LyricPreviewStyle.allCases,
+                                 stretches: true, segmentHeight: 20) { $0.rawValue }
+                .frame(width: Self.lyricControlsWidth, height: Self.searchFieldHeight)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("歌词预览屏幕样式")
+                .accessibilityIdentifier("Barbarbar.settings.lyricPreviewStyle")
         }
-        .padding(.horizontal, 10)
-        .frame(height: rowHeight)
-        .background(page != .lyrics ? appearance.tint(colorScheme).opacity(0.65) : .primary.opacity(0.035),
-                    in: .rect(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.09), lineWidth: 0.5).allowsHitTesting(false) }
     }
 
-    private func setPreviewCollapsed(_ collapsed: Bool, for page: Page) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
-            if collapsed { collapsedPreviews.insert(page) } else { collapsedPreviews.remove(page) }
+    private var expandedPreviewButton: some View {
+        let size = ExpandedLyricsPreview.previewSize(options: music.notchLyrics, placement: expandedPreview.display.placement)
+        return Button {
+            expandedPreview.toggle(beside: parentWindow(), music: music, appearance: appearance)
+        } label: {
+            Text(expandedPreview.isOpen ? "关闭预览" : "预览展开")
+                .lineLimit(1).frame(width: 52)
         }
+        .buttonStyle(.glass).controlSize(.small).fixedSize()
+        .help(expandedPreview.isOpen ? "关闭旁边的歌词预览窗" : "在设置窗旁预览展开后的歌词")
+        .accessibilityIdentifier("Barbarbar.settings.expandedPreview")
+        .onChange(of: size) { expandedPreview.position(beside: parentWindow(), options: music.notchLyrics) }
+        .onChange(of: music.notchLyrics.theme) { expandedPreview.position(beside: parentWindow(), options: music.notchLyrics) }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            if let parent = parentWindow(), note.object as? NSWindow === parent { expandedPreview.close() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndLiveResizeNotification)) { note in
+            if let parent = parentWindow(), note.object as? NSWindow === parent {
+                expandedPreview.position(beside: parent, options: music.notchLyrics)
+            }
+        }
+        .onDisappear { expandedPreview.close() }
     }
 
     @ViewBuilder private var previewContent: some View {
         switch page {
-        case .general, .weather, .music:
-            let showsWeather = page != .music
-            let showsMusic = page != .weather
-            let weatherGlow = showsWeather && weather.capsuleGlow && weather.tintScale > 0
-            let musicGlow = showsMusic && music.capsuleGlow && appearance.coverTint
-            capsulePreview(moving: weatherGlow || musicGlow) { time in
-                let musicTime = musicGlow ? time : nil
-                let weatherTime = weatherGlow ? time : nil
-                HStack(spacing: MenuBarCapsuleShape.entryGap) {
-                    if showsMusic {
-                        if page == .general {
-                            Button { selectPage(.music) } label: { musicCapsuleSample(at: musicTime) }
-                                .buttonStyle(.plain).accessibilityLabel("打开\(Page.music.title)设置")
-                        } else {
-                            musicCapsuleSample(at: musicTime)
-                        }
-                    }
-                    if showsWeather {
-                        if page == .general {
-                            Button { selectPage(.weather) } label: {
-                                weatherCapsuleSample(lite: weather.liteCapsule || music.showMusic, at: weatherTime)
-                            }
-                            .buttonStyle(.plain).accessibilityLabel("打开\(Page.weather.title)设置")
-                        } else {
-                            weatherCapsuleSample(lite: weatherPreviewMode == .current
-                                ? weather.liteCapsule || (music.showMusic && music.track != nil)
-                                : weatherPreviewMode == .lite, at: weatherTime)
-                        }
-                    }
+        case .general:
+            HStack(spacing: MenuBarCapsuleShape.entryGap) {
+                Button { selectPage(.music) } label: { musicCapsuleSample }
+                    .buttonStyle(.plain).accessibilityLabel("打开\(Page.music.title)设置")
+                Button { selectPage(.weather) } label: {
+                    weatherCapsuleSample(lite: weather.liteCapsule || music.showMusic)
                 }
+                .buttonStyle(.plain).accessibilityLabel("打开\(Page.weather.title)设置")
             }
+        case .music:
+            musicCapsuleSample
+        case .weather:
+            weatherCapsuleSample(lite: weatherPreviewMode == .current
+                ? weather.liteCapsule || (music.showMusic && music.track != nil)
+                : weatherPreviewMode == .lite)
         case .lyrics:
-            if let lyricPlacement {
-                CompactLyricSettingsPreview(music: music, appearance: appearance, maxSize: Self.lyricsPreviewMaxSize,
-                                            placement: lyricPlacement)
+            if music.track != nil, !music.ignoresCurrentWebPlayback, music.currentLyricKind != .playbackOnly {
+                GeometryReader { available in
+                    let size = CGSize(width: available.size.width, height: available.size.height - 20)
+                    CompactLyricSettingsPreview(music: music, appearance: appearance, maxSize: size,
+                                                placement: expandedPreview.display.placement)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                Text("等待播放").font(.system(size: 12)).foregroundStyle(SettingsFormInk.note)
             }
         case .about:
             EmptyView()
         }
     }
 
-    private func weatherCapsuleSample(lite: Bool, at time: TimeInterval?) -> some View {
-        WeatherCapsule(model: weather, appearance: appearance, height: MenuBarCapsuleShape.entryHeight,
-                       minimumWidth: lite ? MusicView.entryWidth : 2 * MusicView.entryWidth + MenuBarCapsuleShape.entryGap,
-                       showsPrecipitation: !lite, lightTime: time, showsSample: true)
-            .opacity(weather.showWeather ? 1 : 0.45)
-            .accessibilityLabel("天气胶囊预览")
+    private func weatherCapsuleSample(lite: Bool) -> some View {
+        let moving = weather.capsuleGlow && weather.tintScale > 0 && appearance.animation && appearsActive && !reduceMotion
+        return TimelineView(.animation(minimumInterval: 1 / 18, paused: !moving)) { tick in
+            WeatherCapsule(model: weather, appearance: appearance, height: MenuBarCapsuleShape.entryHeight,
+                           minimumWidth: lite ? MusicView.entryWidth : 2 * MusicView.entryWidth + MenuBarCapsuleShape.entryGap,
+                           showsPrecipitation: !lite, lightTime: moving ? tick.date.timeIntervalSinceReferenceDate : nil,
+                           showsSample: true)
+        }
+        .opacity(weather.showWeather ? 1 : 0.45)
+        .accessibilityLabel("天气胶囊预览")
     }
 
-    private func musicCapsuleSample(at time: TimeInterval?) -> some View {
-        let levels: [Double] = music.spectrumEnabled ? [0.22, 0.62, 0.38, 0.84, 0.54, 0.27] : []
-        let bands = MusicView.entryBands(from: levels, response: music.capsuleSpectrumResponse)
-        return MusicView(model: music, appearance: appearance,
-                         surface: .entry(height: MenuBarCapsuleShape.entryHeight, bands: bands,
-                                         playback: nil, lightTime: time), toggle: {})
-            .opacity(music.showMusic ? 1 : 0.45)
-            .accessibilityLabel("音乐胶囊预览")
+    private var musicCapsuleSample: some View {
+        let playing = music.track?.playing == true && !reduceMotion
+        let spectrum = playing && (music.spectrumEnabled || music.previewSpectrum != nil)
+        let glow = playing && music.capsuleLighting.animates && appearance.animation
+        let refresh = appearsActive && (spectrum || glow)
+        let interval = spectrum ? (appearance.animation ? 1.0 / 30 : 0.09) : 1.0 / 18
+        return TimelineView(.animation(minimumInterval: interval, paused: !refresh)) { _ in
+            let bands = previewMeter.bands(music: music, trackKey: music.track?.key, visible: spectrum,
+                                           animated: refresh && appearance.animation)
+            let time = glow && refresh ? music.capsuleGlowTime() : nil
+            MusicView(model: music, appearance: appearance,
+                      surface: .entry(height: MenuBarCapsuleShape.entryHeight, bands: bands,
+                                      playback: nil, lightTime: time), toggle: {})
+        }
+        .opacity(music.showMusic ? 1 : 0.45)
+        .accessibilityLabel("音乐胶囊预览")
     }
 
     private func settingsSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -813,20 +840,13 @@ struct SettingsView: View {
     }
 
     private func settingsSegments<Value: Hashable>(_ label: String, selection: Binding<Value>, choices: [Value],
+                                                    tooltip: ((Value) -> String)? = nil,
                                                     title: @escaping (Value) -> String) -> some View {
         HStack(spacing: 10) {
             Text(label).font(.system(size: 13)).accessibilityHidden(true)
             Spacer(minLength: 4)
-            LibraryGlassSegments(selection: selection, choices: choices, title: title)
+            LibraryGlassSegments(selection: selection, choices: choices, tooltip: tooltip, title: title)
                 .accessibilityElement(children: .contain).accessibilityLabel(label)
-        }
-    }
-
-    private func capsulePreview<Content: View>(moving: Bool,
-                                               @ViewBuilder content: @escaping (TimeInterval?) -> Content) -> some View {
-        let animates = moving && appearance.animation && appearsActive && !reduceMotion
-        return TimelineView(.animation(minimumInterval: 1 / 18, paused: !animates)) { context in
-            content(animates ? context.date.timeIntervalSinceReferenceDate : nil)
         }
     }
 
@@ -845,7 +865,7 @@ struct SettingsView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.system(size: 13))
-                Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(subtitle).font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
             }
             Spacer(minLength: 0)
             SettingsSwitch(title, isOn: binding, showsLabel: false)
@@ -894,7 +914,7 @@ struct SettingsView: View {
                 }
                 Text("以上开关仅控制主天气详情页显示；气象数据中心保留完整指标。")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SettingsFormInk.note)
             }
             .modifier(settingAnchor("weather.detail"))
         }
@@ -924,12 +944,12 @@ struct SettingsView: View {
                             Text("请输入有效的 HTTPS 地址。").font(.system(size: 11)).foregroundStyle(.red)
                         } else if hasPendingProxyChanges {
                             Text("点击「应用并刷新天气」后生效，编辑期间不会发送请求。")
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                                .font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
                         }
                     }
                 } else if hasPendingProxyChanges {
                     Text("点击「应用并刷新天气」后切换至公开备用天气源。")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
                 }
                 Button("应用并刷新天气") {
                     weather.applyProxySettings(enabled: proxyEnabledDraft, proxy: trimmedDraft)
@@ -953,7 +973,7 @@ struct SettingsView: View {
     private var favoriteCities: some View {
         SettingsSectionCard(title: "收藏城市", trailing: favoriteCityAddButton) {
             if weather.favorites.isEmpty {
-                Text("还没有收藏城市。").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("还没有收藏城市。").font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
             }
             ForEach(Array(weather.favorites.enumerated()), id: \.element.id) { index, city in
                 favoriteCityRow(city, index: index)
@@ -973,7 +993,7 @@ struct SettingsView: View {
                 }
             }
             if weather.favorites.count >= WeatherModel.favoriteLimit {
-                Text("最多收藏 \(WeatherModel.favoriteLimit) 个城市。").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("最多收藏 \(WeatherModel.favoriteLimit) 个城市。").font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
             }
             if let error = weather.locationError { InlineNoticeBanner(kind: .warning, message: error) }
         }
@@ -1001,7 +1021,7 @@ struct SettingsView: View {
                 HStack(spacing: 7) {
                     Text(city.name).fontWeight(selected ? .semibold : .regular).lineLimit(1)
                     if let region = city.displayRegion {
-                        Text(region).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(region).font(.system(size: 11)).foregroundStyle(SettingsFormInk.note).lineLimit(1)
                     }
                     if selected { Image(systemName: "checkmark").font(.caption).foregroundStyle(Color.accentColor) }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -1024,25 +1044,39 @@ struct SettingsView: View {
         }.buttonStyle(.glass).controlSize(.small).accessibilityLabel(label).help(label)
     }
 
+    private func lightingSection(_ surface: AlbumLighting.Surface, _ lighting: Binding<AlbumLighting>) -> some View {
+        settingsSection("流光与着色") {
+            settingsSegments("封面取色", selection: lighting.mode, choices: CoverColorMode.allCases,
+                             tooltip: { $0.help }, title: { $0.title })
+                .modifier(settingAnchor(surface.anchor("palette")))
+            SettingsSwitch("封面着色", isOn: lighting.tint)
+                .modifier(settingAnchor(surface.anchor("tint")))
+            HStack(alignment: .top, spacing: 21) {
+                percentControl("着色强度", value: lighting.strength, range: 0.08...0.55)
+                    .modifier(settingAnchor(surface.anchor("strength")))
+                percentControl("着色饱和度", value: lighting.saturation, range: 0...1)
+                    .modifier(settingAnchor(surface.anchor("saturation")))
+            }.disabled(!lighting.wrappedValue.tint)
+            HStack(spacing: 21) {
+                SettingsSwitch(surface.label + "流光", isOn: lighting.glow)
+                    .frame(maxWidth: .infinity)
+                    .modifier(settingAnchor(surface.anchor("glow")))
+                    .help("关闭后保留静态着色。")
+                lyricSettingSlider("流光速度", value: lighting.speed,
+                                   range: NotchLyricsOptions.glowSpeedRange, step: 0.1, unit: "×")
+                    .disabled(!lighting.wrappedValue.glow)
+                    .modifier(settingAnchor(surface.anchor("speed")))
+            }.disabled(!lighting.wrappedValue.tint)
+        }
+    }
+
     private var musicCapsulePage: some View {
         VStack(alignment: .leading, spacing: 20) {
             settingsSection("胶囊显示") {
                 SettingsSwitch("显示音乐胶囊", isOn: $music.showMusic)
                     .modifier(settingAnchor("music.visible"))
             }
-            settingsSection("流光与着色") {
-                SettingsSwitch("音乐胶囊流光", isOn: $music.capsuleGlow)
-                    .modifier(settingAnchor("music.glow"))
-                SettingsSwitch("封面着色", isOn: $appearance.coverTint)
-                    .modifier(settingAnchor("music.tint"))
-                    .help("用于音乐胶囊、曲目信息浮窗和展开的 \(NotchLyricsOptions.displayName)。")
-                HStack(alignment: .top, spacing: 21) {
-                    percentControl("着色强度", value: $appearance.coverBlend, range: 0.08...0.55)
-                        .modifier(settingAnchor("music.strength"))
-                    percentControl("着色饱和度", value: $appearance.coverSaturation, range: 0...1)
-                        .modifier(settingAnchor("music.saturation"))
-                }.disabled(!appearance.coverTint)
-            }
+            lightingSection(.capsule, $music.capsuleLighting)
             settingsSection("音乐频谱") {
                 SettingsSwitch("实时频谱（系统音频权限）", isOn: $music.spectrumEnabled)
                     .modifier(settingAnchor("music.spectrum"))
@@ -1055,7 +1089,7 @@ struct SettingsView: View {
                         .modifier(settingAnchor("music.expandedResponse"))
                 }
                 Text("两个滑块分别调整菜单栏音乐胶囊和展开歌词的频谱灵敏度。")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
                 if let error = music.audioError {
                     InlineNoticeBanner(kind: .error, message: error,
                                        actionTitle: music.spectrumEnabled && music.track?.playing == true ? "重试" : nil,
@@ -1074,10 +1108,10 @@ struct SettingsView: View {
                     } label: {
                         Text(SystemMedia.executable == nil ? "连接网易云音乐…" : "检查系统播放连接")
                     }.buttonStyle(.glassProminent)
-                    if let status = music.neteaseStatus { Text(status).font(.system(size: 11)).foregroundStyle(.secondary) }
+                    if let status = music.neteaseStatus { Text(status).font(.system(size: 11)).foregroundStyle(SettingsFormInk.note) }
                     Text(SystemMedia.executable == nil ? "Apple Music 和 Spotify 使用 macOS 自动化权限。"
                          : "支持通过 macOS 正在播放识别和控制播放器。")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
                 }
                 if let error = music.automationError {
                     InlineNoticeBanner(kind: .warning, message: error, actionTitle: "重新检查自动化权限",
@@ -1091,7 +1125,7 @@ struct SettingsView: View {
                                        range: MusicModel.playbackCalibrationRange, step: 0.1, unit: "秒", signed: true)
                         .modifier(settingAnchor("music.calibration"))
                     Text("正值让进度和歌词提前显示。每首歌的歌词时移仍可单独设置。")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
                 }
                 Button("重置播放时间校准") { music.playbackCalibration = 0 }
                     .buttonStyle(.glass)
@@ -1106,7 +1140,7 @@ struct SettingsView: View {
                 SettingsSwitch("在线查找同步歌词", isOn: $music.onlineLyrics)
                     .modifier(settingAnchor("music.online"))
                 Text("自动选择会比较各来源的匹配度与时间轴。分数相同时，排在上方的来源优先。")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
             }
             ForEach(Array(music.lyricSourceOrder.enumerated()), id: \.element) { index, source in
                 HStack(spacing: 6) {
@@ -1183,7 +1217,7 @@ struct SettingsView: View {
                         .modifier(settingAnchor("lyrics.translation"))
                     SettingsSwitch("长歌词自动分段", isOn: $music.notchLyrics.splitLongLines)
                         .modifier(settingAnchor("lyrics.split"))
-                    SettingsSwitch("逐字高亮（卡拉 OK）", isOn: $music.notchLyrics.karaoke)
+                    SettingsSwitch(NotchLyricsOptions.karaokeLabel, isOn: $music.notchLyrics.karaoke)
                         .modifier(settingAnchor("lyrics.karaoke"))
                     SettingsSwitch("收起时在前奏显示歌名和歌手", isOn: $music.notchLyrics.showIntroMetadata)
                         .modifier(settingAnchor("lyrics.intro"))
@@ -1198,11 +1232,11 @@ struct SettingsView: View {
                                            range: NotchLyricsOptions.compactWidthRange, step: 1)
                             .modifier(settingAnchor("lyrics.compactWidth"))
                         lyricSettingSlider("收起基础高度",
-                                           value: notchless ? $music.notchLyrics.notchlessHeight : $music.notchLyrics.compactHeight,
-                                           range: notchless ? NotchLyricsOptions.notchlessHeightRange : NotchLyricsOptions.compactHeightRange,
+                                           value: previewIsNotchless ? $music.notchLyrics.notchlessHeight : $music.notchLyrics.compactHeight,
+                                           range: previewIsNotchless ? NotchLyricsOptions.notchlessHeightRange : NotchLyricsOptions.compactHeightRange,
                                            step: 1)
                             .modifier(settingAnchor("lyrics.compactHeight"))
-                            .help(notchless ? "贴顶双行歌词的最小高度。" : "摄像头与歌词区域的距离保持默认时，面板的最小高度。")
+                            .help(previewIsNotchless ? "双行歌词区域的最小高度，不含额外下移的距离。" : "摄像头与歌词区域的距离保持默认时，面板的最小高度。")
                     }
                     HStack(spacing: 20) {
                         lyricSettingSlider("展开宽度", value: $music.notchLyrics.expandedWidth,
@@ -1212,10 +1246,10 @@ struct SettingsView: View {
                                            range: NotchLyricsOptions.expandedHeightRange, step: 1)
                             .modifier(settingAnchor("lyrics.expandedHeight"))
                     }
-                    Text(notchless
-                         ? "两行歌词从屏幕顶边开始显示。展开宽度至少与收起相同，分段会随实际宽度重算。"
+                    Text(previewIsNotchless
+                         ? "展开宽度至少与收起相同，分段会随实际宽度重算。"
                          : "面板会为摄像头和两行歌词留足空间。展开宽度至少与收起相同，分段会随实际宽度重算。")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
                     SettingsSwitch("顶部圆角（收起与展开）", isOn: $music.notchLyrics.roundsTopCorners)
                         .modifier(settingAnchor("lyrics.rounds"))
                 }
@@ -1250,13 +1284,18 @@ struct SettingsView: View {
                     lyricSettingSlider("收起首行放大", value: $music.notchLyrics.firstLineExtraSize,
                                        range: NotchLyricsOptions.firstLineExtraSizeRange, step: 0.5)
                         .modifier(settingAnchor("lyrics.firstLine"))
-                    if !notchless {
+                    if previewIsNotchless {
+                        lyricSettingSlider(lyricDistanceTitle, value: $music.notchLyrics.notchlessButtonOffset,
+                                           range: NotchLyricsOptions.notchlessButtonOffsetRange, step: 1)
+                            .modifier(settingAnchor("lyrics.camera"))
+                            .help("默认 \(Int(NotchLyricsOptions.defaultNotchlessButtonOffset)) pt。设为 0 pt 时，歌词不额外下移，长句可能与按钮重叠。")
+                    } else {
                         VStack(alignment: .leading, spacing: 5) {
-                            lyricSettingSlider("摄像头与歌词区域的距离", value: cameraOffset,
+                            lyricSettingSlider(lyricDistanceTitle, value: cameraOffset,
                                                range: cameraOffsetRange, step: 1, signed: true)
                                 .modifier(settingAnchor("lyrics.camera"))
                             Text("以默认距离为 0 pt。调小距离时，收起面板的底部也会随之上移。")
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                                .font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
                         }
                     }
                     HStack(spacing: 20) {
@@ -1267,66 +1306,65 @@ struct SettingsView: View {
                     }
                 }
             case .style:
-                settingsSection("颜色与光效") {
-                    settingsSegments("主题", selection: $music.notchLyrics.theme, choices: ["System", "Light", "Dark"]) {
-                        switch $0 {
-                        case "Light": "日间"
-                        case "Dark": "夜间"
-                        default: "跟随系统"
-                        }
-                    }
-                        .modifier(settingAnchor("lyrics.theme"))
-                    percentControl("文字柔影", value: $music.notchLyrics.shadow, range: 0...1)
-                        .modifier(settingAnchor("lyrics.shadow"))
-                    SettingsSwitch("浅色模式减弱文字阴影", isOn: $music.notchLyrics.reducesLightTextShadow)
-                        .modifier(settingAnchor("lyrics.lightShadow"))
-                    SettingsSwitch("歌词颜色跟随封面", isOn: $music.notchLyrics.useCoverColors)
-                        .modifier(settingAnchor("lyrics.coverColor"))
-                    if !music.notchLyrics.useCoverColors {
-                        ColorPicker("歌词颜色", selection: hexColor($music.notchLyrics.lyricColor, fallback: 0xD7EEE6), supportsOpacity: false)
-                            .modifier(settingAnchor("lyrics.color"))
-                    }
-                    settingsSegments("收起译文颜色", selection: $music.notchLyrics.compactTranslationColor,
-                                     choices: [.artist, .original]) {
-                        $0 == .artist ? "跟随歌手名" : "跟随原文"
-                    }
-                        .modifier(settingAnchor("lyrics.translationColor"))
-                    percentControl(music.notchLyrics.compactTranslationColor == .artist ? "展开译文不透明度" : "译文不透明度",
-                                   value: $music.notchLyrics.translationOpacity,
-                                   range: NotchLyricsOptions.translationOpacityRange)
-                        .modifier(settingAnchor("lyrics.translationOpacity"))
-                    SettingsSwitch("系统液态玻璃", isOn: $music.notchLyrics.usesSystemGlassBorder)
-                        .modifier(settingAnchor("lyrics.glass"))
-                    if !music.notchLyrics.usesSystemGlassBorder {
-                        SettingsSwitch("面板描边跟随封面取色", isOn: $music.notchLyrics.tintsBorderFromCover)
-                            .modifier(settingAnchor("lyrics.borderTint"))
-                        percentControl("面板描边强度", value: $music.notchLyrics.borderIntensity, range: 0...1)
-                            .modifier(settingAnchor("lyrics.borderIntensity"))
-                    }
-                    SettingsSwitch(NotchLyricsOptions.glowLabel, isOn: $music.notchLyrics.glow)
-                        .modifier(settingAnchor("lyrics.glow"))
-                    HStack(spacing: 20) {
-                        lyricSettingSlider("收起流光速度", value: $music.notchLyrics.compactGlowSpeed,
-                                           range: NotchLyricsOptions.glowSpeedRange, step: 0.1, unit: "×")
-                            .modifier(settingAnchor("lyrics.compactGlow"))
-                        lyricSettingSlider("展开流光速度", value: $music.notchLyrics.expandedGlowSpeed,
-                                           range: NotchLyricsOptions.glowSpeedRange, step: 0.1, unit: "×")
-                            .modifier(settingAnchor("lyrics.expandedGlow"))
-                    }.disabled(!music.notchLyrics.glow)
-                    SettingsSwitch("HDR 歌词高亮", isOn: $music.notchLyrics.usesHDRLyricHighlights)
-                        .modifier(settingAnchor("lyrics.hdr"))
-                        .help("夜间模式下，支持 HDR 的屏幕可提亮当前歌词、歌名进度和间奏点。")
-                    if music.notchLyrics.usesHDRLyricHighlights {
-                        settingsSegments("HDR 亮度", selection: $music.notchLyrics.hdrBrightness,
-                                         choices: NotchLyricsOptions.HDRBrightness.allCases) {
-                            switch $0 {
-                            case .high: "高亮"
-                            case .medium: "中亮"
-                            case .low: "低亮"
-                            }
-                        }
+                lyricStyleSections
+            }
+        }
+    }
+
+    @ViewBuilder private var lyricStyleSections: some View {
+        lightingSection(.lyrics, $music.lyricLighting)
+        settingsSection("文字光效") {
+            SettingsSwitch("HDR 歌词高亮", isOn: $music.notchLyrics.usesHDRLyricHighlights)
+                .modifier(settingAnchor("lyrics.hdr"))
+                .help("夜间模式下，支持 HDR 的屏幕可提亮当前歌词、歌名进度和间奏点。")
+            if music.notchLyrics.usesHDRLyricHighlights {
+                settingsSegments("HDR 亮度", selection: $music.notchLyrics.hdrBrightness,
+                                 choices: NotchLyricsOptions.HDRBrightness.allCases) {
+                    switch $0 {
+                    case .high: "高亮"
+                    case .medium: "中亮"
+                    case .low: "低亮"
                     }
                 }
+            }
+            percentControl("文字柔影", value: $music.notchLyrics.shadow, range: 0...1)
+                .modifier(settingAnchor("lyrics.shadow"))
+            SettingsSwitch("浅色模式减弱文字阴影", isOn: $music.notchLyrics.reducesLightTextShadow)
+                .modifier(settingAnchor("lyrics.lightShadow"))
+        }
+        settingsSection("歌词与译文") {
+            SettingsSwitch("歌词颜色跟随封面", isOn: $music.notchLyrics.useCoverColors)
+                .modifier(settingAnchor("lyrics.coverColor"))
+            if !music.notchLyrics.useCoverColors {
+                ColorPicker("歌词颜色", selection: hexColor($music.notchLyrics.lyricColor, fallback: 0xD7EEE6), supportsOpacity: false)
+                    .modifier(settingAnchor("lyrics.color"))
+            }
+            settingsSegments("收起译文颜色", selection: $music.notchLyrics.compactTranslationColor,
+                             choices: [.artist, .original]) {
+                $0 == .artist ? "跟随歌手名" : "跟随原文"
+            }
+            .modifier(settingAnchor("lyrics.translationColor"))
+            percentControl(music.notchLyrics.compactTranslationColor == .artist ? "展开译文不透明度" : "译文不透明度",
+                           value: $music.notchLyrics.translationOpacity,
+                           range: NotchLyricsOptions.translationOpacityRange)
+                .modifier(settingAnchor("lyrics.translationOpacity"))
+        }
+        settingsSection("面板外观") {
+            settingsSegments("主题", selection: $music.notchLyrics.theme, choices: ["System", "Light", "Dark"]) {
+                switch $0 {
+                case "Light": "日间"
+                case "Dark": "夜间"
+                default: "跟随系统"
+                }
+            }
+            .modifier(settingAnchor("lyrics.theme"))
+            SettingsSwitch("系统液态玻璃", isOn: $music.notchLyrics.usesSystemGlassBorder)
+                .modifier(settingAnchor("lyrics.glass"))
+            if !music.notchLyrics.usesSystemGlassBorder {
+                SettingsSwitch("面板描边跟随封面取色", isOn: $music.notchLyrics.tintsBorderFromCover)
+                    .modifier(settingAnchor("lyrics.borderTint"))
+                percentControl("面板描边强度", value: $music.notchLyrics.borderIntensity, range: 0...1)
+                    .modifier(settingAnchor("lyrics.borderIntensity"))
             }
         }
     }
@@ -1349,7 +1387,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("LyriMuse").font(.system(size: 13, weight: .medium))
                         Text("歌词匹配、歌词源与管理流程参考")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
                     }
                     Spacer(minLength: 0)
                     Link(destination: URL(string: "https://github.com/Yudaotor/lyrimuse")!) {
@@ -1387,12 +1425,12 @@ struct SettingsView: View {
                     Text("Barbarbar").font(lumiFont(23, weight: .semibold))
                     Text("v\(version) (\(build))")
                         .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(SettingsFormInk.label)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.primary.opacity(0.06), in: Capsule())
                 }
                 Text("Universal Serial Bars")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(SettingsFormInk.note)
             }
             Spacer(minLength: 2)
             Link(destination: URL(string: "https://github.com/mgqlfc/Barbarbar")!) {
@@ -1418,7 +1456,7 @@ struct SettingsView: View {
 
     private func aboutItem(_ title: String, _ detail: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text(title).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(title).font(.system(size: 12)).foregroundStyle(SettingsFormInk.label)
                 .frame(width: 84, alignment: .leading)
             Text(detail).font(.system(size: 13))
                 .fixedSize(horizontal: false, vertical: true)
@@ -1433,7 +1471,7 @@ struct SettingsView: View {
                 Spacer(minLength: 8)
                 Text(value.wrappedValue.formatted(.number.precision(.fractionLength(0...1))
                     .sign(strategy: signed ? .always(includingZero: false) : .automatic)) + " " + unit)
-                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+                    .font(.system(size: 11).monospacedDigit())
             }
             SettingsSlider(label: label, value: value, range: range, step: step)
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -1452,6 +1490,12 @@ struct SettingsView: View {
     }
 }
 
+// Retain the system ink hue over tinted glass in both appearances.
+enum SettingsFormInk {
+    static let label = Color.primary.opacity(0.86)
+    static let note = Color.primary.opacity(0.76)
+}
+
 private struct SettingsSectionCard<Trailing: View, Content: View>: View {
     let title: String
     let trailing: Trailing
@@ -1464,7 +1508,7 @@ private struct SettingsSectionCard<Trailing: View, Content: View>: View {
             HStack(spacing: 8) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SettingsFormInk.label)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 trailing
@@ -1531,7 +1575,7 @@ struct LyricSourceLabel: View {
         HStack(spacing: 6) {
             Text(source.title)
             if source.supportsWordTiming {
-                Text("支持逐字").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("支持逐字").font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
             }
         }
     }

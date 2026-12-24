@@ -119,8 +119,10 @@ enum PreviewData {
             alerts: alerts, aqiStandard: w.aqiStandard, conditionText: w.condition, attributions: nil, aqiCategory: w.aqiCategory)
 
         appearance.glassDensity = fixture.capture.glassDensity
-        appearance.coverBlend = fixture.capture.glow
-        appearance.coverSaturation = fixture.capture.saturation
+        music.capsuleLighting.strength = fixture.capture.glow
+        music.lyricLighting.strength = fixture.capture.glow
+        music.capsuleLighting.saturation = fixture.capture.saturation
+        music.lyricLighting.saturation = fixture.capture.saturation
         appearance.lyricsSize = fixture.capture.lyricsFontSize
         appearance.animation = false
         let m = fixture.media
@@ -128,7 +130,9 @@ enum PreviewData {
                             position: m.positionSeconds, playing: m.playing, artworkURL: nil, pid: 0, observedAt: .now)
         music.artwork = Bundle.main.url(forResource: "reference-cover", withExtension: "png", subdirectory: "Reference")
             .flatMap { NSImage(contentsOf: $0) }
-        music.colors = [m.accent, m.secondaryAccent].map { Color.rgb(UInt32($0.dropFirst(), radix: 16) ?? 0x71B6D7) }
+        music.setReferencePalette(CoverPalette(colors: [m.accent, m.secondaryAccent].map {
+            Color.rgb(UInt32($0.dropFirst(), radix: 16) ?? 0x71B6D7)
+        }))
         music.previewSpectrum = m.spectrum
         music.lyrics = m.lyrics.map { line in
             Lyric(time: line.seconds, text: line.text, translation: line.translation, words: (line.words ?? []).map {

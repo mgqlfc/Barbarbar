@@ -666,8 +666,54 @@ final class MusicModel {
         return track ?? ignoredWebTrack
     }
     var ignoresCurrentWebPlayback: Bool { ignoredWebTrack != nil }
-    var artwork: NSImage?
-    var colors = neutralCoverColors
+    var artwork: NSImage? {
+        didSet {
+            haloProfile = artwork.map { LyricHalo.Profile.analyze($0) } ?? .fallback
+            palettes.removeAll(keepingCapacity: true)
+            for mode in [capsuleLighting.mode, lyricLighting.mode] {
+                preparePalette(mode)
+            }
+        }
+    }
+    private var haloProfile = LyricHalo.Profile.fallback
+    private var palettes: [CoverColorMode: CoverPalette] = [:]
+    var capsulePalette: CoverPalette { palettes[capsuleLighting.mode] ?? .neutral }
+    var lyricPalette: CoverPalette { palettes[lyricLighting.mode] ?? .neutral }
+
+    var capsuleLighting: AlbumLighting {
+        didSet { lightingChanged(.capsule, from: oldValue, to: capsuleLighting) }
+    }
+    var lyricLighting: AlbumLighting {
+        didSet { lightingChanged(.lyrics, from: oldValue, to: lyricLighting) }
+    }
+
+    private func preparePalette(_ mode: CoverColorMode) {
+        guard palettes[mode] == nil, let artwork else { return }
+        palettes[mode] = extractCoverPalette(artwork, mode: mode)
+    }
+
+    func setReferencePalette(_ palette: CoverPalette) {
+        for mode in [capsuleLighting.mode, lyricLighting.mode] {
+            palettes[mode] = palette
+        }
+    }
+
+    private func lightingChanged(_ surface: AlbumLighting.Surface, from old: AlbumLighting, to new: AlbumLighting) {
+        guard old != new else { return }
+        if old.speed != new.speed {
+            let now = ProcessInfo.processInfo.systemUptime
+            switch surface {
+            case .capsule: capsuleClock.reanchor(at: now, previousSpeed: old.speed)
+            case .lyrics:
+                // The compact clock already ramps speed changes on its next frame.
+                expandedGlowClock.reanchor(at: now, previousSpeed: old.speed)
+            }
+        }
+        if old.mode != new.mode { preparePalette(new.mode) }
+        new.save(surface, to: defaults)
+        onDisplayChange?()
+    }
+
     @ObservationIgnored private(set) var artworkPending = false
     var lyrics: [Lyric] = []
     var previewSpectrum: [Double]?
@@ -754,7 +800,10 @@ final class MusicModel {
     var neteaseStatus: String?
     private var playbackCommand: SystemMedia.Command?
     @ObservationIgnored private var trackNavigationDeadline: ContinuousClock.Instant?
+    @ObservationIgnored private var capsuleClock = LyricGlowClock()
     @ObservationIgnored private var compactGlowClock = CompactLyricGlowClock()
+    @ObservationIgnored private var compactHalo = LyricHalo()
+    @ObservationIgnored private var standalonePreviewHalo = LyricHalo()
     @ObservationIgnored private var expandedGlowClock = LyricGlowClock()
     @ObservationIgnored private var webDurationProbe: Task<Void, Never>?
     @ObservationIgnored private var urgentWebProbePending = false
@@ -773,9 +822,6 @@ final class MusicModel {
             defaults.set(showMusic, forKey: "music.enabled")
             if showMusic != oldValue { updatePlaybackObservation() }
         }
-    }
-    var capsuleGlow: Bool {
-        didSet { defaults.set(capsuleGlow, forKey: "music.capsuleGlow"); onDisplayChange?() }
     }
     private var savedExpandedSpectrumResponse: Double
     var expandedSpectrumResponse: Double {
@@ -797,10 +843,6 @@ final class MusicModel {
     var minimumCompactCameraOffset = NotchLyricsOptions.compactCameraOffsetRange.lowerBound
     var notchLyrics: NotchLyricsOptions {
         didSet {
-            let uptime = ProcessInfo.processInfo.systemUptime
-            if notchLyrics.expandedGlowSpeed != oldValue.expandedGlowSpeed {
-                expandedGlowClock.reanchor(at: uptime, previousSpeed: oldValue.expandedGlowSpeed)
-            }
             notchLyrics.save(to: defaults)
             if notchLyrics.enabled != oldValue.enabled { updatePlaybackObservation() }
             if notchLyrics.onlyAcceptsVerifiedWebMusic != oldValue.onlyAcceptsVerifiedWebMusic,
@@ -815,14 +857,40 @@ final class MusicModel {
         }
     }
 
+    func capsuleGlowTime() -> TimeInterval {
+        capsuleClock.time(at: ProcessInfo.processInfo.systemUptime, speed: capsuleLighting.speed)
+    }
+
     func compactLyricGlowPhase(animated: Bool) -> TimeInterval? {
         compactGlowClock.phase(at: ProcessInfo.processInfo.systemUptime, animated: animated,
-                               speed: notchLyrics.compactGlowSpeed, trackKey: track?.key,
+                               speed: lyricLighting.speed, trackKey: track?.key,
                                playing: track?.playing == true, navigating: awaitingTrackNavigation)
     }
 
+    func compactHaloCenters(phase: TimeInterval?, height: CGFloat) -> LyricHalo.Centers {
+        guard let phase else { return LyricHalo.stationary }
+        let profile = artworkPending || track == nil ? nil : haloProfile
+        // A disabled panel leaves the settings preview on a separate clock.
+        if !notchLyrics.enabled {
+            return standalonePreviewHalo.centers(for: profile, at: phase, height: height)
+        }
+        return compactHalo.centers(for: profile, at: phase, height: height)
+    }
+
+    // Sampling the live clock must not pause or re-anchor the real panel.
+    func previewLyricGlowPhase(animated: Bool) -> TimeInterval? {
+        guard animated else { return nil }
+        let now = ProcessInfo.processInfo.systemUptime
+        if !notchLyrics.enabled {
+            return track?.playing == true ? now * lyricLighting.speed : nil
+        }
+        var clock = compactGlowClock
+        return clock.phase(at: now, animated: true, speed: lyricLighting.speed, trackKey: track?.key,
+                           playing: track?.playing == true, navigating: awaitingTrackNavigation)
+    }
+
     func expandedLyricGlowTime() -> TimeInterval {
-        expandedGlowClock.time(at: ProcessInfo.processInfo.systemUptime, speed: notchLyrics.expandedGlowSpeed)
+        expandedGlowClock.time(at: ProcessInfo.processInfo.systemUptime, speed: lyricLighting.speed)
     }
 
     private var playbackDisplayEnabled: Bool { showMusic || notchLyrics.enabled }
@@ -884,12 +952,14 @@ final class MusicModel {
     init(defaults: UserDefaults) {
         self.defaults = defaults
         showMusic = defaults.object(forKey: "music.enabled") as? Bool ?? true
-        capsuleGlow = defaults.object(forKey: "music.capsuleGlow") as? Bool ?? true
+        let lyricsOptions = NotchLyricsOptions.load(from: defaults)
+        capsuleLighting = .load(.capsule, defaults: defaults, lyrics: lyricsOptions)
+        lyricLighting = .load(.lyrics, defaults: defaults, lyrics: lyricsOptions)
         savedCapsuleSpectrumResponse = Self.boundedSpectrumResponse(
             defaults.object(forKey: "music.capsuleSpectrumResponse") as? Double ?? 1)
         savedExpandedSpectrumResponse = Self.boundedSpectrumResponse(
             defaults.object(forKey: "music.expandedSpectrumResponse") as? Double ?? 1)
-        notchLyrics = NotchLyricsOptions.load(from: defaults)
+        notchLyrics = lyricsOptions
         spectrumEnabled = defaults.bool(forKey: "music.spectrum")
         let calibration = defaults.double(forKey: "music.playbackCalibration")
         playbackCalibration = calibration.isFinite ? min(3, max(-3, calibration)) : 0
@@ -1859,7 +1929,6 @@ final class MusicModel {
         if trackChanged {
             if next != nil { trackNavigationDeadline = nil }
             artwork = nil
-            colors = neutralCoverColors
             lyrics = []
             lyricsProvider = nil
             loadMetadata()
@@ -1951,7 +2020,6 @@ final class MusicModel {
     private func publishArtwork(_ image: NSImage, data: Data, pixels: [UInt8]?, for track: Track) async {
         if let pixels { acceptedArtwork = (track.album.trimmingCharacters(in: .whitespacesAndNewlines), pixels) }
         artwork = image
-        colors = coverColors(image)
         artworkPending = false
         onDisplayChange?()
         if let current = self.track, allowsLyrics(for: current) {

@@ -34,7 +34,7 @@ struct MusicCapsuleFlyout: View {
             let usesInfoTint = returnStage == .revealingHover || !phase.isCompact
             let shape = RoundedRectangle(cornerRadius: min(height / 2, followsWindow ? 15 : (phase.isCompact ? 17 : 15)))
             let x = followsWindow ? width / 2 : max(width / 2, min(layout.anchorX, geometry.size.width - width / 2))
-            let tint = model.colors.first ?? .accentColor
+            let tint = model.capsulePalette.colors.first ?? .accentColor
             ZStack {
                 RadialGradient(colors: [tint.opacity(0.46), .clear], center: .top,
                                startRadius: 1, endRadius: 61)

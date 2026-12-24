@@ -164,6 +164,7 @@ struct LibraryGlassSegments<Choice: Hashable>: View {
     let choices: [Choice]
     var stretches = false
     var segmentHeight: CGFloat = 23
+    var tooltip: ((Choice) -> String)? = nil
     let title: (Choice) -> String
     @Namespace private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -188,11 +189,24 @@ struct LibraryGlassSegments<Choice: Hashable>: View {
                 }
                 .buttonStyle(LibrarySegmentStyle())
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .modifier(SegmentHelp(text: tooltip?(value)))
             }
         }
         .padding(3)
         .glassEffect(.regular.interactive(), in: Capsule())
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: selection)
+    }
+}
+
+private struct SegmentHelp: ViewModifier {
+    let text: String?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let text {
+            content.help(text).accessibilityHint(Text(text))
+        } else {
+            content
+        }
     }
 }
 
@@ -228,12 +242,14 @@ struct LibraryAlbumLight: View {
     let artwork: NSImage?
     let archived: Data?
     let sidebarWidth: CGFloat
+    let mode: CoverColorMode
     @ViewState private var palette: [Color] = []
     @Environment(\.colorScheme) private var scheme
 
     private struct ImageKey: Hashable {
         let live: ObjectIdentifier?
         let archived: Data?
+        let mode: CoverColorMode
     }
 
     var body: some View {
@@ -267,8 +283,10 @@ struct LibraryAlbumLight: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .task(id: ImageKey(live: artwork.map(ObjectIdentifier.init), archived: archived)) {
-            palette = (artwork ?? archived.flatMap(NSImage.init(data:))).map(coverColors) ?? []
+        .task(id: ImageKey(live: artwork.map(ObjectIdentifier.init), archived: archived, mode: mode)) {
+            palette = (artwork ?? archived.flatMap(NSImage.init(data:))).map {
+                extractCoverPalette($0, mode: mode).colors
+            } ?? []
         }
     }
 }

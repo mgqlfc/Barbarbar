@@ -2,12 +2,99 @@ import AppKit
 import CoreText
 import SwiftUI
 
+private extension LyricScreenLayout {
+    var cameraCornerRadius: CGFloat {
+        let frame = cameraDisplayFrame
+        return hasCapsule ? frame.height / 2 : min(7, frame.width / 2, frame.height)
+    }
+}
+
+/// The preview draws the silhouette itself. The live panel only draws its soft shadow.
+struct LyricCameraSilhouette: View {
+    let placement: LyricScreenLayout
+
+    var body: some View {
+        let frame = placement.cameraDisplayFrame
+        if !placement.notchless {
+            let radius = placement.cameraCornerRadius
+            let top = placement.hasCapsule ? radius : 0
+            UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: radius,
+                                   bottomTrailingRadius: radius, topTrailingRadius: top, style: .circular)
+                .fill(.black)
+                .frame(width: frame.width, height: frame.height)
+                .offset(x: frame.midX, y: frame.minY)
+        }
+    }
+}
+
+struct LyricCameraShadow: View {
+    let placement: LyricScreenLayout
+    @Environment(\.colorScheme) private var scheme
+
+    // A fixed 2x texture keeps the same point distances on both display scales.
+    // The camera frame, including its top inset, identifies the screen geometry.
+    private static let scale: CGFloat = 2
+    private static let reach: CGFloat = 54
+    private static let textures = NSCache<NSValue, CGImage>()
+
+    var body: some View {
+        if !placement.notchless, let image = shadowTexture() {
+            Image(decorative: image, scale: Self.scale)
+                .fixedSize()
+                .opacity(scheme == .dark ? 0.30 : 0.075)
+                .offset(x: placement.cameraDisplayFrame.midX)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func shadowTexture() -> CGImage? {
+        let frame = placement.cameraDisplayFrame
+        let key = NSValue(rect: frame)
+        if let cached = Self.textures.object(forKey: key) { return cached }
+
+        let scale = Self.scale
+        let width = Int(ceil(frame.width / 2 + Self.reach) * 2 * scale)
+        let height = Int(ceil(frame.maxY + Self.reach) * scale)
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let pixels = context.data?.bindMemory(to: UInt8.self, capacity: width * height * 4) else { return nil }
+        pixels.initialize(repeating: 0, count: width * height * 4)
+
+        // A capsule is a line segment plus a radius. A notch extends the same
+        // construction up to the screen edge. Use one falloff for every normal.
+        let radius = placement.cameraCornerRadius
+        let halfSpan = frame.width / 2 - radius
+        let lower = frame.maxY - radius
+        let upper = placement.hasCapsule ? lower : 0
+        for row in 0..<height {
+            let y = (CGFloat(row) + 0.5) / scale
+            let dy = max(0, upper - y, y - lower)
+            for column in 0..<width {
+                let x = (CGFloat(column) + 0.5 - CGFloat(width) / 2) / scale
+                let dx = max(0, abs(x) - halfSpan)
+                let distance = max(0, sqrt(dx * dx + dy * dy) - radius)
+                let t = min(1, distance / Self.reach)
+                // Fade to zero with zero slope, including the very last pixel.
+                let alpha = (1 - t) * (1 - t) * (1 + t)
+                pixels[(row * width + column) * 4 + 3] = UInt8((255 * alpha).rounded())
+            }
+        }
+        guard let image = context.makeImage() else { return nil }
+        Self.textures.setObject(image, forKey: key)
+        return image
+    }
+}
+
 struct AttachedLyricsBackdrop: View {
     let music: MusicModel
     let appearance: AppearanceModel
+    let placement: LyricScreenLayout
 
     var body: some View {
         MusicView(model: music, appearance: appearance, surface: .attachedBackdrop, toggle: {})
+            .overlay(alignment: .top) { LyricCameraShadow(placement: placement) }
     }
 }
 
@@ -35,6 +122,7 @@ final class AttachedLyricsHeader {
     private static let restingTint = labelTint(opacity: restingOpacity)
     private static let hoveredTint = labelTint(opacity: hoveredOpacity)
 
+    var notchless = false
     var hovered: Item?
     var pressed: Item?
     @ObservationIgnored var sourceBounds: [Item: CGRect] = [:]
@@ -44,8 +132,8 @@ final class AttachedLyricsHeader {
     }
 
     static func coverColor(music: MusicModel, appearance: AppearanceModel) -> NSColor? {
-        guard appearance.coverTint, music.notchLyrics.useCoverColors, music.artwork != nil,
-              let cover = music.colors.first else { return nil }
+        guard music.lyricLighting.tint, music.notchLyrics.useCoverColors, music.artwork != nil,
+              let cover = music.lyricPalette.colors.first else { return nil }
         return NSColor(cover).usingColorSpace(.sRGB)
     }
 
@@ -118,14 +206,17 @@ struct AttachedLyricsSources: View {
 
     var body: some View {
         if let track = music.track {
-            VStack(alignment: .trailing, spacing: 0) {
+            let layout = header.notchless ? AnyLayout(HStackLayout(spacing: 0))
+                : AnyLayout(VStackLayout(alignment: .trailing, spacing: 0))
+            layout {
                 sourceLine(track.player.name, item: .player)
+                if header.notchless { Text("·").font(.system(size: 10)).foregroundStyle(ink(for: .source)) }
                 sourceLine(AttachedLyricsHeader.lyricSource(for: music), item: .source)
             }
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             // Align the source labels' visible letterforms with the neighboring symbols.
-            .padding(.top, 1.5)
+            .padding(.top, header.notchless ? 0 : 1.5)
             .accessibilityElement(children: .combine)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             .coordinateSpace(name: Self.sourceSpace)
@@ -174,7 +265,9 @@ struct AttachedLyricsStyle {
         original = ink.withAlphaComponent(0.72)
         unsung = original.withAlphaComponent(original.alphaComponent * Self.adjacentOpacity)
         sung = ink
-        translation = ink.withAlphaComponent(original.alphaComponent * options.translationOpacity)
+        let accent = options.useCoverColors ? music.lyricPalette.translationAccent : nil
+        let translated = accent.flatMap(CoverPalette.vividColor).map { CoverPalette.companionInk($0, dark: dark) } ?? ink
+        translation = translated.withAlphaComponent(original.alphaComponent * options.translationOpacity)
         shadow = options.textShadow(dark: dark)
         let typography = LyricTypography(options: options, appearance: appearance)
         let size = appearance.lyricsSize
@@ -596,7 +689,7 @@ struct AttachedPlaybackProgress: View {
             let now = Date.now
             let position = track.displayPosition(at: now, calibration: music.playbackCalibration)
             let rail = MusicProgressRail(position: draft ?? position, duration: duration, estimated: track.estimatedPosition,
-                                         appearance: appearance, colors: music.colors, showsThumb: canSeek,
+                                         appearance: appearance, colors: music.lyricPalette.colors, showsThumb: canSeek,
                                          thumbHoverX: thumbHoverX, thumbPressed: dragPosition != nil) {
                 if canSeek {
                     dragArea(position: track.position(at: now), duration: duration)

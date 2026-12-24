@@ -500,48 +500,159 @@ private struct CoverRGB {
     }
 }
 
-@MainActor
-func coverColors(_ image: NSImage) -> [Color] {
-    var rect = CGRect(origin: .zero, size: image.size)
-    let side = 32
-    guard let source = image.cgImage(forProposedRect: &rect, context: nil, hints: nil),
-          let space = CGColorSpace(name: CGColorSpace.sRGB),
-          let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    else { return neutralCoverColors }
-    context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
-    guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return neutralCoverColors }
+private struct CoverBin {
+    static let hueSeparation = 30.0
+    var r = 0, g = 0, b = 0, count = 0
 
-    var bins: [Int: (r: Int, g: Int, b: Int, count: Int)] = [:]
-    for index in stride(from: 0, to: side * side * 4, by: 4) {
-        let alpha = Double(pixels[index + 3]) / 255
-        guard alpha >= 180.0 / 255 else { continue }
-        let r = min(255, Int((Double(pixels[index]) / alpha).rounded()))
-        let g = min(255, Int((Double(pixels[index + 1]) / alpha).rounded()))
-        let b = min(255, Int((Double(pixels[index + 2]) / alpha).rounded()))
-        let high = max(r, g, b), low = min(r, g, b)
-        guard high >= 40, high - low >= 24, Double(high - low) / Double(high) >= 0.18 else { continue }
-        let key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5)
-        var sample = bins[key, default: (0, 0, 0, 0)]
-        sample.r += r
-        sample.g += g
-        sample.b += b
-        sample.count += 1
-        bins[key] = sample
+    var color: CoverRGB {
+        let n = Double(count)
+        return CoverRGB(r: Double(r) / n, g: Double(g) / n, b: Double(b) / n)
     }
 
-    let samples = bins.keys.sorted().compactMap { key -> (color: CoverRGB, count: Double)? in
-        guard let bin = bins[key] else { return nil }
-        let count = Double(bin.count)
-        return (CoverRGB(r: Double(bin.r) / count, g: Double(bin.g) / count, b: Double(bin.b) / count), count)
+    mutating func add(_ other: Self) {
+        r += other.r
+        g += other.g
+        b += other.b
+        count += other.count
     }
+}
+
+enum CoverColorMode: String, CaseIterable, Codable {
+    case spotlight, area, harmony
+
+    var title: String {
+        switch self {
+        case .spotlight: "拾光"
+        case .area: "原彩"
+        case .harmony: "和声"
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .spotlight: "优先选醒目的颜色，搭配相近色。"
+        case .area: "保留封面上面积最大的两个色系。"
+        case .harmony: "兼顾面积和醒目程度，反差大时柔化副色。"
+        }
+    }
+}
+
+struct CoverPalette: Equatable {
+    let colors: [Color]
+    var translationAccent: Color?
+
+    static let neutral = CoverPalette(colors: neutralCoverColors)
+
+    static func vividColor(_ color: Color) -> NSColor? {
+        guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return nil }
+        return NSColor(hue: rgb.hueComponent, saturation: min(1, rgb.saturationComponent * 1.33),
+                       brightness: rgb.brightnessComponent, alpha: 1).usingColorSpace(.sRGB) ?? rgb
+    }
+
+    // Same companion ink for the default singer/translation pair and a cover accent.
+    static func companionInk(_ tint: NSColor, dark: Bool) -> NSColor {
+        let ink: NSColor = dark ? .white : NSColor(srgbRed: 0.07, green: 0.11, blue: 0.16, alpha: 1)
+        return tint.blended(withFraction: dark ? 0.52 : 0.68, of: ink) ?? ink
+    }
+}
+
+private extension CoverRGB {
+    var tonalPair: [Color] {
+        let primary = lifted
+        let lift = (primary.r + primary.g + primary.b) / 3 < 155 ? 255.0 * 0.24 : 0
+        let next = CoverRGB(r: primary.r * 0.76 + lift, g: primary.g * 0.76 + lift, b: primary.b * 0.76 + lift)
+        return [primary.color, next.color]
+    }
+
+    func softened(by weight: Double) -> CoverRGB {
+        let gray = 181 + (value - 176) * 0.25
+        func soften(_ x: Double) -> Double { x + (gray - x) * weight }
+        return CoverRGB(r: soften(r), g: soften(g), b: soften(b))
+    }
+}
+
+private struct CoverHues {
+    var dominant: [CoverRGB] = []
+    var translationAccent: CoverRGB?
+
+    func harmonized(focus: CoverRGB) -> [Color] {
+        let a = dominant[0].lifted, b = dominant[1].lifted
+        let promote = focus.hueDistance(from: b) < min(CoverBin.hueSeparation, focus.hueDistance(from: a))
+        let main = promote ? b : a, companion = promote ? a : b
+        // Preserve analogous pairs. Pull the secondary color toward gray only
+        // when the two large regions compete in both saturation and hue.
+        let distance = main.hueDistance(from: companion)
+        let t = min(1, max(0, (distance - 80) / 72))
+        let saturation = min(main.chroma / main.value, companion.chroma / companion.value)
+        let weight = 0.72 * (t * t * (3 - 2 * t)) * min(1, max(0, (saturation - 0.22) / 0.45))
+        let useFocus = weight > 0 && focus.hueDistance(from: main) < 18 && focus.value > main.value
+        return [(useFocus ? focus : main).color, companion.softened(by: weight).color]
+    }
+}
+
+private func dominantCoverHues(_ bins: [CoverBin], visiblePixels: Int) -> CoverHues {
+    // Group shades before lifting dark colors. Ten-degree buckets bound the work
+    // even when a photograph fills hundreds of RGB bins.
+    guard bins.count > 1 else { return CoverHues() }
+    var buckets = [CoverBin](repeating: CoverBin(), count: 36)
+    for bin in bins {
+        let index = Int(bin.color.hue / 10) % buckets.count
+        buckets[index].add(bin)
+    }
+    var groups = buckets.filter { $0.count > 0 }
+    let coloredPixels = groups.reduce(0) { $0 + $1.count }
+
+    // Merge the nearest neighbors around the hue circle, including reds at 359°/0°.
+    while groups.count > 1 {
+        groups.sort { $0.color.hue < $1.color.hue }
+        var nearest: (Int, Int)?
+        var gap = CoverBin.hueSeparation
+        for i in groups.indices {
+            let j = (i + 1) % groups.count
+            let distance = groups[i].color.hueDistance(from: groups[j].color)
+            if distance < gap {
+                gap = distance
+                nearest = (i, j)
+            }
+        }
+        guard let (i, j) = nearest else { break }
+        let neighbor = groups[j]
+        groups[i].add(neighbor)
+        groups.remove(at: j)
+    }
+    // A single hue already has a tonal pairing. Leave its original samples intact.
+    guard groups.count > 1 else { return CoverHues() }
+    // Require 4% of visible area and 8% of chromatic area to exclude small logos.
+    let minimumArea = max(Double(visiblePixels) * 0.04, Double(coloredPixels) * 0.08)
+    let ranked = groups.sorted { $0.count > $1.count }
+    let large = ranked.prefix { Double($0.count) >= minimumArea }
+    let dominant = large.prefix(2).map(\.color)
+    guard !dominant.isEmpty else { return CoverHues() }
+
+    // A small, vivid, contrasting patch can tint the translation alone. Reject single
+    // pixels, dull edges and near-duplicates of either background family.
+    let accent = ranked.dropFirst(large.count).filter { bin in
+        let c = bin.color
+        return bin.count >= 5 && c.value >= 165 && c.chroma >= 100 &&
+            c.chroma / c.value >= 0.56 && dominant.allSatisfy { c.hueDistance(from: $0) >= 60 }
+    }.max { $0.color.chroma * sqrt(Double($0.count)) < $1.color.chroma * sqrt(Double($1.count)) }
+    // Prefer the vivid core over edge pixels mixed with the background.
+    let ink = accent.map { group in
+        let core = bins.filter { $0.count >= 3 && $0.color.hueDistance(from: group.color) < 18 }
+            .max { $0.color.chroma < $1.color.chroma }
+        return core?.color ?? group.color
+    }
+    return CoverHues(dominant: dominant, translationAccent: ink)
+}
+
+private func prominentPair(_ bins: [CoverBin]) -> (primary: CoverRGB, colors: [Color]) {
+    let samples = bins.map { (color: $0.color, count: Double($0.count)) }
     let bright = samples.filter { $0.color.value >= 160 }
     let candidates = bright.isEmpty ? samples : bright
     func prominence(_ color: CoverRGB, count: Double) -> Double {
         sqrt(count) * (0.25 + color.chroma / color.value) * (0.35 + 0.65 * color.value / 255)
     }
-    guard let best = candidates.max(by: { prominence($0.color, count: $0.count) < prominence($1.color, count: $1.count) })
-    else { return neutralCoverColors }
+    let best = candidates.max(by: { prominence($0.color, count: $0.count) < prominence($1.color, count: $1.count) }) ?? samples[0]
     let primary = best.color.lifted
     let matches = samples.compactMap { choice -> (color: CoverRGB, score: Double)? in
         let color = choice.color.lifted
@@ -549,10 +660,68 @@ func coverColors(_ image: NSImage) -> [Color] {
         guard distance >= 18, hueDistance <= 60 else { return nil }
         return (color, sqrt(choice.count) * min(90, distance) * (1 - hueDistance / 120))
     }
-    if let next = matches.max(by: { $0.score < $1.score }) { return [primary.color, next.color.color] }
-    let lift = (primary.r + primary.g + primary.b) / 3 < 155 ? 255.0 * 0.24 : 0
-    let secondary = CoverRGB(r: primary.r * 0.76 + lift, g: primary.g * 0.76 + lift, b: primary.b * 0.76 + lift)
-    return [primary.color, secondary.color]
+    if let next = matches.max(by: { $0.score < $1.score }) { return (primary, [primary.color, next.color.color]) }
+    return (primary, primary.tonalPair)
+}
+
+@MainActor
+func extractCoverPalette(_ image: NSImage, mode: CoverColorMode) -> CoverPalette {
+    var rect = CGRect(origin: .zero, size: image.size)
+    let side = 32
+    guard let source = image.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+          let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { return .neutral }
+    context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
+    guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return .neutral }
+
+    var bins: [Int: CoverBin] = [:]
+    var visiblePixels = 0, dimChroma = 0
+    var dim = CoverBin()
+    for index in stride(from: 0, to: side * side * 4, by: 4) {
+        let alpha = Double(pixels[index + 3]) / 255
+        guard alpha >= 180.0 / 255 else { continue }
+        visiblePixels += 1
+        let r = min(255, Int((Double(pixels[index]) / alpha).rounded()))
+        let g = min(255, Int((Double(pixels[index + 1]) / alpha).rounded()))
+        let b = min(255, Int((Double(pixels[index + 2]) / alpha).rounded()))
+        let high = max(r, g, b), low = min(r, g, b)
+        guard high >= 22, high - low >= 8, Double(high - low) / Double(high) >= 0.18 else { continue }
+        if high < 40 || high - low < 24 {
+            if high <= 112 {
+                dim.add(CoverBin(r: r, g: g, b: b, count: 1))
+                dimChroma += high - low
+            }
+            continue
+        }
+        let key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5)
+        bins[key, default: CoverBin()].add(CoverBin(r: r, g: g, b: b, count: 1))
+    }
+
+    if bins.isEmpty {
+        // Before falling back to blue/lilac, require a broad, consistent dark
+        // hue. Opposing colors and near-black JPEG noise should stay neutral.
+        guard dim.count >= 12, dim.count * 5 >= visiblePixels,
+              dim.color.chroma >= 0.75 * Double(dimChroma) / Double(dim.count) else { return .neutral }
+        return CoverPalette(colors: dim.color.tonalPair)
+    }
+
+    let ordered = bins.keys.sorted().compactMap { bins[$0] }
+    if mode == .spotlight { return CoverPalette(colors: prominentPair(ordered).colors) }
+
+    let hues = dominantCoverHues(ordered, visiblePixels: visiblePixels)
+    let colors: [Color]
+    if hues.dominant.count == 2 {
+        colors = mode == .area ? hues.dominant.map { $0.lifted.color }
+            : hues.harmonized(focus: prominentPair(ordered).primary)
+    } else if let main = hues.dominant.first {
+        let tonal = ordered.filter { $0.color.hueDistance(from: main) < CoverBin.hueSeparation }
+        colors = tonal.isEmpty ? main.tonalPair : prominentPair(tonal).colors
+    } else {
+        colors = prominentPair(ordered).colors
+    }
+    return CoverPalette(colors: colors, translationAccent: mode == .harmony ? hues.translationAccent?.color : nil)
 }
 
 @MainActor

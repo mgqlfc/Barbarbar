@@ -43,6 +43,25 @@ struct MusicView: View {
                       y: frame.midY - side / 2, width: side, height: side)
     }
 
+    // Each view has its own fall timing. Both read the same audio samples.
+    @MainActor final class EntryMeter {
+        private var motion = SpectrumMotion()
+        private var lastTrack: String?
+
+        func bands(music: MusicModel, trackKey: String?, visible: Bool, animated: Bool,
+                   at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> [Int] {
+            let input = visible ? (music.previewSpectrum ?? music.spectrum.levels) : []
+            let target = SpectrumLevels.groupedPeaks(input, count: SpectrumLevels.capsuleCount)
+            let moves = visible && animated
+            if !moves || lastTrack != trackKey {
+                motion = SpectrumMotion()
+                lastTrack = trackKey
+            }
+            let levels = moves ? motion.levels(target, at: time, staggerFall: false) : target
+            return MusicView.entryBands(from: levels, response: music.capsuleSpectrumResponse)
+        }
+    }
+
     static func entryBands(from levels: [Double], response: Double) -> [Int] {
         let count = SpectrumLevels.capsuleCount
         let grouped = SpectrumLevels.groupedPeaks(levels, count: count)
@@ -56,7 +75,7 @@ struct MusicView: View {
 
     enum Surface {
         case entry(height: CGFloat, bands: [Int], playback: EntryPlayback?, lightTime: TimeInterval?)
-        case hover(showsInformation: Bool), referenceLyrics, attachedLyrics, attachedBackdrop
+        case hover(showsInformation: Bool), referenceLyrics, attachedLyrics(AttachedLyricsHeader), attachedBackdrop
     }
     let model: MusicModel
     let appearance: AppearanceModel
@@ -68,6 +87,21 @@ struct MusicView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ViewState private var isSendingPlayback = false
     @ViewState private var playbackMessage: String?
+
+    private var capsuleSurface: Bool {
+        switch surface {
+        case .entry, .hover: true
+        case .referenceLyrics, .attachedLyrics, .attachedBackdrop: false
+        }
+    }
+
+    private var lighting: AlbumLighting {
+        capsuleSurface ? model.capsuleLighting : model.lyricLighting
+    }
+
+    private var palette: CoverPalette {
+        capsuleSurface ? model.capsulePalette : model.lyricPalette
+    }
 
     var body: some View {
         switch surface {
@@ -112,20 +146,24 @@ struct MusicView: View {
                 .frame(width: Self.entryControlSize, height: Self.entryControlSize)
                 .background(.primary.opacity(backgroundOpacity), in: Circle())
         } else {
-            Canvas { context, size in
-                let barWidth: CGFloat = 1.6
-                let step: CGFloat = 2.75
-                let span = barWidth + CGFloat(max(0, bands.count - 1)) * step
-                let inset = (size.width - span) / 2
-                for (index, band) in bands.enumerated() {
-                    let height = 2 + CGFloat(band) / 2
-                    let rect = CGRect(x: inset + CGFloat(index) * step, y: (size.height - height) / 2,
-                                      width: barWidth, height: height)
-                    context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                                 with: .color(.primary.opacity(band == 0 ? 0.32 : 0.78)))
-                }
-            }.frame(width: 17, height: 15)
+            Self.entrySpectrum(bands)
         }
+    }
+
+    static func entrySpectrum(_ bands: [Int], ink: Color = .primary) -> some View {
+        Canvas { context, size in
+            let barWidth: CGFloat = 1.6
+            let step: CGFloat = 2.75
+            let span = barWidth + CGFloat(max(0, bands.count - 1)) * step
+            let inset = (size.width - span) / 2
+            for (index, band) in bands.enumerated() {
+                let height = 2 + CGFloat(band) / 2
+                let rect = CGRect(x: inset + CGFloat(index) * step, y: (size.height - height) / 2,
+                                  width: barWidth, height: height)
+                context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2),
+                             with: .color(ink.opacity(band == 0 ? 0.32 : 0.78)))
+            }
+        }.frame(width: 17, height: 15)
     }
 
     private func hoverPanel(_ track: Track, showsInformation: Bool) -> some View {
@@ -155,7 +193,7 @@ struct MusicView: View {
         .accessibilityHidden(!showsInformation)
         .background {
             shape.fill(appearance.tint(colorScheme))
-            albumLight(shape, opacity: 0.68, mist: true, animates: model.capsuleGlow)
+            albumLight(shape, opacity: 0.68, mist: true)
         }
     }
 
@@ -217,7 +255,7 @@ struct MusicView: View {
                     AttachedPlaybackProgress(track: track, music: model, appearance: appearance)
                         .id(track.key)
                 } else {
-                    PlaybackProgress(track: track, appearance: appearance, colors: model.colors,
+                    PlaybackProgress(track: track, appearance: appearance, colors: palette.colors,
                                      calibration: model.playbackCalibration,
                                      frozen: model.previewSpectrum != nil)
                 }
@@ -264,11 +302,7 @@ struct MusicView: View {
     private var attachedBackdrop: some View {
         ZStack {
             appearance.tint(colorScheme).opacity(0.72)
-            if model.notchLyrics.glow {
-                albumLight(Rectangle(), opacity: detailGlowOpacity(attached: true), mist: true, attachedLyrics: true)
-            }
-            RadialGradient(colors: [.black.opacity(colorScheme == .dark ? 0.48 : 0.10), .clear],
-                           center: .top, startRadius: 8, endRadius: 135)
+            albumLight(Rectangle(), opacity: detailGlowOpacity(attached: true), mist: true)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -300,7 +334,7 @@ struct MusicView: View {
             Image(systemName: symbol)
                 .font(.system(size: primary ? 17 : 15, weight: .medium))
         }
-        .buttonStyle(AttachedTransportStyle(primary: primary, tint: model.colors.first ?? Color.accentColor,
+        .buttonStyle(AttachedTransportStyle(primary: primary, tint: palette.colors.first ?? Color.accentColor,
                                             animates: appearance.animation))
         .accessibilityLabel(label)
         .accessibilityIdentifier(primary ? "LumiBar.attached.playPause"
@@ -317,10 +351,10 @@ struct MusicView: View {
 
     @ViewBuilder
     private func capsuleCoverLight(at time: TimeInterval?) -> some View {
-        if appearance.coverTint {
-            let strength = appearance.coverBlend / 0.55
+        if lighting.tint {
+            let strength = lighting.opacity
             let light = colorScheme == .light
-            let colors = model.colors.map { softenCoverLight($0, saturation: appearance.coverSaturation, light: light) }
+            let colors = palette.colors.map { softenCoverLight($0, saturation: lighting.saturation, light: light) }
             let phase = (time ?? 0) * 2 * .pi / 6.5
             let sweep = sin(phase)
             let drift = time == nil ? 0 : cos(phase)
@@ -336,16 +370,14 @@ struct MusicView: View {
         }
     }
 
-    private func albumLight<S: Shape>(_ shape: S, opacity: Double, mist: Bool = false,
-                                      attachedLyrics: Bool = false, animates: Bool = true) -> some View {
-        let moving = animates && appearance.animation && !reduceMotion && model.track?.playing == true
-        let strength = opacity * appearance.coverBlend / 0.55
-        let colors = model.colors.map { softenCoverLight($0, saturation: appearance.coverSaturation, light: colorScheme == .light) }
+    private func albumLight<S: Shape>(_ shape: S, opacity: Double, mist: Bool = false) -> some View {
+        let moving = lighting.animates && appearance.animation && !reduceMotion && model.track?.playing == true
+        let strength = opacity * lighting.opacity
+        let colors = palette.colors.map { softenCoverLight($0, saturation: lighting.saturation, light: colorScheme == .light) }
         return GeometryReader { geometry in
-            if appearance.coverTint {
-                TimelineView(.animation(minimumInterval: 1 / 18, paused: !moving)) { context in
-                    let time = attachedLyrics && moving ? model.expandedLyricGlowTime()
-                        : context.date.timeIntervalSinceReferenceDate
+            if lighting.tint {
+                TimelineView(.animation(minimumInterval: 1 / 18, paused: !moving)) { _ in
+                    let time = moving ? (capsuleSurface ? model.capsuleGlowTime() : model.expandedLyricGlowTime()) : 0
                     let dx = moving ? sin(time * 2 * .pi / 17) * 0.022 : 0
                     let dy = moving ? sin(time * 2 * .pi / 21) * 0.015 : 0
                     let width = geometry.size.width
@@ -423,7 +455,7 @@ struct MusicView: View {
                 Image(nsImage: artwork).resizable().scaledToFill()
             } else {
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(.linearGradient(colors: model.colors.map { $0.opacity(0.62) },
+                    .fill(.linearGradient(colors: palette.colors.map { $0.opacity(0.62) },
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                     .overlay {
                         Image(systemName: "music.note").font(.system(size: size * 0.46, weight: .semibold))
@@ -449,13 +481,11 @@ struct MusicView: View {
 
     private func detailSpectrumInk(attached: Bool) -> SpectrumInk {
         let light = colorScheme == .light
-        let glowEnabled = appearance.coverTint && (!attached || model.notchLyrics.glow)
-        let glowOpacity = detailGlowOpacity(attached: attached)
-        let strength = glowEnabled ? glowOpacity * appearance.coverBlend / 0.55 : 0
-        let coverColor = model.colors.first ?? Color.accentColor
-        let secondary = model.colors.dropFirst().first ?? coverColor
+        let strength = detailGlowOpacity(attached: attached) * lighting.opacity
+        let coverColor = palette.colors.first ?? Color.accentColor
+        let secondary = palette.colors.dropFirst().first ?? coverColor
         let softened = [coverColor, secondary].map {
-            softenCoverLight($0, saturation: appearance.coverSaturation, light: light)
+            softenCoverLight($0, saturation: lighting.saturation, light: light)
         }
         return SpectrumInk(cover: coverColor, primaryGlow: softened[0], secondaryGlow: softened[1],
                            strength: strength, light: light)
@@ -539,8 +569,10 @@ struct MusicView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
             } else {
+                let flatHeader = if case let .attachedLyrics(header) = surface { header.notchless } else { false }
                 LyricsPane(track: track, lines: model.lyrics, offset: model.offset, calibration: model.playbackCalibration,
                            appearance: appearance, fadeExtension: fadeExtension,
+                           flatHeader: flatHeader,
                            frozen: !attached && model.previewSpectrum != nil,
                            showsCountdown: attached && model.notchLyrics.showCountdown,
                            acceptsManualText: model.lyricsAreLocal,
@@ -607,6 +639,7 @@ private struct LyricsPane: View {
     let calibration: Double
     let appearance: AppearanceModel
     let fadeExtension: CGFloat
+    let flatHeader: Bool
     let frozen: Bool
     let showsCountdown: Bool
     let acceptsManualText: Bool
@@ -716,7 +749,9 @@ private struct LyricsPane: View {
                                     .id(RowID.lyric(index))
                             }
                         }
-                        .padding(.top, min(scrollFocusTop, originalHeight * 0.54) + fadeExtension)
+                        // Use the natural scroll limit at the start of the song.
+                        // Once there are earlier lines, follow the usual singing position.
+                        .padding(.top, (flatHeader ? min(12, gap) : min(scrollFocusTop, originalHeight * 0.54)) + fadeExtension)
                         .padding(.bottom, max(step * 1.5, originalHeight - focusTop))
                         .coordinateSpace(name: Self.contentSpace)
                         .background {

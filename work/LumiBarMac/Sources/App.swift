@@ -212,6 +212,14 @@ private final class ManagementWindow: NSWindow, NSWindowDelegate, SettingsSearch
     }
 
     override func sendEvent(_ event: NSEvent) {
+        // End only the settings field edit. The original mouse down still goes to
+        // the target, including a search result, a slider or another text field.
+        if (event.type == .leftMouseDown || event.type == .rightMouseDown || event.type == .otherMouseDown),
+           let field = settingsSearchField, field.window === self,
+           let editor = field.currentEditor(), firstResponder === editor,
+           !field.bounds.contains(field.convert(event.locationInWindow, from: nil)) {
+            makeFirstResponder(nil)
+        }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if event.type == .keyDown, modifiers.isEmpty, attachedSheet == nil,
            lyricEditing?.handleLibraryNavigationKey?(event.keyCode) == true { return }
@@ -474,8 +482,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
     private var weatherLightTime: TimeInterval?
     private var lastMusicImageAt = Date.distantPast
     private var lastMusicBars: [Int] = []
-    private var musicCapsuleSpectrum = SpectrumMotion()
-    private var musicCapsuleSpectrumTrack: String?
+    private let musicCapsuleSpectrum = MusicView.EntryMeter()
     private var lastMusicArt: NSImage?
     private var lastMusicScheme: ColorScheme?
     private var lastMusicPlayback: MusicView.EntryPlayback?
@@ -1984,7 +1991,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
             return true
         }
         let now = Date.now
-        let movingTint = music.capsuleGlow && track.playing && appearance.coverTint && motion && music.artwork != nil
+        let movingTint = music.capsuleLighting.animates && track.playing && motion && music.artwork != nil
         let pointer = NSEvent.mouseLocation
         let hovered = menuTrackingDepth == 0 && !NSEvent.modifierFlags.contains(.command)
             && capsuleContains(pointer, in: musicFrame)
@@ -2002,16 +2009,8 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         let refreshInterval = movingTint || movesSpectrum ? 1.0 / 30.0 : 0.09
         guard force || playback != lastMusicPlayback || now.timeIntervalSince(lastMusicImageAt) > refreshInterval else { return false }
         lastMusicImageAt = now
-        let input = spectrumVisible ? (music.previewSpectrum ?? music.spectrum.levels) : []
-        let target = SpectrumLevels.groupedPeaks(input, count: SpectrumLevels.capsuleCount)
-        if !movesSpectrum || musicCapsuleSpectrumTrack != track.key {
-            musicCapsuleSpectrum = SpectrumMotion()
-            musicCapsuleSpectrumTrack = track.key
-        }
-        let levels = movesSpectrum
-            ? musicCapsuleSpectrum.levels(target, at: ProcessInfo.processInfo.systemUptime, staggerFall: false)
-            : target
-        let bands = MusicView.entryBands(from: levels, response: music.capsuleSpectrumResponse)
+        let bands = musicCapsuleSpectrum.bands(music: music, trackKey: track.key, visible: spectrumVisible,
+                                                animated: movesSpectrum)
         let scheme = statusScheme
         let contentChanged = force || bands != lastMusicBars || music.artwork !== lastMusicArt || scheme != lastMusicScheme
             || playback != lastMusicPlayback
@@ -2022,7 +2021,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         lastMusicPlayback = playback
         let entry = MusicView(model: music, appearance: appearance,
                               surface: .entry(height: capsuleHeight, bands: bands, playback: playback,
-                                              lightTime: movingTint ? CACurrentMediaTime() : nil)) { }
+                                              lightTime: movingTint ? music.capsuleGlowTime() : nil)) { }
         musicStatusImage = statusImage(entry, button: button, reusingContent: contentChanged ? nil : musicStatusImage?.content)
         return true
     }
@@ -2127,6 +2126,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
             window.contentMinSize = NSSize(width: 730, height: 530)
             window.collectionBehavior = [.moveToActiveSpace]
             let content = SettingsView(appearance: appearance, weather: weather, music: music,
+                                       parentWindow: { [weak window] in window },
                                        openLyricLibrary: { [weak self] in self?.showLyricLibrary() })
             installGlassContent(content, in: window)
             window.center()

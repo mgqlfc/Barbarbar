@@ -17,7 +17,8 @@ struct NotchLyricsOptions: Codable, Equatable {
         case artist, original
     }
 
-    static let displayName = "卡拉OKBar"
+    static let displayName = "歌词 Bar"
+    static let karaokeLabel = "逐字高亮"
     static let glowLabel = "\(displayName) 流光"
 
     static func expansionLabel(expanded: Bool) -> String {
@@ -31,6 +32,8 @@ struct NotchLyricsOptions: Codable, Equatable {
     static let compactWidthRange = 192.0...420.0
     static let compactHeightRange = 64.0...144.0
     static let notchlessHeightRange = 48.0...108.0
+    static let notchlessButtonOffsetRange = 0.0...22.0
+    static let defaultNotchlessButtonOffset = 12.0
     static let compactCameraOffsetRange = -12.0...16.0
     static let expandedWidthRange = 360.0...640.0
     static let expandedHeightRange = 380.0...820.0
@@ -43,6 +46,7 @@ struct NotchLyricsOptions: Codable, Equatable {
     var width = 196.0
     private var savedCompactHeight: Double?
     private var savedNotchlessHeight: Double?
+    private var savedNotchlessButtonOffset: Double?
     private var savedCompactCameraOffset: Double?
     private var savedExpandedWidth: Double?
     private var savedExpandedHeight: Double?
@@ -173,18 +177,29 @@ struct NotchLyricsOptions: Codable, Equatable {
         set { savedNotchlessHeight = Self.bounded(newValue, in: Self.notchlessHeightRange, fallback: 48) }
     }
 
+    var notchlessButtonOffset: Double {
+        get { Self.bounded(savedNotchlessButtonOffset ?? Self.defaultNotchlessButtonOffset,
+                           in: Self.notchlessButtonOffsetRange, fallback: Self.defaultNotchlessButtonOffset) }
+        set { savedNotchlessButtonOffset = Self.bounded(newValue, in: Self.notchlessButtonOffsetRange,
+                                                      fallback: Self.defaultNotchlessButtonOffset) }
+    }
+
     var compactCameraOffset: Double {
         get { Self.bounded(savedCompactCameraOffset ?? 0, in: Self.compactCameraOffsetRange, fallback: 0) }
         set { savedCompactCameraOffset = Self.bounded(newValue, in: Self.compactCameraOffsetRange, fallback: 0) }
     }
 
-    func compactLayout(cameraHeight: CGFloat, menuHeight: CGFloat, rowHeight: CGFloat, textRowHeight: CGFloat, fontPointSize: CGFloat)
+    func compactLayout(for screen: LyricScreenLayout, rowHeight: CGFloat, textRowHeight: CGFloat, fontPointSize: CGFloat)
         -> (height: CGFloat, bottomPadding: CGFloat, minimumOffset: Double, textCeiling: CGFloat?) {
+        let cameraHeight = screen.camera.height
         let naturalHeight = cameraHeight + verticalPadding * 2 + rowHeight * 2 + lineSpacing
         let extraFirstRow = max(0, firstLineExtraSize - 1) * rowHeight / fontPointSize
-        if cameraHeight == 0 {
-            let height = max(naturalHeight + extraFirstRow, notchlessHeight, menuHeight + 24)
-            return (height, (height - 2 * rowHeight - lineSpacing) / 2, 0, nil)
+        if screen.notchless {
+            // The separate button window can overlap these noninteractive rows.
+            // Keep the full line width and bottom inset even at zero offset.
+            let rows = max(naturalHeight + extraFirstRow, notchlessHeight, screen.menuHeight + 24)
+            let bottomPadding = (rows - 2 * rowHeight - lineSpacing) / 2
+            return (rows + notchlessButtonOffset, bottomPadding, 0, nil)
         }
         let baseHeight = max(naturalHeight + extraFirstRow, compactHeight)
         let firstLineScale = 1 + firstLineExtraSize / fontPointSize

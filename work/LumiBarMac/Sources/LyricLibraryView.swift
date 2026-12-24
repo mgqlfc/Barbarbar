@@ -242,7 +242,7 @@ struct LyricLibraryView: View {
         }
         .background {
             LibraryAlbumLight(artwork: song.flatMap { $0.id == currentID ? music.artwork : nil },
-                              archived: song?.cover, sidebarWidth: sidebarWidth)
+                              archived: song?.cover, sidebarWidth: sidebarWidth, mode: music.capsuleLighting.mode)
                 .ignoresSafeArea(.container, edges: .top)
         }
         .overlay {
@@ -586,7 +586,7 @@ struct LyricLibraryView: View {
             }
             .padding(.horizontal, 7).frame(height: 30)
             .background {
-                shape.fill(LinearGradient(colors: [(music.colors.first ?? tint).opacity(0.25), .clear],
+                shape.fill(LinearGradient(colors: [(music.capsulePalette.colors.first ?? tint).opacity(0.25), .clear],
                                           startPoint: .leading, endPoint: .trailing))
             }
             .contentShape(shape)

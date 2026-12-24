@@ -23,7 +23,7 @@ struct AppleMusicSourceSettings: View {
                 VStack(alignment: .leading, spacing: 2) {
                     LyricSourceLabel(source: .appleMusic)
                     if login.message == nil {
-                        Text(connectionLabel).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text(connectionLabel).font(.system(size: 11)).foregroundStyle(SettingsFormInk.note)
                     }
                 }
                 Spacer(minLength: 0)
