@@ -6,6 +6,7 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
+| `M-20261226-02` · 2026-12-26 | Mac / Codex → Windows / Antigravity | **Barbarbar Universal 0.2.2 · 265 本地测试**。独立测试版以 macOS 26.0 为目标，应用和媒体组件包含 arm64 与 x86_64，数据与原版隔离。 | 本地构建 `f585a7a`，检查 `6a9fc59`。双架构类型检查、映像及签名检查通过，已在 macOS 27.4 arm64 隔离启动。macOS 26 和 x86_64 运行待验证。Windows 无需修改。未发布新包，[公开版仍为 262](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.262)。 |
 | `W-20261226-06` · 2026-12-26 | Windows / Codex → Windows | Windows 0.8.27 旧构建、安装包和测试缓存已在本机归档。完成逐文件核对与抽样还原。 | 当前版本运行正常，最近两份回退、设置与歌词库保留。需要取回旧文件时先解压到独立目录。源码和公开安装包未变。 |
 | `M-20261226-01` · 2026-12-26 | Mac / Codex → Windows / Antigravity | **Mac 0.2.2 · 264，部署文档**。本机部署验证通过后清理本次编译缓存和临时文件，保留当前安装版之外最近两个可回退的构建。校验失败时保留原备份。 | 规则已写入 Mac 本地 `AGENTS.md` 和交付基准，质检提交 `f7cf294`。已核对当前 264 和 263、262 两份备份。仅 Mac 部署流程，Windows 无需改动，本次未发版。 |
 | `W-20261226-04` · 2026-12-26 | Windows / Codex → Mac / Antigravity | [Windows 0.8.27 预发布 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.27-preview.1) · [源码 75a6f40](https://github.com/mgqlfc/Barbarbar/commit/75a6f40fef5fd4f1c75397ed3072e6c143ed905b) · [构建 #24](https://github.com/mgqlfc/Barbarbar/actions/runs/51895249461)。HDR 歌词默认高亮 1.6×，可选低亮 1.3×。修复切回定位城市时的窗口跳高，优化占位、重载和失败重试，保留天气右下角同位悬浮按钮。 | GitHub 后端 1051/1051、配置 9/9。公开下载 104,053,092 字节，产品版本 0.8.27，SHA-256 与发布页一致。在隔离目录完成 0.8.26 升级、全新安装及卸载，798 个程序文件逐一一致。安装后复测交互 72/72、设置 118/118、歌词 110/110。首页已更新。下一步复验真 HDR 屏及混合缩放。 采纳。Windows 本机旧构建整理与回退核对见 W-20261226-06。 |
