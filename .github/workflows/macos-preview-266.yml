@@ -1,0 +1,144 @@
+name: Mac 0.2.2 preview 266
+on:
+  push:
+    branches: [codex/macos-preview-266]
+concurrency:
+  group: macos-preview-266
+  cancel-in-progress: false
+permissions:
+  contents: read
+env:
+  SOURCE: 36527e0d110753b092d41bbe40d41b72e64a7b26
+  IMAGE: Barbarbar-0.2.2-266-macOS-Universal.dmg
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Compile both media adapter slices
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          xcrun --sdk macosx --show-sdk-version
+          mc="$RUNNER_TEMP/media-control"
+          git clone --quiet --depth 1 --branch v0.7.6 https://github.com/ungive/media-control.git "$mc"
+          test "$(git -C "$mc" rev-parse HEAD)" = 815bcb5fb514da137e75ca5b866ffb2fb72f224e
+          test "$(git -C "$mc" config --file .gitmodules submodule.mediaremote-adapter.url)" = https://github.com/ungive/mediaremote-adapter
+          git -C "$mc" submodule update --init --depth=1 -- mediaremote-adapter
+          test "$(git -C "$mc/mediaremote-adapter" rev-parse HEAD)" = 3ac3d4bdf862c7b5399b4fba4df5689f5c38609a
+          if ! command -v cmake >/dev/null; then brew install cmake; fi
+          cmake -S "$mc" -B "$RUNNER_TEMP/obj" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/media-universal" -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          cmake --build "$RUNNER_TEMP/obj" --parallel 4
+          cmake --install "$RUNNER_TEMP/obj"
+      - name: Build and verify the Universal Mac preview
+        shell: bash
+        env:
+          LUMIBAR_UNIVERSAL: '1'
+          LUMIBAR_SIGN_IDENTITY: '-'
+          LUMIBAR_MEDIA_CONTROL_ROOT: ${{ runner.temp }}/media-universal
+        run: |
+          set -euo pipefail
+          bash work/LumiBarMac/build.sh "$RUNNER_TEMP/build"
+          app="$RUNNER_TEMP/build/Barbarbar.app"
+          test "$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist")" = Barbarbar
+          bash -s "$app" <<'VERIFY'
+          #!/bin/bash
+          set -euo pipefail
+          app="${1:?Pass the path to Barbarbar.app}"
+          contents="$app/Contents"
+          info="$contents/Info.plist"
+          media="$contents/Resources/media-control"
+          framework="$media/Frameworks/MediaRemoteAdapter.framework"
+          helper="$media/lib/media-control/MediaRemoteAdapterTestClient"
+          name="Barbarbar"
+          test "$(basename "$app")" = "$name.app"
+          for key in CFBundleName CFBundleDisplayName; do
+            test "$(plutil -extract "$key" raw "$info")" = "$name"
+          done
+          test "$(plutil -extract CFBundleExecutable raw "$info")" = LumiBar
+          test "$(plutil -extract CFBundleIdentifier raw "$info")" = com.lumibar.macos
+          test "$(plutil -extract LSMinimumSystemVersion raw "$info")" = 26.0
+          test "$(plutil -extract CFBundleVersion raw "$info")" = 266
+          test "$(plutil -extract CFBundleShortVersionString raw "$info")" = 0.2.2
+          test -x "$media/bin/media-control"
+          test -f "$media/lib/media-control/mediaremote-adapter.pl"
+          for resource in Assets.car LumiBar.icns BarbarbarTray.png WeatherMoonTexture.png Weather/LICENSE.txt \
+            Geist-VariableFont_wght.ttf Geist-OFL.txt Reference/reference-cover.png media-control/LICENSE QQMusicDES-LICENSE.txt; do
+            test -s "$contents/Resources/$resource" || { echo "Missing $resource" >&2; exit 1; }
+          done
+          for item in "$app" "$framework" "$helper"; do
+            codesign --verify --deep --strict --all-architectures "$item"
+          done
+          for executable in "$contents/MacOS/LumiBar" "$framework/MediaRemoteAdapter" "$helper"; do
+            test -x "$executable"
+            slices="$(xcrun lipo -archs "$executable")"
+            for arch in arm64 x86_64; do
+              [[ " $slices " == *" $arch "* ]]
+              load="$(xcrun vtool -arch "$arch" -show-build "$executable")"
+              grep -Eq 'platform[[:space:]]+MACOS$' <<< "$load"
+              grep -Eq 'minos[[:space:]]+26\.0([.]0)?$' <<< "$load"
+              libraries="$(xcrun otool -arch "$arch" -L "$executable" | sed 1d)"
+              if grep -Eq '^[[:space:]]+(/opt/|/usr/local/|/Users/|/private/|/tmp/|.*ActivityKit[.])' <<< "$libraries"; then
+                echo "Unexpected dependency in $executable ($arch)" >&2
+                exit 1
+              fi
+              echo "$(basename "$executable") $arch minos 26.0 OK"
+            done
+          done
+          echo "Bundle, resources and ad-hoc signatures OK"
+          VERIFY
+          bash work/LumiBarMac/package.sh "$RUNNER_TEMP/build" "$RUNNER_TEMP/$IMAGE"
+          hdiutil verify "$RUNNER_TEMP/$IMAGE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-266
+          path: ${{ runner.temp }}/${{ env.IMAGE }}
+          if-no-files-found: error
+          retention-days: 3
+  prerelease:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-266
+      - name: Publish Mac pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view macos-v0.2.2-preview.266 >/dev/null 2>&1; then
+            echo "Preview 266 already exists. Leaving it unchanged."
+            exit 0
+          fi
+          sha256sum "$IMAGE" > "$IMAGE.sha256"
+          cat > notes.md <<'NOTES'
+          ## Barbarbar(Universal Serial Bars) · Mac 0.2.2（266）
+
+          **下载 [Barbarbar-0.2.2-266-macOS-Universal.dmg](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.266/Barbarbar-0.2.2-266-macOS-Universal.dmg)** · macOS 26.0 及以上 · Apple 芯片与 Intel（x86_64）
+
+          ### 本次更新
+
+          - Mac 主线安装包升级为 Universal。应用仍叫 Barbarbar，沿用同一套设置和歌词库。主程序和随附的媒体组件都含 arm64 与 x86_64。尚未在 Intel 实机或 macOS 26 虚拟机上验证。
+          - 歌词 Bar 在空闲时用同一组双语示例展示收起和展开效果，开始播放后自动换回真实曲目。暂停时保留当前歌词。
+          - 在「设置 → 关于 → 权限管理」查看定位、系统音频、辅助功能和自动化。支持搜索直达，按需要再授权。
+          - 暂停时，展开歌词的频谱自然回落到完全隐藏，继续播放时跟随音频升起。音乐胶囊的六个小底座保留。
+
+          ### 安装与升级
+
+          1. 请先退出旧版并保留备份。若从 LumiBar 升级，请把旧的 LumiBar.app 移出「应用程序」，避免两版同时启动。设置和歌词库无需删除。
+          2. 打开 DMG，把 Barbarbar.app 拖入「应用程序」。已安装 Barbarbar 时选择替换。推出磁盘映像后从「应用程序」启动。
+          3. 启动时默认不弹窗。右键点击菜单栏胶囊可进入设置。
+
+          此预发布版使用临时签名，未经 Apple 公证。系统可能拦截首次打开或要求重新授权。遇到问题请保留系统安全设置，并在 [Issues](https://github.com/mgqlfc/Barbarbar/issues) 附上 macOS 版本与提示。可用同名 `.sha256` 文件核对安装包。
+          NOTES
+          gh release create macos-v0.2.2-preview.266 "$IMAGE" "$IMAGE.sha256" --target "$SOURCE" --title "Barbarbar for Mac 0.2.2 · Preview 266 · Universal" --prerelease --latest=false --notes-file notes.md
