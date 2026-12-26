@@ -16,6 +16,30 @@ namespace LumiBar;
 internal sealed class WeatherCenterView : Grid
 {
     private const double SectionBottomPadding=6;
+
+    // JIT the first-visit chart and day card code on a worker while the overview
+    // is on screen. No controls, data fetches or layouts run on that worker.
+    private static int _preparing;
+    internal static void PrepareFirstVisit()
+    {
+        if(!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeCompiled||
+            Interlocked.Exchange(ref _preparing,1)!=0)return;
+        _=Task.Run(()=>
+        {
+            try
+            {
+                const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic|
+                    System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.DeclaredOnly;
+                foreach(var type in new[]{typeof(WeatherCenterView),typeof(WeatherTrendChart),typeof(WeatherAstronomyVisuals),typeof(WeatherBodyStage)})
+                foreach(var method in type.GetMethods(flags))
+                {
+                    if(method.IsSpecialName||method.ContainsGenericParameters||method.IsAbstract)continue;
+                    System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(method.MethodHandle);
+                }
+            }
+            catch(Exception ex){App.Log("weather-prepare",ex);}
+        });
+    }
     private static readonly string[] Metrics = ["温度","降水","风力","气压","湿度","紫外","空气"];
     private static readonly (Color Light,Color Dark)[] MetricPalette =
     [
@@ -108,7 +132,7 @@ internal sealed class WeatherCenterView : Grid
     private long _scrollRevision;
     private int? _pendingAnchor,_directoryAnchor;
 
-    private bool AnimationsEnabled=>IsLoaded&&App.Instance.Prefs.Animations&&Ui.SystemAnimationsEnabled;
+    private bool AnimationsEnabled=>IsLoaded&&Ui.MotionEnabled;
 
     internal WeatherCenterView(Button centerToggle,Action reload)
     {
@@ -421,7 +445,7 @@ internal sealed class WeatherCenterView : Grid
         _pendingAnchor=null;
         var instant=_pendingAnchorInstant;
         _pendingAnchorInstant=false;
-        _scroll.ChangeView(null,Math.Min(Offset(index),_scroll.ScrollableHeight),null,instant||!App.Instance.Prefs.Animations);
+        _scroll.ChangeView(null,Math.Min(Offset(index),_scroll.ScrollableHeight),null,instant||!Ui.MotionEnabled);
     }
 
     private void RestoreOffset(double offset)
@@ -963,12 +987,12 @@ internal sealed class WeatherCenterView : Grid
             var emptyRow=new Grid{ColumnSpacing=10};
             emptyRow.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});
             emptyRow.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-            var notice=Ui.Text(_detailsStatus??"当前天气来源暂未提供未来 3 天生活指数。",12,.72);
+            var notice=Ui.StatusText(_detailsStatus??"当前天气来源暂未提供未来 3 天生活指数。",12);
             notice.VerticalAlignment=VerticalAlignment.Center;
             emptyRow.Children.Add(notice);
             if(_canRetry)
             {
-                var retry=new Button{Content="刷新",FontSize=11,Padding=new Thickness(10,3,10,3),MinHeight=24,CornerRadius=new CornerRadius(12)};
+                var retry=new Button{Content="重试",FontSize=12,Padding=new Thickness(12,4,12,4),MinHeight=30};
                 Ui.CommandFeedback(retry);retry.Click+=(_,_)=>_reload();
                 SetColumn(retry,1);emptyRow.Children.Add(retry);
             }

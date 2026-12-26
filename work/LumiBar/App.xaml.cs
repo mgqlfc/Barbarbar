@@ -67,11 +67,18 @@ public partial class App : Application
                 throw new InvalidOperationException("Lyric matching inspection requires isolated frontend-backend mode.");
             await InspectLyricMatching();return;
         }
+        if(Prefs.City!=null)WeatherStatus="正在更新…";
         AccentTheme.Initialize(Prefs.AccentColor);
         Occupancy=new();SettingsWindow=new();WeatherWindow=new();MusicWindow=new();WeatherCapsule=new(false);MusicCapsule=new(true);WeatherHover=new(false);MusicHover=new(true);
         MusicWindow.SurfaceVisibilityChanged+=MusicCapsule.SetMusicDetailVisible;
         if(Environment.GetCommandLineArgs().Contains("--inspect-qa078-weather")){await InspectQa078Weather();return;}
         if(Environment.GetCommandLineArgs().Contains("--inspect-qa078-accessibility")){await InspectQa078Accessibility();return;}
+        if(Environment.GetCommandLineArgs().Contains("--inspect-interactions"))
+        {
+            if(!FrontendBackend||string.IsNullOrWhiteSpace(isolatedData)||dataSuffix.Length==0)
+                throw new InvalidOperationException("Interaction QA requires an isolated frontend backend data directory.");
+            await InspectInteractions();return;
+        }
         if(settingsSyncProbe){await InspectSettingsSync();return;}
         if(FrontendBackend&&!string.IsNullOrWhiteSpace(isolatedData)&&Environment.GetCommandLineArgs().Contains("--inspect-perf087"))
         {await InspectPerformance087();Exiting=true;Exit();Environment.Exit(0);return;}
@@ -453,7 +460,7 @@ public partial class App : Application
         catch(Exception ex)
         {
             Log("lyrics",ex);
-            if(CanPublish()&&Lines.Count==0)PublishLyrics([],"歌词暂时无法加载");
+            if(CanPublish()&&Lines.Count==0)PublishLyrics([],LyricsService.LoadFailure);
         }
         finally
         {
@@ -513,6 +520,7 @@ public partial class App : Application
         MusicCapsule.UpdateLyrics();MusicWindow.RenderLyrics();_frontendApi?.Notify("lyrics");_lyricManager?.LibraryChanged();
     }
 
+    internal bool WeatherUpdating=>WeatherStatus.StartsWith("正在更新",StringComparison.Ordinal);
     internal async Task RefreshWeather()
     {
         var city=Prefs.City;if(city==null||Exiting||_weatherBusy&&_activeWeatherGeneration==_weatherGeneration)return;
@@ -521,8 +529,19 @@ public partial class App : Application
         {
             var identity=WeatherIdentity(city);
             _warningRequest?.Cancel();
-            if(Forecast==null)Forecast=Weather.Cached(identity,city);
-            WeatherStatus="正在更新…";WeatherWindow.UpdateStatus();_frontendApi?.Notify("weather");
+            var firstRead=Forecast==null;
+            if(firstRead)Forecast=Weather.Cached(identity,city);
+            WeatherStatus="正在更新…";
+            if(firstRead&&Forecast!=null)WeatherWindow.Render();
+            else WeatherWindow.UpdateStatus();
+            SettingsWindow.UpdateWeatherStatus();
+            if(firstRead)
+            {
+                WeatherCapsule.Refresh();
+                if(WeatherHover.IsOpen)WeatherHover.Render();
+                if(Forecast!=null)Layout();
+            }
+            _frontendApi?.Notify("weather");
             var request=await _weatherRequests.Run($"{generation}/{identity.Key}",ct=>Weather.Get(city,identity,ct));
             if(!Exiting&&generation==_weatherGeneration&&Prefs.City is {} selected&&WeatherIdentity(selected)==identity&&request.Version==_weatherRequests.Version)
             {var incoming=WeatherAlerts.MergeSnapshot(request.Value,Forecast,DateTimeOffset.UtcNow);Forecast=incoming;Weather.SaveCache(identity,incoming);_lastWarningRefresh=DateTime.UtcNow;WeatherStatus=$"上次更新：{Forecast.Updated:HH:mm}";_weatherSchedule.Success(DateTimeOffset.UtcNow,Prefs.WeatherRefreshMinutes);}
@@ -536,10 +555,33 @@ public partial class App : Application
     }
     internal void SelectCity(City city,bool automatic=false)
     {
-        if(!automatic&&!Prefs.AutoLocateCity&&SavedCities.Same(Prefs.City,city))return;
-        if(automatic&&Prefs.AutoLocateCity&&Forecast!=null&&Prefs.City is {} previous&&SavedCities.Same(previous,city))
-        {LocatedCity=previous;return;}
-        if(automatic)LocatedCity=city;if(!automatic){++_locationRequest;_locationCts?.Cancel();LocationBusy=false;LocationStatus="";}SavedCities.Select(Prefs,city,automatic);_weatherGeneration++;_weatherSchedule.Invalidate();Forecast=Weather.Cached(WeatherIdentity(city),city);WeatherStatus="正在更新…";PersistSettings();WeatherWindow.Render();WeatherCapsule.Refresh();if(WeatherHover.IsOpen)WeatherHover.Render();_=RefreshWeather();}
+        if(!automatic)
+        {
+            // Confirming the current saved city also cancels a pending location
+            // switch. Keep its existing forecast and any refresh already in flight.
+            var same=!Prefs.AutoLocateCity&&SavedCities.Same(Prefs.City,city);
+            if(same&&!LocationBusy&&LocationStatus.Length==0)return;
+            CancelLocationRequest();
+            if(same)
+            {
+                WeatherWindow.Render();_frontendApi?.Notify("weather");
+                return;
+            }
+        }
+        else
+        {
+            if(Prefs.AutoLocateCity&&Forecast!=null&&Prefs.City is {} previous&&SavedCities.Same(previous,city))
+            {LocatedCity=previous;return;}
+            LocatedCity=city;
+        }
+        SavedCities.Select(Prefs,city,automatic);
+        _weatherGeneration++;_weatherSchedule.Invalidate();
+        Forecast=Weather.Cached(WeatherIdentity(city),city);
+        WeatherStatus="正在更新…";PersistSettings();
+        WeatherWindow.Render();WeatherCapsule.Refresh();
+        if(WeatherHover.IsOpen)WeatherHover.Render();
+        _=RefreshWeather();
+    }
     internal string Temperature(double value){var rounded=Math.Round(Prefs.Fahrenheit?value*1.8+32:value);return $"{(rounded==0?0:rounded):0}°";}
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string,long> _offsetChanges=new(StringComparer.Ordinal);
     private (string Key,DateTimeOffset Session)? _provisionalOffset;
@@ -563,7 +605,13 @@ public partial class App : Application
         PersistSettings();RefreshLyricTimingViews();return true;
     }
     internal bool LocationBusy;internal string LocationStatus="";private DateTime _lastLocation;private int _locationRequest;private CancellationTokenSource? _locationCts;
-    internal void DisableAutoLocation(){++_locationRequest;_locationCts?.Cancel();LocationBusy=false;Prefs.AutoLocateCity=false;LocationStatus="";Save();WeatherWindow.Render();}
+    private void CancelLocationRequest()
+    {
+        ++_locationRequest;
+        _locationCts?.Cancel();
+        LocationBusy=false;LocationStatus="";
+    }
+    internal void DisableAutoLocation(){CancelLocationRequest();Prefs.AutoLocateCity=false;Save();WeatherWindow.Render();}
     internal async Task<City?> UseSystemLocation(CancellationToken cancellation=default,bool automaticRefresh=false)
     {
         if(LocationBusy||Exiting)return null;
@@ -577,6 +625,7 @@ public partial class App : Application
             LocationBusy=true;_lastLocation=DateTime.UtcNow;
             if(!automaticRefresh)LocationStatus="正在读取系统位置…";
             WeatherWindow.Render();
+            if(Prefs.City==null){WeatherCapsule.Refresh();if(WeatherHover.IsOpen)WeatherHover.Render();}
             var city=await Weather.Locate(source.Token,automaticRefresh?Prefs.City:null);
             if(!Exiting&&request==_locationRequest&&!source.IsCancellationRequested){LocationStatus="";SelectCity(city,true);return city;}
         }
@@ -595,7 +644,11 @@ public partial class App : Application
             {
                 LocationBusy=false;
                 if(!Exiting)
-                {WeatherWindow.Render();_frontendApi?.Notify("weather");}
+                {
+                    WeatherWindow.Render();
+                    if(Prefs.City==null){WeatherCapsule.Refresh();if(WeatherHover.IsOpen)WeatherHover.Render();}
+                    _frontendApi?.Notify("weather");
+                }
             }
             if(ReferenceEquals(_locationCts,source))_locationCts=null;
             source?.Dispose();
@@ -668,7 +721,7 @@ public partial class App : Application
         SettingsWindow.RefreshPreviewGlass();
     }
     internal void SetAccent(string id){id=AccentPalettes.Normalize(id);if(Prefs.AccentColor==id)return;Prefs.AccentColor=id;PersistSettings();RefreshAccent();}
-    internal void RefreshAccent(){if(AccentTheme.Apply(Prefs.AccentColor,Prefs.Animations)){SettingsWindow.RefreshGlass();SettingsWindow.ApplyPreview();_lyricManager?.ApplyTheme();}SettingsWindow.UpdateAccentSelection();_frontendApi?.Notify("appearance");}
+    internal void RefreshAccent(){if(AccentTheme.Apply(Prefs.AccentColor,Ui.MotionEnabled)){SettingsWindow.RefreshGlass();SettingsWindow.ApplyPreview();_lyricManager?.ApplyTheme();}SettingsWindow.UpdateAccentSelection();_frontendApi?.Notify("appearance");}
     internal void PreviewSettings(){PreviewGlass();WeatherCapsule.Refresh();MusicCapsule.Refresh();MusicWindow.ApplyGlow();WeatherWindow.ApplyEffects();SettingsWindow.ApplyPreview();if(WeatherHover.IsOpen)WeatherHover.Render();if(MusicHover.IsOpen)MusicHover.Render();Layout();}
     private void ApplyTheme(bool force=false)
     {
@@ -783,7 +836,7 @@ public partial class App : Application
         var top=rect.Top-gutter;
         var width=rect.Right-rect.Left+(int)Math.Round(CapsuleGeometry.Gutter*2*scale);
         var height=(int)Math.Round(CapsuleGeometry.OuterHeight*scale);
-        _capsuleMotion.Target(window,new(left,top,left+width,top+height),scale,Prefs.Animations,followTaskbar,frameStart);
+        _capsuleMotion.Target(window,new(left,top,left+width,top+height),scale,Ui.MotionEnabled,followTaskbar,frameStart);
         if(!window.IsOpen&&!window.Fading)window.ShowSurface(false,!followTaskbar);
         if(Native.RestoreAboveTaskbar(window))Trace("taskbar-layer",$"Restored {window.Title} above taskbar without activation");
     }
@@ -849,7 +902,7 @@ public partial class App : Application
         var anchorRect=new ScreenRect(anchor.Left,anchorTop,anchor.Right,anchorBottom);
         var place=HoverPlacement.Place(workRect,anchorRect,w,h,margin-(int)Math.Round(PopupShadow.Gutter*s));
         _motion.Target(window,place.Left,place.Top,place.Right-place.Left,place.Bottom-place.Top,
-            Prefs.Animations&&window.IsOpen&&!(window==WeatherWindow&&WeatherWindow.IsRevealing));
+            Ui.MotionEnabled&&window.IsOpen&&!(window==WeatherWindow&&WeatherWindow.IsRevealing));
     }
     internal void OpenWeather()
     {

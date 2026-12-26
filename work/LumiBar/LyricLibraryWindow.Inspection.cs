@@ -22,7 +22,8 @@ internal sealed partial class LyricLibraryWindow
     {
         if(!App.FrontendBackend||string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LUMIBAR_DATA_DIR")))
             throw new InvalidOperationException("Library inspection requires isolated frontend-backend mode.");
-        if(Service.Library.List().Length!=0)
+        var libraryDirectory=Path.Combine(Preferences.DataPath,"lyric-library");
+        if(Directory.Exists(libraryDirectory)&&Directory.EnumerateFiles(libraryDirectory,"*.json").Any())
             throw new InvalidOperationException("Use a new data directory for the library inspection.");
 
         var checks=new List<InspectionCase>();
@@ -68,6 +69,19 @@ internal sealed partial class LyricLibraryWindow
             {
                 var empty=new LyricLibraryWindow();
                 Owner.Track=blocked;
+                Directory.CreateDirectory(libraryDirectory);
+                var busy=Path.Combine(libraryDirectory,"inspection-held.json");
+                using(var held=File.Open(busy,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
+                {
+                    await empty.Show(anchor,false);
+                    var warned=await WaitForInspection(()=>empty._readWarning.Visibility==Visibility.Visible&&
+                        empty._readRetry.IsEnabled&&empty._readRetry.IsLoaded&&empty._songEmptyPanel.Visibility==Visibility.Collapsed);
+                    Record("曲库文件占用时提供重试，不误报空库或显示清除筛选",warned&&empty._clearFilters.Visibility==Visibility.Collapsed);
+                }
+                File.Move(busy,busy+".done");
+                if(empty._readRetry.IsEnabled&&empty._readWarning.Visibility==Visibility.Visible)InvokeInspectionButton(empty._readRetry);
+                Record("解除占用后重试恢复正常空库",await WaitForInspection(()=>empty._readWarning.Visibility==Visibility.Collapsed&&
+                    empty._songEmptyPanel.Visibility==Visibility.Visible&&empty._clearFilters.Visibility==Visibility.Collapsed));
                 await empty.Show(anchor,true);
                 var loaded=await WaitForInspection(()=>empty._root.IsLoaded&&empty._root.ActualWidth>0);
                 var left=empty._songsEmpty.Visibility==Visibility.Visible&&!string.IsNullOrWhiteSpace(empty._songsEmpty.Text);
@@ -110,10 +124,27 @@ internal sealed partial class LyricLibraryWindow
                 AccentTheme.Apply("berry",false);
                 var onlineSearches=0;
                 var previousSearch=_candidateSearchInspection;
-                _candidateSearchInspection=(recording,terms,online,token)=>
+                var releaseSearch=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var failRefresh=false;
+                var onlineScenario=0;
+                _candidateSearchInspection=async(recording,terms,online,token)=>
                 {
-                    if(online)Interlocked.Increment(ref onlineSearches);
-                    return Service.SearchCandidates(recording,terms,false,token);
+                    if(online)
+                    {
+                        Interlocked.Increment(ref onlineSearches);
+                        await releaseSearch.Task.WaitAsync(token);
+                        if(failRefresh)throw new IOException("Inspection: source unavailable");
+                        if(onlineScenario!=0)
+                        {
+                            var (local,_)=await Service.SearchCandidates(recording,terms,false,token);
+                            if(onlineScenario==2)return(local.Take(1).ToArray(),true);
+                            var example=local[0] with{Source="测试在线来源",OriginalLines=local[0].Lines.ToArray(),
+                                Lines=local[0].Lines.Select(line=>line with{Words=line.Words?.ToArray()}).ToArray(),
+                                SavedKey=null,CatalogId="inspection"};
+                            return (local.Append(example).ToArray(),false);
+                        }
+                    }
+                    return await Service.SearchCandidates(recording,terms,false,token);
                 };
                 var opening=Show(anchor,true,true);
                 ContentDialog? dialog=null;
@@ -141,6 +172,12 @@ internal sealed partial class LyricLibraryWindow
                         new{dialog=dialog.ActualWidth,content=content.ActualWidth,bounds});
                     var frame=InspectionTree(dialog).OfType<Border>()
                         .FirstOrDefault(element=>element.Name=="BackgroundElement");
+                    await WaitForInspection(()=>Volatile.Read(ref onlineSearches)==1);
+                    var pendingHeight=content.ActualHeight;
+                    var placeholder=InspectionTree(content).OfType<FrameworkElement>().Any(e=>
+                        Equals(e.Tag,"candidate-loading")&&IsVisibleInside(e,content));
+                    await App.CaptureInspectionImage(content,Path.Combine(Preferences.DataPath,"candidate-loading.png"));
+                    releaseSearch.TrySetResult();
                     var expandedSize=await WaitForInspection(()=>content.ActualHeight is >=430 and <=485);
                     Record("新版选词弹窗宽高在预期预算内",expandedSize&&content.ActualWidth is >=480 and <=513&&
                         (frame==null||frame.ActualWidth<=566&&frame.ActualHeight<=630),
@@ -159,6 +196,9 @@ internal sealed partial class LyricLibraryWindow
                     var fullPreview=await WaitForInspection(()=>preview.Items.Count==timed.Length&&candidates.Items.Count>=3);
                     var refreshSources=FindInspectionButton(content,"刷新来源");
                     var onlineInitial=await WaitForInspection(()=>Volatile.Read(ref onlineSearches)==1&&refreshSources?.IsEnabled==true);
+                    Record("首屏查询与结果等高，慢请求有占位",placeholder&&Math.Abs(pendingHeight-content.ActualHeight)<=2,
+                        new{placeholder,pendingHeight,readyHeight=content.ActualHeight});
+                    await App.CaptureInspectionImage(content,Path.Combine(Preferences.DataPath,"candidate-ready.png"));
                     Record("打开切换歌词即查找在线来源，本地已有歌词也不跳过",onlineInitial&&fullPreview,
                         new{onlineRequests=onlineSearches,candidates=candidates.Items.Count});
                     Record("刷新来源使用简短提示且不会默认选用歌词",refreshSources!=null&&
@@ -174,6 +214,41 @@ internal sealed partial class LyricLibraryWindow
                     var refreshed=await WaitForInspection(()=>Volatile.Read(ref onlineSearches)==2&&
                         refreshSources?.IsEnabled==true&&preview.Items.Count==timed.Length);
                     Record("刷新来源重新发出在线查询并保留完整候选预览",refreshed,new{onlineRequests=onlineSearches});
+                    failRefresh=true;
+                    var sourceKeyboard=refreshSources?.Focus(FocusState.Keyboard)==true;
+                    if(refreshSources is {IsEnabled:true})InvokeInspectionButton(refreshSources);
+                    var retained=await WaitForInspection(()=>Volatile.Read(ref onlineSearches)==3&&refreshSources?.IsEnabled==true&&
+                        IsVisibleInside(preview,content)&&IsVisibleInside(candidates,content)&&
+                        preview.Items.Count==timed.Length&&candidates.SelectedIndex>=0&&
+                        InspectionTree(content).OfType<TextBlock>().Any(block=>block.Text.Contains("保留上次")));
+                    Record("刷新异常保留可见的相同查询结果并允许重试",retained,new{onlineSearches,candidates.SelectedIndex});
+                    Record("键盘刷新来源失败后可直接按空格重试",sourceKeyboard&&refreshSources?.FocusState==FocusState.Keyboard,
+                        new{sourceKeyboard,after=refreshSources?.FocusState.ToString()});
+                    failRefresh=false;
+                    if(refreshSources is {IsEnabled:true})InvokeInspectionButton(refreshSources);
+                    Record("重试后恢复预览",await WaitForInspection(()=>Volatile.Read(ref onlineSearches)==4&&
+                        refreshSources?.IsEnabled==true&&preview.Items.Count==timed.Length));
+                    var localCount=candidates.Items.Count;
+                    async Task<bool> RefreshScenario(int mode)
+                    {
+                        onlineScenario=mode;
+                        var before=Volatile.Read(ref onlineSearches);
+                        if(refreshSources is not {IsEnabled:true})return false;
+                        InvokeInspectionButton(refreshSources);
+                        return await WaitForInspection(()=>Volatile.Read(ref onlineSearches)==before+1&&refreshSources.IsEnabled);
+                    }
+                    var mixed=await RefreshScenario(1)&&candidates.Items.Count==localCount+1;
+                    if(mixed)candidates.SelectedIndex=localCount;
+                    await Task.Delay(60);
+                    var originalRows=preview.ItemsSource;
+                    var kept=mixed&&await RefreshScenario(2)&&candidates.Items.Count==localCount+1&&
+                        candidates.SelectedIndex==localCount&&ReferenceEquals(originalRows,preview.ItemsSource)&&dialog.IsPrimaryButtonEnabled;
+                    Record("在线源断网只返回现用版时保留选中项和原预览",kept,
+                        new{localCount,count=candidates.Items.Count,candidates.SelectedIndex});
+                    var stable=await RefreshScenario(1)&&candidates.SelectedIndex==localCount&&ReferenceEquals(originalRows,preview.ItemsSource);
+                    Record("同条件刷新成功后仍选中同一版本",stable,new{candidates.SelectedIndex});
+                    await RefreshScenario(0);
+                    candidates.SelectedIndex=0;
                     var sourceViewport=InspectionTree(candidates).OfType<ScrollViewer>().FirstOrDefault();
                     var thirdVisible=await WaitForInspection(()=>sourceViewport is {ViewportHeight:>0}&&
                         candidates.ContainerFromIndex(0) is ListViewItem firstItem&&
@@ -343,6 +418,7 @@ internal sealed partial class LyricLibraryWindow
                     (dialog??InspectionPopup())?.Hide();
                     await opening.WaitAsync(TimeSpan.FromSeconds(5));
                     _candidateSearchInspection=previousSearch;
+                    releaseSearch.TrySetResult();
                     AccentTheme.Apply(previousAccent,false);
                 }
             });
@@ -1004,6 +1080,7 @@ internal sealed partial class LyricLibraryWindow
                     return;
                 }
                 (await InlineInput(0,"Original")).Text="Under the moon";
+                Record("编辑草稿时禁用曲库重读，不让重试打断输入",IsDirty&&!_readRetry.IsEnabled);
                 await AddEditorLine();
                 (await InlineInput(1,"Original")).Text="There's a familiar tune";
                 await SaveEditor();

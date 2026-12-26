@@ -16,16 +16,24 @@ internal sealed class LyricHdrDisplay
 {
     private DisplayInformation? _display;
     private long _nextRead;
-    private float _white;
-    internal float InspectionWhite {get;set;}
+    private (bool Hdr,double Paper,double Peak) _limits;
+    internal (double Paper,double Peak)? InspectionLimits {get;set;}
     internal float White(SurfaceWindow window)
     {
         var prefs=App.Instance.Prefs;
         if(!prefs.KaraokeHighlight||!prefs.HdrLyricHighlights||window.Root.ActualTheme!=ElementTheme.Dark||
             AccessibilityMode.HighContrast)return 0;
-        if(App.FrontendBackend&&InspectionWhite>0)return InspectionWhite;
+        // Cache monitor information only. A level change is visible on the
+        // next draw, even when the monitor query is still within its interval.
+        var limits=App.FrontendBackend&&InspectionLimits is {} sample
+            ?(Hdr:true,sample.Paper,sample.Peak):MonitorLimits(window);
+        return LyricHdrPolicy.White(true,true,false,limits.Hdr,limits.Paper,limits.Peak,prefs.HdrLyricBrightness);
+    }
+
+    private (bool Hdr,double Paper,double Peak) MonitorLimits(SurfaceWindow window)
+    {
         var now=Environment.TickCount64;
-        if(now<_nextRead)return _white;
+        if(now<_nextRead)return _limits;
         _nextRead=now+1500;
         try
         {
@@ -35,7 +43,7 @@ internal sealed class LyricHdrDisplay
                 _display.AdvancedColorInfoChanged+=Changed;
             }
             var info=_display.GetAdvancedColorInfo();
-            _white=LyricHdrPolicy.White(true,true,false,info.CurrentAdvancedColorKind==DisplayAdvancedColorKind.HighDynamicRange,
+            _limits=(info.CurrentAdvancedColorKind==DisplayAdvancedColorKind.HighDynamicRange,
                 info.SdrWhiteLevelInNits,info.MaxLuminanceInNits);
         }
         catch(Exception ex)
@@ -44,12 +52,12 @@ internal sealed class LyricHdrDisplay
             _nextRead=now+30000;
             App.Log("HDR display unavailable",ex);
         }
-        return _white;
+        return _limits;
     }
     private void Changed(DisplayInformation sender,object args)=>_nextRead=0;
     internal void Reset()
     {
-        _nextRead=0;_white=0;
+        _nextRead=0;_limits=default;
         if(_display is not {} display)return;
         _display=null;
         try{display.AdvancedColorInfoChanged-=Changed;display.Dispose();}
@@ -72,6 +80,7 @@ internal sealed class LyricHdrLayer : IDisposable
     private Vector2 _origin;
     private long _retry;
     internal bool Visible=>_overlay!=null;
+    internal float InspectionPeak=>Visible?Math.Max(_color.X,Math.Max(_color.Y,_color.Z)):0;
 
     internal void Show(SpriteVisual output,CompositionSurfaceBrush? motion,CompositionLinearGradientBrush? fade,
         FrameworkElement source,Vector2 size,Vector2 origin,Color tint,float white,Vector2 view)

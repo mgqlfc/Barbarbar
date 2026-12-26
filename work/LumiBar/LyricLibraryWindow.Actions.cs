@@ -134,7 +134,7 @@ internal sealed partial class LyricLibraryWindow
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(status,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
             // Put the indicator in the six-DIP row gap. Finishing a refresh
             // must not move the score or change the height of the preview.
-            var loading=new ProgressBar{IsIndeterminate=true,Visibility=Visibility.Collapsed,
+            var loading=new ProgressBar{Visibility=Visibility.Collapsed,IsTabStop=false,
                 Height=3,VerticalAlignment=VerticalAlignment.Bottom,
                 RenderTransform=new Microsoft.UI.Xaml.Media.TranslateTransform{Y=4.5}};
             var progress=new Grid();progress.Children.Add(status);progress.Children.Add(loading);
@@ -156,7 +156,19 @@ internal sealed partial class LyricLibraryWindow
             guidance.Tag="candidate-empty-guidance";
             var guidanceText=Ui.Text("按 Enter 搜索当前条件",13,.86);
             guidanceText.TextAlignment=TextAlignment.Center;
-            guidance.Children.Add(EmptyGlyph("\uE721"));
+            var guidanceIcon=EmptyGlyph("\uE721");
+            var pending=Ui.Stack(15);
+            pending.Tag="candidate-loading";pending.Visibility=Visibility.Collapsed;
+            pending.Margin=new Thickness(12,8,12,6);
+            pending.VerticalAlignment=VerticalAlignment.Top;
+            pending.IsHitTestVisible=false;
+            pending.Children.Add(Ui.PlaceholderRow(124,148,true));
+            var secondRow=Ui.PlaceholderRow(146,104,true);
+            pending.Children.Add(secondRow);
+            var example=Ui.PlaceholderLines(146,120,176);
+            example.Margin=new Thickness(15,23,0,0);
+            pending.Children.Add(example);
+            guidance.Children.Add(guidanceIcon);
             guidance.Children.Add(guidanceText);
             results.RowDefinitions.Add(new(){Height=GridLength.Auto});
             results.RowDefinitions.Add(new(){Height=new GridLength(1,GridUnitType.Star)});
@@ -183,6 +195,7 @@ internal sealed partial class LyricLibraryWindow
             Grid.SetRow(progress,2);root.Children.Add(progress);
             Grid.SetRow(results,3);root.Children.Add(results);
             Grid.SetRow(guidance,3);root.Children.Add(guidance);
+            Grid.SetRow(pending,3);root.Children.Add(pending);
             var dialog=Dialog("选择歌词来源",root,"选用并锁定");
             dialog.DefaultButton=ContentDialogButton.None;
             dialog.Resources["ContentDialogMaxWidth"]=564d;
@@ -206,16 +219,26 @@ internal sealed partial class LyricLibraryWindow
             LyricCandidate? autoChosen=null;
             CancellationTokenSource? activeSearch=null;
             var resultsCurrent=false;
+            var bindingResults=false;
             var resultHeight=480d;
             var savingFlag=false;
-            dialog.Closing+=(_,args)=>{if(savingFlag)args.Cancel=true;};
-            var expanded=false;
+            dialog.Closing+=(_,args)=>
+            {
+                if(savingFlag){args.Cancel=true;return;}
+                // A late result during the dismissal animation cannot override Cancel or Import.
+                Cancel();
+            };
             void UpdateCandidateHeight()
             {
                 var showingResults=results.Visibility==Visibility.Visible;
-                expanded|=showingResults;
-                root.Height=expanded?resultHeight:double.NaN;
-                guidance.Visibility=expanded&&!showingResults?Visibility.Visible:Visibility.Collapsed;
+                root.Height=resultHeight;
+                guidance.Visibility=showingResults?Visibility.Collapsed:Visibility.Visible;
+                var waiting=!showingResults&&activeSearch!=null;
+                pending.Visibility=waiting&&!AccessibilityMode.HighContrast?Visibility.Visible:Visibility.Collapsed;
+                secondRow.Visibility=resultHeight>=290?Visibility.Visible:Visibility.Collapsed;
+                example.Visibility=resultHeight>=370?Visibility.Visible:Visibility.Collapsed;
+                if(pending.Visibility==Visibility.Visible)guidance.Visibility=Visibility.Collapsed;
+                guidanceIcon.Visibility=waiting?Visibility.Collapsed:Visibility.Visible;
             }
             void Cancel()
             {
@@ -227,7 +250,8 @@ internal sealed partial class LyricLibraryWindow
                 !track.IsAdjusted(TrackLyricTiming.Get(Owner.Prefs.LyricsOffsets,track.Key));
             void SetSearchIdle()
             {
-                loading.Visibility=Visibility.Collapsed;
+                loading.IsIndeterminate=false;loading.Visibility=Visibility.Collapsed;
+                UpdateCandidateHeight();
                 reload.IsEnabled=online.IsEnabled=true;
                 autoMatch.IsEnabled=canRestore||CanAutoApply();
                 var help=canRestore?"保留当前歌词，解除锁定和手动选择。":
@@ -255,10 +279,21 @@ internal sealed partial class LyricLibraryWindow
                         string.Join(" · ",new[]{candidate.Source,candidate.Artist}.Where(value=>!string.IsNullOrWhiteSpace(value))),timing,translated);
                 }).ToArray();
             }
+            static bool SamePreview(LyricLine[] first,LyricLine[] next)
+            {
+                // Freshly decoded word timing arrays need not be reference-equal.
+                // Only the data shown by the preview can change its scroll position.
+                static (double,string,string?,string?) Row(LyricLine line)=>
+                    (line.Seconds,line.Text,line.Translation,line.TranslationSource);
+                return ReferenceEquals(first,next)||first.Length==next.Length&&first.Select(Row).SequenceEqual(next.Select(Row));
+            }
             async Task Search(bool remote,bool autoApply=false)
             {
-                if(savingFlag)return;
-                var restoreChoices=autoApply&&resultsCurrent;
+                if(savingFlag||activeSearch!=null)return;
+                // QueryChanged clears both result panes. Only retain matching, visible
+                // choices when the same query fails, never an invisible selection.
+                var retain=resultsCurrent&&results.Visibility==Visibility.Visible&&candidates.Length>0;
+                var restoreChoices=autoApply&&retain;
                 flag.IsEnabled=false;
                 Cancel();
                 using var request=new CancellationTokenSource();
@@ -268,11 +303,13 @@ internal sealed partial class LyricLibraryWindow
                 ToolTipService.SetToolTip(status,scoreGuide);
                 resultsCurrent=false;
                 dialog.IsPrimaryButtonEnabled=false;
-                loading.Visibility=Visibility.Visible;
-                reload.IsEnabled=online.IsEnabled=false;
-                autoMatch.IsEnabled=canRestore;
+                loading.IsIndeterminate=Ui.MotionEnabled;
+                loading.Visibility=loading.IsIndeterminate?Visibility.Visible:Visibility.Collapsed;
+                UpdateCandidateHeight();
+                if(pending.Visibility==Visibility.Visible)Ui.PulsePreview(pending);
+                var restoreFocus=canRestore?Ui.SuspendButtons(online,reload):Ui.SuspendButtons(online,reload,autoMatch);
                 status.Text=autoApply?"正在按原曲信息自动匹配…":remote?"正在查询在线歌词…":"正在读取本地版本…";
-                guidanceText.Text="正在查找歌词版本…";
+                guidanceText.Text=AccessibilityMode.HighContrast?"找到版本后可在这里预览歌词。":"";
                 try
                 {
                     if(autoApply)
@@ -295,6 +332,24 @@ internal sealed partial class LyricLibraryWindow
                         ?search(track,terms,remote,request.Token)
                         :Service.SearchCandidates(track,terms,remote,request.Token,exactRecording:remote,allowWordTiming:allowWordTiming,report:batch=>report=batch),request.Token);
                     if(activeSearch!=request||request.IsCancellationRequested)return;
+                    // A failed online search can still contain the current song and local
+                    // copies. Do not replace a useful online list with that fallback.
+                    if(partial&&retain&&(found.Length==0||remote&&
+                        !found.Any(item=>item.OriginalLines!=null)&&candidates.Any(item=>item.OriginalLines!=null)))
+                    {
+                        status.Text="部分来源暂不可用，保留上次结果。可点「刷新来源」重试。";
+                        restoreChoices=true;
+                        return;
+                    }
+                    // Read the selection after the await. The user can keep browsing while we refresh.
+                    var previous=retain&&list.SelectedIndex>=0&&list.SelectedIndex<candidates.Length?candidates[list.SelectedIndex]:null;
+                    var selection=-1;
+                    if(previous!=null)
+                    {
+                        var key=LyricDecisions.Key(previous);
+                        var wasCurrent=LyricLocalVersions.IsCurrent(track,previous);
+                        selection=Array.FindIndex(found,item=>LyricLocalVersions.IsCurrent(track,item)==wasCurrent&&LyricDecisions.Key(item)==key);
+                    }
                     originalSearch=remote&&terms.IsOriginalQuery(track);
                     scoreReference=reference;
                     candidates=found;
@@ -318,12 +373,24 @@ internal sealed partial class LyricLibraryWindow
                         if(failed.Length>0)details+="\n暂不可用 · "+string.Join("、",failed);
                         ToolTipService.SetToolTip(status,details+"\n"+scoreGuide);
                     }
-                    BindResults(reference,found);
-                    results.Visibility=found.Length>0?Visibility.Visible:Visibility.Collapsed;
-                    guidanceText.Text=!terms.IsOriginalQuery(track)?"评分按搜索内容计算，自动匹配仍用原曲信息。":
+                    bindingResults=true;
+                    try
+                    {
+                        BindResults(reference,found);
+                        results.Visibility=found.Length>0?Visibility.Visible:Visibility.Collapsed;
+                        if(found.Length>0)list.SelectedIndex=Math.Max(0,selection);
+                    }
+                    finally{bindingResults=false;}
+                    guidanceText.Text=partial?"点「刷新来源」重试，或导入本地歌词。":
+                        !terms.IsOriginalQuery(track)?"评分按搜索内容计算，自动匹配仍用原曲信息。":
                         remote?"可以修改歌名或歌手，再重新搜索。":"这里只列出本地版本。点「刷新来源」查找在线歌词。";
                     UpdateCandidateHeight();
-                    if(found.Length>0){list.SelectedIndex=0;UpdatePreview();}
+                    if(found.Length>0)
+                    {
+                        if(selection>0)list.ScrollIntoView(list.Items[selection]);
+                        UpdatePreview(refreshRows:selection<0||previous==null||!SamePreview(previous.Lines,found[selection].Lines));
+                        Ui.RevealContent(results,!retain);
+                    }
                     else {explanation.Text="选择一个版本查看匹配依据。";preview.ItemsSource=null;}
                 }
                 catch(OperationCanceledException) when(request.IsCancellationRequested){}
@@ -331,10 +398,18 @@ internal sealed partial class LyricLibraryWindow
                 {
                     if(activeSearch==request)
                     {
-                        status.Text=remote?"在线歌词暂时无法查询，可以重试。":"读取本地版本失败，可以重试。";
-                        guidanceText.Text="点「刷新来源」重试，或导入本地歌词。";
-                        results.Visibility=Visibility.Collapsed;
-                        UpdateCandidateHeight();
+                        var reason=remote?"在线歌词暂时无法查询":"读取本地版本失败";
+                        if(retain&&results.Visibility==Visibility.Visible)
+                        {
+                            status.Text=reason+"，保留上次结果。";
+                            restoreChoices=true;
+                        }
+                        else
+                        {
+                            status.Text=reason+"，可以重试。";
+                            guidanceText.Text=remote?"点「刷新来源」重试，或导入本地歌词。":"点「本地版本」重试，或改用在线来源。";
+                            results.Visibility=Visibility.Collapsed;
+                        }
                     }
                     App.Log("lyric library candidates",ex);
                 }
@@ -344,7 +419,9 @@ internal sealed partial class LyricLibraryWindow
                     {
                         activeSearch=null;
                         SetSearchIdle();
-                        if(restoreChoices&&autoChosen==null){resultsCurrent=true;UpdatePreview();}
+                        if(restoreChoices&&autoChosen==null&&results.Visibility==Visibility.Visible)
+                        {resultsCurrent=true;UpdatePreview(refreshRows:false);}
+                        if(autoChosen==null&&!restoreRequested)restoreFocus();
                     }
                 }
             }
@@ -360,7 +437,8 @@ internal sealed partial class LyricLibraryWindow
                 results.Visibility=Visibility.Collapsed;
                 UpdateCandidateHeight();
                 guidanceText.Text="按 Enter 或点「刷新来源」查看新结果。";
-                status.Text=expanded?"搜索条件已更新。":guidanceText.Text;
+                status.Text="搜索条件已更新。";
+                ToolTipService.SetToolTip(status,scoreGuide);
             }
             title.TextChanged+=(_,_)=>QueryChanged();
             artist.TextChanged+=(_,_)=>QueryChanged();
@@ -376,10 +454,11 @@ internal sealed partial class LyricLibraryWindow
                 Cancel();
                 dialog.Hide();
             };
-            void UpdatePreview()
+            void UpdatePreview(bool refreshRows=true)
             {
+                if(bindingResults)return;
                 var index=list.SelectedIndex;
-                var selected=index>=0&&index<candidates.Length;
+                var selected=results.Visibility==Visibility.Visible&&index>=0&&index<candidates.Length;
                 flag.Visibility=selected&&!temporary?Visibility.Visible:Visibility.Collapsed;
                 flag.IsEnabled=selected&&resultsCurrent&&!savingFlag;
                 dialog.IsPrimaryButtonEnabled=selected&&resultsCurrent&&!savingFlag&&!track.Excludes(candidates[index])&&!LyricLocalVersions.IsCurrent(track,candidates[index]);
@@ -403,6 +482,7 @@ internal sealed partial class LyricLibraryWindow
                 var evidence=current?track.Adoption?.Reason:score!.Reason;
                 ToolTipService.SetToolTip(explanation,scoreGuide+"\n"+(evidence??"未记录歌曲匹配依据")+
                     (track.Adoption is {} receipt?$"\n现用版采用时的歌曲匹配度 · {receipt.Source} · {receipt.Percent}/100 · {receipt.At.ToLocalTime():yyyy-MM-dd}":""));
+                if(!refreshRows)return;
                 var rows=candidate.Lines.Select(line=>new LineRow(Clock(line.Seconds),line.Text,line.Translation,line.TranslationSource)).ToArray();
                 preview.ItemsSource=rows;
                 if(rows.Length>0)preview.ScrollIntoView(rows[0],ScrollIntoViewAlignment.Leading);

@@ -31,7 +31,9 @@ internal sealed class WeatherBodyStage : Grid
         _batch?.Dispose();_batch=null;
         _resize?.Stop();_resize=null;
         _active=body;
-        if(!animate||previous==null)
+        // Date cards are cached and may last have been the outgoing card.
+        body.IsHitTestVisible=true;
+        if(!animate||!Ui.MotionEnabled||previous==null||ReferenceEquals(previous,body))
         {
             Stop(clearAll:true);
             _active=_visible=body;

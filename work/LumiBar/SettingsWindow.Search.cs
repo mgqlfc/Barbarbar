@@ -84,6 +84,7 @@ internal sealed partial class SettingsWindow
         new("音乐与歌词","自动补逐字歌词","AMLL TTML",1),
         new("音乐与歌词","卡拉 OK 逐字高亮","卡拉OK karaoke 逐字 歌词",1),
         new("音乐与歌词","HDR 歌词高亮","高动态范围 高亮度",1),
+        new("音乐与歌词","HDR 歌词亮度","低亮 高亮 1.3× 1.6× 1.3倍 1.6倍 HDR 强度",1),
         new("音乐与歌词","胶囊两行歌词","常驻 双行 卡拉 OK 译文 暂停",1),
         new("音乐与歌词","歌词字号","浮窗歌词字号 字大小 字体",1),
         new("音乐与歌词","打开音乐浮窗","详情 播放器",1),
@@ -159,7 +160,12 @@ internal sealed partial class SettingsWindow
             .Where(menu=>PluginMenuRegistry.ForLocation(menu.Items,"settings").Length>0)
             .Select(menu=>new SearchItem(PluginPagePrefix+menu.RegistrationId,menu.NavigationTitle,$"插件 {menu.DisplayName} {menu.NavigationDescription}"));
         _settingsSearchMatches=terms.Length==0?[]:SearchItems.Concat(pluginItems)
-            .Where(item=>item.Name!="HDR 歌词高亮"||App.Instance.Prefs.KaraokeHighlight)
+            .Where(item=>item.Name switch
+            {
+                "HDR 歌词高亮"=>App.Instance.Prefs.KaraokeHighlight,
+                "HDR 歌词亮度"=>App.Instance.Prefs.KaraokeHighlight&&App.Instance.Prefs.HdrLyricHighlights,
+                _=>true
+            })
             .Where(item=>terms.All(term=>
             $"{item.Name} {item.Page} {item.PageLabel} {item.TabLabel} {item.Aliases}".Contains(term,StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(item=>item.Name.Equals(query.Trim(),StringComparison.OrdinalIgnoreCase))

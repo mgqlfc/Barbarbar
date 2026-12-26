@@ -407,22 +407,51 @@ public partial class App
             var hdr=LyricSwitch("HDR 歌词高亮");
             Record("Karaoke is on and optional HDR is directly below it",karaoke.IsOn&&!hdr.IsOn&&hdr.IsEnabled&&
                 hdr.TransformToVisual(karaoke).TransformPoint(new()).Y>0,new{karaoke=karaoke.IsOn,hdr=hdr.IsOn});
+            Button Level(string label)=>SettingsWindow.InspectSettingsElements().OfType<Button>()
+                .Single(b=>AutomationProperties.GetName(b)=="HDR 歌词亮度 · "+label);
+            bool Picked(Button button)=>AutomationProperties.GetItemStatus(button)=="已选中";
+            var lowButton=Level("低亮 1.3×");
+            var highButton=Level("高亮 1.6×");
+            var levelRow=(FrameworkElement)highButton.Parent;
+            Record("HDR levels are hidden until HDR is enabled",levelRow.Visibility==Visibility.Collapsed&&
+                !highButton.IsEnabled&&!SettingsWindow.InspectSettingsSearch("1.6倍","HDR 歌词亮度").Found,new{levelRow.Visibility,highButton.IsEnabled});
             hdr.IsOn=true;
-            await Task.Delay(160);
+            await Task.Delay(240);
+            Record("HDR level defaults to high and appears directly below the switch",levelRow.Visibility==Visibility.Visible&&
+                highButton.IsEnabled&&lowButton.IsEnabled&&Picked(highButton)&&!Picked(lowButton)&&
+                highButton.TransformToVisual(hdr).TransformPoint(new()).Y>0&&
+                Preferences.Load().HdrLyricBrightness==LyricHdrPolicy.High,
+                new{levelRow.Visibility,highButton.IsEnabled,Prefs.HdrLyricBrightness});
             await CaptureInspectionImage(SettingsWindow.InspectScrollArea(),Path.Combine(Preferences.DataPath,"lyrics-hdr.png"));
+            SettingsWindow.InspectInvokeButton("HDR 歌词亮度 · 低亮 1.3×");await Task.Delay(190);
+            Record("Low HDR is selected and saved",Picked(lowButton)&&!Picked(highButton)&&
+                Preferences.Load().HdrLyricBrightness==LyricHdrPolicy.Low,new{Prefs.HdrLyricBrightness});
+            await CaptureInspectionImage(SettingsWindow.InspectScrollArea(),Path.Combine(Preferences.DataPath,"lyrics-hdr-low.png"));
             karaoke.IsOn=false;
             await Task.Delay(160);
             var hidden=hdr.Parent is FrameworkElement {Visibility:Visibility.Collapsed};
             await CaptureInspectionImage(SettingsWindow.InspectScrollArea(),Path.Combine(Preferences.DataPath,"lyrics-no-karaoke.png"));
             var hiddenSearch=SettingsWindow.InspectSettingsSearch("HDR","HDR 歌词高亮");
             var inactive=Preferences.Load();
+            Record("Karaoke hides brightness, disables both levels and keeps low",levelRow.Visibility==Visibility.Collapsed&&
+                !lowButton.IsEnabled&&!highButton.IsEnabled&&!SettingsWindow.InspectSettingsSearch("低亮","HDR 歌词亮度").Found&&
+                inactive.HdrLyricBrightness==LyricHdrPolicy.Low,new{levelRow.Visibility,inactive.HdrLyricBrightness});
             Record("Turning karaoke off hides the HDR row and its search result",hidden&&!hdr.IsEnabled&&!hiddenSearch.Found&&
                 !inactive.KaraokeHighlight&&inactive.HdrLyricHighlights,new{hidden,hdr.IsEnabled,hiddenSearch.Found});
             karaoke.IsOn=true;
             await Task.Delay(160);
             Record("Turning karaoke on restores the HDR choice",hdr.IsEnabled&&hdr.IsOn&&
                 hdr.Parent is FrameworkElement {Visibility:Visibility.Visible}&&Preferences.Load().KaraokeHighlight,new{hdr.IsEnabled,hdr.IsOn});
-            hdr.IsOn=false;
+            hdr.IsOn=false;await Task.Delay(160);
+            Record("HDR off collapses the selector without forgetting low",levelRow.Visibility==Visibility.Collapsed&&
+                Preferences.Load().HdrLyricBrightness==LyricHdrPolicy.Low,new{levelRow.Visibility});
+            hdr.IsOn=true;await Task.Delay(220);
+            Record("HDR on restores the saved low choice",levelRow.Visibility==Visibility.Visible&&Picked(lowButton)&&lowButton.IsEnabled,new{Prefs.HdrLyricBrightness});
+            SettingsWindow.InspectInvokeButton("HDR 歌词亮度 · 高亮 1.6×");await Task.Delay(170);
+            var foundLevel=SettingsWindow.InspectSettingsSearch("1.6倍","HDR 歌词亮度");await Task.Delay(230);
+            Record("The level is searchable only when active and high survives navigation",foundLevel.Found&&foundLevel.Tab==1&&
+                Picked(Level("高亮 1.6×"))&&Preferences.Load().HdrLyricBrightness==LyricHdrPolicy.High,new{foundLevel.Found,Prefs.HdrLyricBrightness});
+            LyricSwitch("HDR 歌词高亮").IsOn=false;await Task.Delay(160);
             Prefs.Spectrum=false;SettingsWindow.InspectSettingsPage("音乐与歌词",0);await Task.Delay(150);
             var sensitivity=SettingsWindow.InspectSettingsRangeControls().Single(s=>AutomationProperties.GetName(s)=="胶囊频谱响应");
             Record("Disabled spectrum also disables its response slider without losing its value",!sensitivity.IsEnabled&&Math.Abs(sensitivity.Value-1.2)<.001,new{sensitivity.IsEnabled,sensitivity.Value});

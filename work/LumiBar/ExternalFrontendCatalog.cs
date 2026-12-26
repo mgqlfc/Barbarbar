@@ -23,15 +23,19 @@ internal static class ExternalFrontendCatalog
         return roots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
     internal static IReadOnlyList<ExternalFrontendInfo> Scan(CancellationToken ct=default)=>Scan(Roots,ct);
-    internal static IReadOnlyList<ExternalFrontendInfo> Scan(IEnumerable<string> roots,CancellationToken ct=default)
+    internal static IReadOnlyList<ExternalFrontendInfo> Scan(IEnumerable<string> roots,CancellationToken ct=default,bool requireComplete=false)
     {
         var items=new List<ExternalFrontendInfo>();
         foreach(var root in roots)
         {
             ct.ThrowIfCancellationRequested();
             try{
-                if(!Directory.Exists(root)||(File.GetAttributes(root)&FileAttributes.ReparsePoint)!=0)continue;
-                var options=new EnumerationOptions{RecurseSubdirectories=true,MaxRecursionDepth=2,IgnoreInaccessible=true,AttributesToSkip=FileAttributes.ReparsePoint};
+                FileAttributes attributes;
+                try{attributes=File.GetAttributes(root);}
+                catch(Exception ex) when(ex is FileNotFoundException or DirectoryNotFoundException){continue;}
+                if((attributes&FileAttributes.ReparsePoint)!=0)continue;
+                if((attributes&FileAttributes.Directory)==0)throw new IOException("前端扩展目录路径指向了文件。");
+                var options=new EnumerationOptions{RecurseSubdirectories=true,MaxRecursionDepth=2,IgnoreInaccessible=!requireComplete,AttributesToSkip=FileAttributes.ReparsePoint};
                 foreach(var file in Directory.EnumerateFiles(root,"plugin.manifest.json",options).Take(100))
                 {
                     ct.ThrowIfCancellationRequested();
@@ -65,7 +69,7 @@ internal static class ExternalFrontendCatalog
                         items.Add(new(id,name,version,file,null,mode,error));
                     }
                 }
-            }catch(IOException){}catch(UnauthorizedAccessException){}
+            }catch(Exception ex) when(!requireComplete&&ex is IOException or UnauthorizedAccessException){}
         }
         return items;
     }

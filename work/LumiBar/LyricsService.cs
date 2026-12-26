@@ -329,6 +329,7 @@ internal sealed class LyricsService
     }
 
     internal const string AwaitingDuration="暂未确认歌曲时长，恢复后会自动匹配歌词";
+    internal const string LoadFailure="歌词暂时无法加载";
     internal const string SourcesTemporarilyUnavailable="部分歌词来源暂未响应，可重试或导入 LRC / TTML";
 
     internal static async Task<(LyricCandidate? Winner,string Status)> MatchOnline(

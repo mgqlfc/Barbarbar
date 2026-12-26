@@ -30,6 +30,7 @@ internal sealed partial class LyricLibraryWindow
         var selected=Math.Max(0,_timeline.SelectedIndex);
         _editorEntry=expected;
         _editor=new TextBox{AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinWidth=0};
+        SyncReadWarning();
         AutomationProperties.SetName(_editor,"歌词草稿");
         AttachTextEscape(_editor,CancelEditor);
         ScrollViewer.SetVerticalScrollBarVisibility(_editor,ScrollBarVisibility.Auto);
@@ -227,6 +228,7 @@ internal sealed partial class LyricLibraryWindow
             rows.ItemsSource=null;
         }
         _editorPane=null;_editorError=null;_draftLines=null;_editor=null;_original=null;_editorEntry=null;
+        SyncReadWarning();
         _structuredDraft=null;_structuredText=null;_editorSourceVisible=false;_editorRow=0;
         _pendingEditorFocus=null;
         _inlineRows.Clear();

@@ -335,11 +335,16 @@ public partial class App
                 Windows.Graphics.DirectX.DirectXPixelFormat.R16G16B16A16Float,
                 Microsoft.Graphics.Canvas.CanvasAlphaMode.Premultiplied))
             {
-                using(var draw=sample.CreateDrawingSession())draw.Clear(LyricHdrPolicy.Ink(255,255,255,3.5f));
-                var linear=(float)BitConverter.ToHalf(sample.GetPixelBytes(),0);
-                Record("FP16 surface retains HDR values above SDR white",Math.Abs(linear-3.5f)<.01f,new{linear});
+                foreach(var (level,expected) in new[]{(LyricHdrPolicy.High,4f),(LyricHdrPolicy.Low,3.25f)})
+                {
+                    var white=LyricHdrPolicy.White(true,true,false,true,200,1000,level);
+                    using(var draw=sample.CreateDrawingSession())draw.Clear(LyricHdrPolicy.Ink(255,255,255,white));
+                    var linear=(float)BitConverter.ToHalf(sample.GetPixelBytes(),0);
+                    Record("FP16 surface retains the selected HDR level · "+level,Math.Abs(linear-expected)<.01f,new{linear});
+                }
             }
-            MusicCapsule.LyricDisplay.InspectionWhite=3.5f;
+            MusicCapsule.LyricDisplay.InspectionLimits=(200,1000);
+            float CapsulePeak()=>VisibleTree(MusicCapsule.Body).OfType<MarqueeTitle>().Select(row=>row.InspectionHdrPeak).DefaultIfEmpty(0).Max();
             int Notes()=>VisibleTree(MusicCapsule.Body).OfType<TextBlock>().Count(t=>t.Text=="♪");
             var hdrIntro=await View("intro title with ordinary notes",3);
             Record("HDR intro illuminates only the title between two static notes",
@@ -374,9 +379,20 @@ public partial class App
             var timedHdr=await View("simulated HDR word",8.3);
             Record("Simulated HDR uses one word mask and leaves the translation in SDR",HdrRows()==1&&Sweep(timedHdr.Text)>0,
                 new{rows=HdrRows(),sweep=Sweep(timedHdr.Text)});
+            var highPeak=CapsulePeak();
+            Prefs.HdrLyricBrightness=LyricHdrPolicy.Low;
+            await View("same lyric in low HDR",8.3);
+            var lowPeak=CapsulePeak();
+            Record("Capsule word levels change on the same line with the translation untouched",HdrRows()==1&&
+                Math.Abs(highPeak-4)<.01&&Math.Abs(lowPeak-3.25)<.01,new{highPeak,lowPeak});
             var lineHdr=await View("simulated HDR line",31.4);
             Record("Simulated HDR highlights the active LRC line alone",HdrRows()==1&&Sweep(lineHdr.Text)==0,
                 new{rows=HdrRows(),sweep=Sweep(lineHdr.Text)});
+            var lowLinePeak=CapsulePeak();
+            Prefs.HdrLyricBrightness=LyricHdrPolicy.High;
+            await View("same whole LRC line in high HDR",31.4);
+            Record("Whole LRC lines follow both HDR levels",HdrRows()==1&&Math.Abs(lowLinePeak-3.25)<.01&&Math.Abs(CapsulePeak()-4)<.01,
+                new{lowLinePeak,highLinePeak=CapsulePeak()});
             Prefs.KaraokeHighlight=false;
             var off=await View("karaoke off with HDR preference retained",8.3);
             Record("Karaoke off clears both HDR and word clips",HdrRows()==0&&Sweep(off.Text)==0&&LyricTexts(off.Text).Length==2,off);
@@ -387,7 +403,7 @@ public partial class App
             Record("HDR interlude lights the filled portions of three dots, leaving previews alone",
                 HdrRows()==0&&activeDots.HdrVisible&&maskWidth>0&&maskWidth<15&&Math.Abs(maskWidth-interlude.DotFill)<.01,
                 new{rows=HdrRows(),activeDots.HdrVisible,maskWidth,interlude.DotFill});
-            MusicCapsule.LyricDisplay.InspectionWhite=0;
+            MusicCapsule.LyricDisplay.InspectionLimits=null;
             Prefs.HdrLyricHighlights=false;
             Record("interlude shows the next lyric and following line with three dots",
                 interlude.Dots&&Begins(interlude.Text,"original",interludeOriginal)&&
@@ -607,9 +623,18 @@ public partial class App
             var whiteDots=NeutralDots(255);
             var hdrHost=VisibleTree(MusicWindow.Root).OfType<FadingLyricsHost>().Single();
             Prefs.HdrLyricHighlights=true;
-            MusicWindow.LyricDisplay.InspectionWhite=3.5f;
+            MusicWindow.LyricDisplay.InspectionLimits=(200,1000);
             MusicWindow.UpdatePosition();await Task.Delay(100);MusicWindow.UpdatePosition();
             Record("Expanded simulated HDR follows the active karaoke row",hdrHost.HdrVisible,new{hdrHost.HdrVisible});
+            var highExpanded=hdrHost.InspectionHdrPeak;
+            Prefs.HdrLyricBrightness=LyricHdrPolicy.Low;MusicWindow.UpdatePosition();
+            var lowExpanded=hdrHost.InspectionHdrPeak;
+            MusicWindow.LyricDisplay.InspectionLimits=(200,240);
+            Prefs.HdrLyricBrightness=LyricHdrPolicy.High;MusicWindow.UpdatePosition();
+            var cappedExpanded=hdrHost.InspectionHdrPeak;
+            Record("Expanded lyrics switch immediately and respect panel peak",Math.Abs(highExpanded-4)<.01&&Math.Abs(lowExpanded-3.25)<.01&&Math.Abs(cappedExpanded-3)<.01,
+                new{highExpanded,lowExpanded,cappedExpanded});
+            MusicWindow.LyricDisplay.InspectionLimits=(200,1000);
             var savedFocus=Lines;
             var savedTrack=Track;
             Lines=[new(7,"A vocal",VocalEnd:13),new(23,"Following")];
@@ -642,7 +667,7 @@ public partial class App
             await Task.Delay(150);
             MusicWindow.UpdatePosition();
             Record("Light appearance drops the HDR layer",!hdrHost.HdrVisible,new{hdrHost.HdrVisible});
-            MusicWindow.LyricDisplay.InspectionWhite=0;
+            MusicWindow.LyricDisplay.InspectionLimits=null;
             Prefs.HdrLyricHighlights=false;
             var lightFocus=RowOpacities();
             MusicWindow.UpdateSpectrum(peaks);
@@ -676,7 +701,13 @@ public partial class App
                 Near(darkSpectrumOpacity,.60)&&Near(lightSpectrumOpacity,.70)&&hasFlyoutBars&&!flyoutSpectrum.IsHitTestVisible&&
                 layers.IndexOf(flyoutSpectrum)==layers.IndexOf(host)+1&&
                 Canvas.GetZIndex(flyoutSpectrum)>Canvas.GetZIndex(host)&&layers.IndexOf(flyoutSpectrum)<layers.Count-1,
-                new{darkSpectrumOpacity,lightSpectrumOpacity,hasFlyoutBars});
+                new{darkSpectrumOpacity,lightSpectrumOpacity,hasFlyoutBars,flyoutSpectrum.IsHitTestVisible,
+                    spectrumIndex=layers.IndexOf(flyoutSpectrum),lyricsIndex=layers.IndexOf(host),spectrumZ=Canvas.GetZIndex(flyoutSpectrum),lyricsZ=Canvas.GetZIndex(host)});
+            var messagePane=layers.OfType<ScrollViewer>().Single(item=>Grid.GetRow(item)==1);
+            Record("retry controls paint above the spectrum and collapse for timed lyrics",
+                Canvas.GetZIndex(messagePane)>Canvas.GetZIndex(flyoutSpectrum)&&messagePane.Visibility==Visibility.Collapsed&&
+                Canvas.GetZIndex(layers.Last())>Canvas.GetZIndex(flyoutSpectrum),
+                new{messageZ=Canvas.GetZIndex(messagePane),footerZ=Canvas.GetZIndex(layers.Last()),messagePane.Visibility});
             Prefs.Animations=true;
             bool stable=true;
             foreach(var at in new[]{24.01,30.01})

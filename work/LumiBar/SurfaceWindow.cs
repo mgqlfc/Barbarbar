@@ -121,7 +121,7 @@ internal class SurfaceWindow : Window
         if(activate)ActivateSurface();
         Native.Show(this);Native.RefreshChrome(this);
         SurfaceVisibilityChanged?.Invoke(true);
-        Ui.Enter(Body,!IsDesktopHost&&animateEnter&&App.Instance.Prefs.Animations&&Ui.SystemAnimationsEnabled,fromPreview);
+        Ui.Enter(Body,!IsDesktopHost&&animateEnter&&Ui.MotionEnabled,fromPreview);
         if(!_capsule)App.Trace("surface",$"Show {Title} revision={VisibilityRevision}");
     }
     internal void HideImmediately()
@@ -136,7 +136,7 @@ internal class SurfaceWindow : Window
         if(!_capsule)App.Trace("surface",$"Hide start {Title} revision={revision}");
         try
         {
-            if(IsDesktopHost||_capsule||App.Instance.Exiting||!App.Instance.Prefs.Animations||!Ui.SystemAnimationsEnabled)return;
+            if(IsDesktopHost||_capsule||App.Instance.Exiting||!Ui.MotionEnabled)return;
             var duration=Environment.GetCommandLineArgs().Contains("--inspect-slow-fade")?3000:ExitDurationMs;
             using var deadline=new CancellationTokenSource(duration+400);
             var visual=Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(_visualRoot);

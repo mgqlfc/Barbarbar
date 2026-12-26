@@ -4,13 +4,16 @@ namespace LumiBar;
 
 internal static class LyricHdrPolicy
 {
-    // Linear scRGB maps 1.0 to 80 nits. Respect Windows' SDR content slider
-    // and the display's peak, with the same relative headroom as the Mac app.
-    internal static float White(bool enabled,bool dark,bool highContrast,bool hdr,double paper,double peak)
+    internal const string Low="Low",High="High";
+
+    // Windows maps 1.0 in linear scRGB to 80 nits. Both levels use the
+    // monitor's current SDR white as their baseline, never the panel's peak.
+    internal static float White(bool enabled,bool dark,bool highContrast,bool hdr,double paper,double peak,string brightness=High)
     {
         if(!enabled||!dark||highContrast||!hdr||!double.IsFinite(paper)||paper<=0||
-            !double.IsFinite(peak)||peak<=paper)return 0;
-        return (float)(Math.Min(Math.Min(paper*1.4,peak),10000)/80);
+            !double.IsFinite(peak)||peak<=paper||paper>=10000)return 0;
+        var multiplier=brightness==Low?1.3:1.6;
+        return (float)(Math.Min(paper*multiplier,Math.Min(peak,10000))/80);
     }
 
     internal static Vector4 Ink(byte r,byte g,byte b,float white)

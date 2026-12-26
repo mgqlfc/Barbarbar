@@ -49,7 +49,7 @@ internal sealed class MusicCapsuleContent:Grid
         _spectrum.Margin=new Thickness(size+20,large?8:4,6,2);
         _spectrum.Opacity=ActualTheme==ElementTheme.Dark?.28:.32;
         Children.Add(_spectrum);
-        _row.ColumnDefinitions.Add(new(){Width=new GridLength(size)});_row.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});var art=_coverFrame=new Border{Child=_cover,CornerRadius=new CornerRadius(large?9:7),Width=size,Height=size};Ui.ClipRounded(art,large?9:7);art.RenderTransform=new TranslateTransform{X=2};_row.Children.Add(art);Grid.SetColumn(_names,1);_row.Children.Add(_names);
+        _row.ColumnDefinitions.Add(new(){Width=new GridLength(size)});_row.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});var art=_coverFrame=new Border{Child=Ui.ArtworkHost(_cover),CornerRadius=new CornerRadius(large?9:7),Width=size,Height=size};Ui.ClipRounded(art,large?9:7);art.RenderTransform=new TranslateTransform{X=2};_row.Children.Add(art);Grid.SetColumn(_names,1);_row.Children.Add(_names);
         _open=new(){Content=_row,Padding=new Thickness(large?5:9,0,8,0),Background=Ui.Brush(Colors.Transparent),BorderThickness=new Thickness(0),HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Center,CornerRadius=new CornerRadius(17)};if(preview==null)PopupToggle.Bind(_open,()=>App.Instance.MusicWindow,()=>App.Instance.OpenMusic());else _open.Click+=(_,_)=>preview.Toggle();Children.Add(_open);
         var buttons=Ui.Row(2);buttons.HorizontalAlignment=HorizontalAlignment.Right;
         _previous=Ui.IconButton("\uE892","上一首",async(_,_)=>{if(_preview!=null)_preview.Step(-1);else await App.Instance.PreviousTrack();});
@@ -73,7 +73,7 @@ internal sealed class MusicCapsuleContent:Grid
         var show=hover&&!_lite&&ContentTrack!=null;if(show==_hoverControls)return;_hoverControls=show;
         _controlRail.IsHitTestVisible=show;Ui.Fade(_controlRail,show?1:0,App.Instance.Prefs.Animations,.18);
         var reserved=show?84:0;
-        var animate=App.Instance.Prefs.Animations;
+        var animate=Ui.MotionEnabled;
         _marquee.SetReserved(reserved,animate);_artistMarquee.SetReserved(reserved,animate);
         _lyrics?.SetReserved(reserved,animate);
     }
@@ -303,8 +303,9 @@ internal sealed class CapsuleWindow:SurfaceWindow
         if(visible&&wasFading)_musicContent?.Refresh();
         try
         {
-            Ui.Fade(Root,visible?1:0,App.Instance.Prefs.Animations);
-            if(!visible&&App.Instance.Prefs.Animations&&Ui.SystemAnimationsEnabled)await Task.Delay(320);
+            var animate=Ui.MotionEnabled;
+            Ui.Fade(Root,visible?1:0,animate);
+            if(!visible&&animate)await Task.Delay(320);
         }
         catch(Exception ex){App.Log("capsule-fade",ex);}
         finally

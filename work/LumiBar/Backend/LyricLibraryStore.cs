@@ -37,7 +37,7 @@ internal sealed class LyricLibraryStore(string folder)
     private readonly object _gate=new();
     private readonly object[] _writers=Enumerable.Range(0,64).Select(_=>new object()).ToArray();
     private readonly Dictionary<string,LyricLibraryEntry> _entries=new(StringComparer.Ordinal);
-    private bool _listed;
+    private bool _listed,_skippedCorrupt;
 
     internal static string FileToken(string key)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
     internal static string CacheFile(string dataPath,string key,bool imported=false,string extension=".lrc")=>
@@ -92,12 +92,18 @@ internal sealed class LyricLibraryStore(string folder)
         lock(_gate)_entries.Add(key,entry);
         return entry;
     }
-    internal LyricLibraryEntry[] List(bool includeDeleted=false)
+    internal LyricLibraryEntry[] List(bool includeDeleted=false)=>ReadSnapshot(includeDeleted).Entries;
+
+    // A partial directory read is still useful for display, never for pruning.
+    // Retry transient I/O on the next read. Parse a damaged file again only on
+    // an explicit retry, so a single bad file cannot force repeated full scans.
+    internal (LyricLibraryEntry[] Entries,bool Complete) ReadSnapshot(bool includeDeleted=false,bool retry=false)
     {
         lock(_gate)
         {
-            if(_listed)return ListedEntries(includeDeleted);
+            if(_listed&&!(retry&&_skippedCorrupt))return (ListedEntries(includeDeleted),!_skippedCorrupt);
         }
+        var corrupt=false;
         var loaded=new List<LyricLibraryEntry>();
         var complete=true;
         try
@@ -106,11 +112,13 @@ internal sealed class LyricLibraryStore(string folder)
             {
                 try
                 {
-                    if(Load(path) is {} entry&&StringComparer.OrdinalIgnoreCase.Equals(Path.GetFileName(path),FileToken(entry.Key)+".json"))
-                        loaded.Add(entry);
+                    if(Load(path) is not {} entry)continue;
+                    var token=Path.GetFileNameWithoutExtension(path);
+                    if(StringComparer.OrdinalIgnoreCase.Equals(token,FileToken(entry.Key)))loaded.Add(entry);
+                    else if(token.Length==64&&token.All(Uri.IsHexDigit))corrupt=true;
                 }
                 // Keep original bytes intact so a damaged file can still be recovered.
-                catch(LyricLibraryCorruptException){}
+                catch(LyricLibraryCorruptException){corrupt=true;}
                 catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){complete=false;}
             }
         }
@@ -124,8 +132,8 @@ internal sealed class LyricLibraryStore(string folder)
             }
         lock(_gate)
         {
-            _listed|=complete;
-            return ListedEntries(includeDeleted);
+            if(complete){_listed=true;_skippedCorrupt=corrupt;}
+            return (ListedEntries(includeDeleted),complete&&!corrupt);
         }
     }
 

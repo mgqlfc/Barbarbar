@@ -74,12 +74,14 @@ internal sealed class MusicWindow:SurfaceWindow
         _lyricsSlower=TimingButton("歌词慢 0.2 秒",-TimingStep);_lyricsFaster=TimingButton("歌词快 0.2 秒",TimingStep);timing.Children.Add(_lyricsSlower);timing.Children.Add(_lyricsFaster);Grid.SetColumn(timing,1);header.Children.Add(timing);_moreButton=CreateMoreButton();Grid.SetColumn(_moreButton,2);header.Children.Add(_moreButton);Body.Children.Add(header);
         _lyrics.Padding=new Thickness(12,16,8,16);_scroll.Margin=new Thickness(0);_scroll.SizeChanged+=(_,_)=>{_active=-2;UpdatePosition();};_scroll.Content=_lyrics;_scroll.VerticalScrollBarVisibility=ScrollBarVisibility.Hidden;_scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;_scroll.HorizontalScrollMode=ScrollMode.Disabled;_scroll.HorizontalContentAlignment=HorizontalAlignment.Stretch;Grid.SetRow(_lyricsHost,1);Body.Children.Add(_lyricsHost);
         _spectrum.Margin=new Thickness(2,0,2,84);Grid.SetRowSpan(_spectrum,3);Body.Children.Add(_spectrum);
+        // Keep retry controls above the spectrum and out of the lyric fade mask.
+        Grid.SetRow(_lyricsMessage,1);Canvas.SetZIndex(_lyricsMessage,2);Body.Children.Add(_lyricsMessage);
         var footer=Ui.Stack(6);
         _mediaNotice.Visibility=Visibility.Collapsed;
         _mediaNotice.MaxLines=2;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(_mediaNotice,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         footer.Children.Add(_mediaNotice);
-        var bottom=new Grid{ColumnSpacing=12};bottom.ColumnDefinitions.Add(new(){Width=new GridLength(58)});bottom.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});bottom.ColumnDefinitions.Add(new(){Width=GridLength.Auto});var art=new Border{Child=_cover,Width=58,Height=58,CornerRadius=new CornerRadius(11),Background=Ui.Brush(ColorHelper.FromArgb(25,128,128,128))};Ui.ClipRounded(art,11);bottom.Children.Add(art);
+        var bottom=new Grid{ColumnSpacing=12};bottom.ColumnDefinitions.Add(new(){Width=new GridLength(58)});bottom.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});bottom.ColumnDefinitions.Add(new(){Width=GridLength.Auto});var art=new Border{Child=Ui.ArtworkHost(_cover),Width=58,Height=58,CornerRadius=new CornerRadius(11)};Ui.ClipRounded(art,11);bottom.Children.Add(art);
         _title.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;_title.TextWrapping=TextWrapping.NoWrap;_artist.TextTrimming=TextTrimming.CharacterEllipsis;_artist.TextWrapping=TextWrapping.NoWrap;var names=Ui.Stack(4);_titleMarquee=new(_title,new TextBlock{Foreground=_titleSung});_titleMarquee.SetActive(false);_titleRow=new(_title,_titleMarquee);names.Children.Add(_titleRow);_artist.Margin=_albumName.Margin=new Thickness(8,0,0,0);names.Children.Add(_artist);_albumName.TextWrapping=TextWrapping.NoWrap;_albumName.TextTrimming=TextTrimming.CharacterEllipsis;names.Children.Add(_albumName);Grid.SetColumn(names,1);bottom.Children.Add(names);
         var controls=Ui.Row(2);_previous=Ui.IconButton("\uE892","上一首",async(_,_)=>await App.Instance.PreviousTrack());_play=Ui.IconButton("\uE768","播放 / 暂停",async(_,_)=>await App.Instance.TogglePlayback());_next=Ui.IconButton("\uE893","下一首",async(_,_)=>await App.Instance.NextTrack());_play.Width=42;_play.Height=42;_play.CornerRadius=new CornerRadius(21);_play.Background=Ui.Brush(ColorHelper.FromArgb(42,192,195,220));controls.Children.Add(_previous);controls.Children.Add(_play);controls.Children.Add(_next);Grid.SetColumn(controls,2);bottom.Children.Add(controls);footer.Children.Add(bottom);
         var progress=new Grid{ColumnSpacing=12};progress.ColumnDefinitions.Add(new(){Width=new GridLength(1,GridUnitType.Star)});progress.ColumnDefinitions.Add(new(){Width=GridLength.Auto});progress.Children.Add(_seek);Grid.SetColumn(_time,1);progress.Children.Add(_time);footer.Children.Add(progress);Grid.SetRow(footer,2);Body.Children.Add(footer);
@@ -379,6 +381,13 @@ internal sealed class MusicWindow:SurfaceWindow
         ToolTipService.SetToolTip(_title,t?.Title);ToolTipService.SetToolTip(_artist,t?.Artist);ToolTipService.SetToolTip(_albumName,t?.Album);
         RenderArtwork(t);UpdatePlayback();if(!keepTextPreview)RenderLyrics();
     }
+    private readonly ScrollViewer _lyricsMessage=new()
+    {
+        Visibility=Visibility.Collapsed,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalContentAlignment=HorizontalAlignment.Stretch,
+        VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(12)
+    };
+
     private int _artworkRevision;
     private byte[]? _artworkBytes;
     internal async void RenderArtwork(Track? t)
@@ -415,6 +424,7 @@ internal sealed class MusicWindow:SurfaceWindow
             "歌词尚未保存，退出前可重试。仅暂存最近 4 首。":a.MediaStatus;
         _mediaNotice.Visibility=string.IsNullOrWhiteSpace(_mediaNotice.Text)?Visibility.Collapsed:Visibility.Visible;
         var lyricLabel=a.LyricsStatus.StartsWith("文本预览",StringComparison.Ordinal)?"歌词预览":
+            a.Lines.Count==0&&CanRetry(a.LyricsStatus)?"歌词加载失败":
             lyricsProvider!=null?lyricsProvider+" 歌词":MediaLabels.Lyrics(a.LyricsStatus,a.Lines.Count>0);
         _retrySave.Visibility=unsaved||a.SettingsUnsaved?Visibility.Visible:Visibility.Collapsed;
         _status.Text=$"{a.Media.PlayerName(a.Track?.Source)} · {lyricLabel}";_lyricSourceButton.IsEnabled=a.Track!=null;
@@ -425,6 +435,73 @@ internal sealed class MusicWindow:SurfaceWindow
             translationSource.Length==0?null:$"译文来源 · {translationSource}",a.MediaStatus,
             lyricLabel=="歌词预览"?a.LyricsStatus:null,
             a.Track==null?null:"点击选择本曲歌词版本"}.Where(s=>!string.IsNullOrWhiteSpace(s))));var timed=a.Track!=null&&a.Lines.Any(line=>double.IsFinite(line.Seconds));_lyricsSlower.IsEnabled=timed&&a.CurrentLyricsOffset>-60;_lyricsFaster.IsEnabled=timed&&a.CurrentLyricsOffset<60;_status.MaxLines=1;_status.TextTrimming=TextTrimming.CharacterEllipsis;if(_play.Content is FontIcon icon)icon.Glyph=App.Instance.Track?.Playing==true?"\uE769":"\uE768";}
+    private static bool CanRetry(string status)=>status is LyricsService.SourcesTemporarilyUnavailable or LyricsService.LoadFailure;
+
+    private FrameworkElement LyricsMessage(App app)
+    {
+        if(app.Track is not {} track)return Ui.StateMessage("\uE8D6","暂无正在播放的音乐","打开播放器，选择一首歌");
+        var status=app.LyricsStatus;
+        if(track.Kind==PlaybackKind.Video||track.BrowserSite==BrowserMediaSite.Video)
+            return Ui.StateMessage("\uE714","视频播放中");
+        if(status.StartsWith("纯音乐",StringComparison.Ordinal))return Ui.StateMessage("\uE8D6","纯音乐");
+        if(status==LyricsService.AwaitingDuration)
+            return Ui.StateMessage("\uE823","正在确认歌曲时长","获取时长后会自动匹配歌词");
+        if(status.StartsWith("暂时无法确认音乐网站",StringComparison.Ordinal))
+            return Ui.StateMessage("\uE774","暂时无法确认音乐网站","切回播放音乐的标签页后会重试");
+        if(status.StartsWith("正在",StringComparison.Ordinal)||app.LyricsMatching)
+        {
+            var stack=Ui.Stack(20);
+            stack.Tag="lyrics-loading";stack.VerticalAlignment=VerticalAlignment.Center;
+            stack.HorizontalAlignment=HorizontalAlignment.Center;
+            var label=Ui.StatusText(status.StartsWith("正在确认发声",StringComparison.Ordinal)?"正在确认音乐网站…":
+                status.Contains("重试")?"歌词来源暂未响应，正在重试…":status.StartsWith("正在",StringComparison.Ordinal)?status:"正在匹配歌词…");
+            label.TextAlignment=TextAlignment.Center;
+            stack.Children.Add(label);
+            if(!AccessibilityMode.HighContrast)
+            {
+                var preview=Ui.PlaceholderLines(162,224,188);
+                preview.HorizontalAlignment=HorizontalAlignment.Center;
+                foreach(FrameworkElement bar in preview.Children)bar.HorizontalAlignment=HorizontalAlignment.Center;
+                Ui.PulsePreview(preview);
+                stack.Children.Add(preview);
+            }
+            return stack;
+        }
+        var retry=CanRetry(status);
+        var title=status switch
+        {
+            LyricsService.SourcesTemporarilyUnavailable=>"歌词来源暂未响应",
+            LyricsService.LoadFailure=>status,
+            _ when status.StartsWith("自动匹配已关闭",StringComparison.Ordinal)=>"自动匹配已关闭",
+            _ when status.StartsWith("歌词版本不匹配",StringComparison.Ordinal)=>"歌词版本不匹配",
+            _ when status.StartsWith("已锁定",StringComparison.Ordinal)=>"已锁定歌词",
+            _ when status.StartsWith("歌词已清空",StringComparison.Ordinal)=>"歌词已清空",
+            _=>"没有找到匹配的歌词"
+        };
+        var panel=Ui.StateMessage(retry?"\uE7BA":"\uE721",title,
+            retry?"可以重试，或从其他来源选择歌词":"可以手动选词，也可以导入 LRC 或 TTML 文件");
+        var actions=Ui.Row(8);
+        actions.Margin=new Thickness(0,8,0,0);actions.HorizontalAlignment=HorizontalAlignment.Center;
+        if(retry)
+        {
+            var again=new Button{Content="重试",MinWidth=70};
+            Ui.CommandFeedback(again);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(again,"重新加载歌词");
+            again.Click+=async(_,_)=>
+            {
+                if(!again.IsLoaded||app.Exiting||app.Track?.Key!=track.Key||app.WaitingForLyrics||!CanRetry(app.LyricsStatus))return;
+                again.IsEnabled=false;
+                await app.LoadLyrics();
+            };
+            actions.Children.Add(again);
+        }
+        var choose=new Button{Content="选择或导入歌词"};
+        Ui.CommandFeedback(choose);
+        choose.Click+=(_,_)=>{if(choose.IsLoaded&&app.Track?.Key==track.Key)app.OpenLyricLibrary(true,true);};
+        actions.Children.Add(choose);panel.Children.Add(actions);
+        return panel;
+    }
+
     internal void InvalidateLyrics()
     {
         if(IsOpen)RenderLyrics();
@@ -441,29 +518,15 @@ internal sealed class MusicWindow:SurfaceWindow
         _titleTimeline=app.Track is {} song&&app.Lines.Count!=0?new(app.Lines,song.Title,song.Artist,song.Album):null;
         _lyricsHost.ResetScroll();_lyrics.Children.Clear();_lineViews.Clear();_timedRows.Clear();_countdowns.Clear();
         _visibleCountdown=null;_karaokeRow=-1;_focusedKaraoke=-1;
-        if(app.Track==null)
+        var empty=app.Track==null||app.Lines.Count==0;
+        var hadMessage=_lyricsMessage.Visibility==Visibility.Visible;
+        _lyricsMessage.Visibility=empty?Visibility.Visible:Visibility.Collapsed;
+        _lyricsHost.Visibility=empty?Visibility.Collapsed:Visibility.Visible;
+        _lyricsMessage.Content=empty?LyricsMessage(app):null;
+        if(empty)
         {
-            _lyrics.Padding=new Thickness(12,24,8,24);
-            _lyricsHost.SetFocusSpan(double.NaN,double.NaN);
-            var welcome=Ui.Text("暂无正在播放的音乐",22);welcome.TextAlignment=TextAlignment.Center;
-            _lyrics.Children.Add(welcome);return;
-        }
-        if(app.Lines.Count==0)
-        {
-            var video=app.Track.Kind==PlaybackKind.Video||app.Track.BrowserSite==BrowserMediaSite.Video;
-            var missing=string.IsNullOrWhiteSpace(app.LyricsStatus)||app.LyricsStatus.StartsWith("暂无歌词",StringComparison.Ordinal)
-                ||app.LyricsStatus.StartsWith("未找到",StringComparison.Ordinal);
-            var message=video?"视频播放中":app.LyricsStatus.StartsWith("纯音乐",StringComparison.Ordinal)?"纯音乐":
-                app.LyricsMatching&&missing?"正在查找歌词…":missing?"未找到歌词":app.LyricsStatus;
-            var empty=Ui.Text(message,22,.85);
-            empty.TextAlignment=TextAlignment.Center;empty.Margin=new Thickness(0,56,0,0);_lyrics.Children.Add(empty);
-            if(missing&&!video&&!app.LyricsMatching)
-            {
-                var choose=new Button{Content="选择或导入歌词",HorizontalAlignment=HorizontalAlignment.Center};
-                Ui.SoftAccentHover(choose);Ui.PressFeedback(choose);
-                choose.Click+=(_,_)=>app.OpenLyricLibrary(true,true);
-                _lyrics.Children.Add(choose);
-            }
+            _lyricsMessage.ChangeView(null,0,null,true);
+            Ui.RevealContent(_lyricsMessage,hadMessage&&!app.LyricsMatching);
             return;
         }
         var cues=TimedLyrics.Cues(app.Lines).ToDictionary(c=>c.NextIndex);
@@ -592,7 +655,7 @@ internal sealed class MusicWindow:SurfaceWindow
         {
             var hadFocus=_active!=-2;
             _active=index;_needsCenter=true;
-            ApplyLyricFocus(index,timed,cue!=null,hadFocus&&a.Prefs.Animations&&Ui.SystemAnimationsEnabled);
+            ApplyLyricFocus(index,timed,cue!=null,hadFocus&&Ui.MotionEnabled);
         }
         FrameworkElement? focus=cue;
         if(focus==null&&index>=0&&index<_lineViews.Count)focus=_lineViews[index];

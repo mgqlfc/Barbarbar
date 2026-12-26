@@ -20,6 +20,8 @@ internal sealed partial class SettingsWindow:SurfaceWindow
     private Button? _diagnosticButton;
     private string? _diagnosticMessage,_weatherProxyDraft;
     private Action? _syncLocationSetting;
+    private Button? _updateWeather;
+    private TextBlock? _weatherReport;
     private CancellationTokenSource? _weatherHealthRequest;
     private readonly StackPanel _page=Ui.Stack(16),_nav=Ui.Stack(4);
     private readonly List<Button> _navButtons=[];
@@ -192,10 +194,15 @@ internal sealed partial class SettingsWindow:SurfaceWindow
                 MinHeight=28,HorizontalAlignment=HorizontalAlignment.Stretch,BorderThickness=new Thickness(0),CornerRadius=new CornerRadius(14)};
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,$"{title} · {labels[i]}");
             Ui.SelectionState(button,i==selected);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(button,i==selected?"已选中":"");
             Ui.PressFeedback(button);
             button.Click+=(_,_)=>
             {
-                foreach(var b in buttons)Ui.SelectionState(b,b==button);
+                foreach(var b in buttons)
+                {
+                    Ui.SelectionState(b,b==button);
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(b,b==button?"已选中":"");
+                }
                 action(index);RefreshDependencies();App.Instance.Save();
             };
             buttons.Add(button);Grid.SetColumn(button,i);row.Children.Add(button);
@@ -250,9 +257,11 @@ internal sealed partial class SettingsWindow:SurfaceWindow
         _diagnosticStatus=null;
         _taskbarReadout=null;
         _diagnosticButton=null;
+        _weatherReport=null;_updateWeather=null;
         _pluginRows.Clear();
         _pluginOwner=null;
         var navigationChanged=_selected!=page;
+        var previousTab=_activeSettingsTab;
         var headerChanged=_headerPage!=page;
         try
         {
@@ -368,7 +377,11 @@ internal sealed partial class SettingsWindow:SurfaceWindow
                     {
                         Dropdown("更新间隔",RefreshOptions,Math.Max(0,Array.IndexOf(new[]{10,20,30,60},p.WeatherRefreshMinutes)),
                             i=>p.WeatherRefreshMinutes=new[]{10,20,30,60}[i]);
-                        Action("立即更新天气",()=>_=a.RefreshWeather());
+                        _updateWeather=SettingsButton("立即更新天气");
+                        _weatherReport=Ui.StatusText("",12);
+                        _updateWeather.Click+=async(_,_)=>await a.RefreshWeather();
+                        _page.Children.Add(SettingsTwoColumnRow(_weatherReport,_updateWeather));
+                        UpdateWeatherStatus();
                     });
                     break;
             }
@@ -393,19 +406,37 @@ internal sealed partial class SettingsWindow:SurfaceWindow
                 SettingsGroup("胶囊与浮窗",()=>
                 {
                     Toggle("胶囊两行歌词","播放时显示原文和译文或下一句",p.CompactLyrics,v=>p.CompactLyrics=v);
-                    FrameworkElement? hdrRow=null;
+                    FrameworkElement? hdrRow=null,brightnessRow=null;
+                    void ShowHdrOptions(bool animate)
+                    {
+                        void Show(FrameworkElement? row,bool enabled)
+                        {
+                            if(row==null)return;
+                            var wasHidden=row.Visibility==Visibility.Collapsed;
+                            row.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
+                            if(enabled&&wasHidden&&animate)Ui.RevealContent(row,true);
+                        }
+                        Show(hdrRow,p.KaraokeHighlight);
+                        Show(brightnessRow,p.KaraokeHighlight&&p.HdrLyricHighlights);
+                    }
                     Toggle("卡拉 OK 逐字高亮","胶囊和展开页跟着歌声逐字点亮，没有逐字时间时整句点亮。",p.KaraokeHighlight,v=>
                     {
                         p.KaraokeHighlight=v;
-                        if(hdrRow!=null)hdrRow.Visibility=v?Visibility.Visible:Visibility.Collapsed;
+                        ShowHdrOptions(true);
                         a.MusicWindow.InvalidateLyrics();
                     });
-                    Toggle("HDR 歌词高亮","深色模式下，HDR 屏幕会进一步提亮唱到的歌词。需在 Windows 中开启 HDR。",p.HdrLyricHighlights,
-                        v=>p.HdrLyricHighlights=v,()=>p.KaraokeHighlight);
+                    Toggle("HDR 歌词高亮","开启 Windows HDR 后，在深色模式下生效。\n亮度以 SDR 白色为准，最高不超过屏幕峰值。",
+                        p.HdrLyricHighlights,v=>{p.HdrLyricHighlights=v;ShowHdrOptions(true);},()=>p.KaraokeHighlight);
                     hdrRow=(FrameworkElement)_page.Children[^1];
                     hdrRow.Tag=CollapsibleSetting;
                     hdrRow.Margin=new Thickness(18,0,0,0);
-                    hdrRow.Visibility=p.KaraokeHighlight?Visibility.Visible:Visibility.Collapsed;
+                    Choice("HDR 歌词亮度",["低亮 1.3×","高亮 1.6×"],p.HdrLyricBrightness==LyricHdrPolicy.Low?0:1,
+                        i=>p.HdrLyricBrightness=i==0?LyricHdrPolicy.Low:LyricHdrPolicy.High);
+                    brightnessRow=(FrameworkElement)_page.Children[^1];
+                    brightnessRow.Tag=CollapsibleSetting;
+                    brightnessRow.Margin=new Thickness(18,0,0,0);
+                    _dependencies.Add((brightnessRow,()=>p.KaraokeHighlight&&p.HdrLyricHighlights));
+                    ShowHdrOptions(false);
                     Range("歌词字号",p.LyricsFontSize,18,36,1,v=>{p.LyricsFontSize=(int)Math.Round(v);a.MusicWindow.InvalidateLyrics();});
                 });
                 Action("歌词管理",()=>a.OpenLyricLibrary(false));
@@ -420,18 +451,23 @@ internal sealed partial class SettingsWindow:SurfaceWindow
             }
             break;
         case "插件":
-            _pluginOwner=Ui.Text("",16);
-            _page.Children.Add(_pluginOwner);
-            Action("恢复内置界面",()=>{a.RestoreBuiltinRenderer();UpdatePluginStatus();},()=>a.RendererLeases.Current!=null);
-            Action("刷新列表",()=>Render("插件"));
-            RefreshPluginStatus(force:true);
-            var plugins=Ui.Stack(10);plugins.Children.Add(Ui.Text("正在读取插件…",13,.72));_page.Children.Add(plugins);
-            _=ReadPlugins(plugins,_pageRevision);
-            var folderStatus=Ui.Text("",12,.8);
-            folderStatus.Visibility=Visibility.Collapsed;
-            Action("打开前端扩展目录",()=>_=OpenPluginFolder(Path.Combine(Preferences.DataPath,"frontends"),"前端扩展",folderStatus));
-            Action("打开旧版插件目录",()=>_=OpenPluginFolder(PluginCatalog.DirectoryPath,"旧版插件",folderStatus));
-            _page.Children.Add(folderStatus);
+            SettingsGroup(null,()=>
+            {
+                _pluginOwner=Ui.StatusText("",14);
+                _pluginOwner.Opacity=1;
+                _pluginOwner.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+                _pluginOwner.VerticalAlignment=VerticalAlignment.Center;
+                var restore=SettingsButton("恢复内置界面");
+                _dependencies.Add((restore,()=>a.RendererLeases.Current!=null));
+                restore.Click+=(_,_)=>{a.RestoreBuiltinRenderer();UpdatePluginStatus();};
+                _page.Children.Add(SettingsTwoColumnRow(_pluginOwner,restore));
+            });
+            SettingsGroup("已安装的插件",AddPluginList);
+            SettingsGroup("插件目录",()=>
+            {
+                AddPluginFolder("前端扩展",Path.Combine(Preferences.DataPath,"frontends"));
+                AddPluginFolder("旧版插件",PluginCatalog.DirectoryPath);
+            });
             break;
         case "关于":
             AddSettingsAbout(a);
@@ -441,6 +477,9 @@ internal sealed partial class SettingsWindow:SurfaceWindow
         RefreshDependencies();
         _renderedPreferences=JsonSerializer.Deserialize<Preferences>(JsonSerializer.Serialize(p));
         if(IsOpen&&navigationChanged)FocusSelectedNavigation();
+        var tabChanged=previousTab!=_activeSettingsTab;
+        Ui.RevealContent(_page,IsOpen&&(navigationChanged||tabChanged),navigationChanged?0:_activeSettingsTab-previousTab);
+        if(headerChanged)Ui.RevealContent(_settingsHeader,IsOpen&&_settingsHeader.Visibility==Visibility.Visible);
         }finally{
             // WinUI can dispatch initialization ValueChanged/Toggled callbacks
             // after construction. Drain normal work before accepting edits.
@@ -524,34 +563,110 @@ internal sealed partial class SettingsWindow:SurfaceWindow
         }
         if(!App.Instance.Exiting)UpdatePluginStatus();
     }
-    private async Task ReadPlugins(StackPanel host,int revision)
+    internal void UpdateWeatherStatus()
+    {
+        if(_weatherReport==null||_updateWeather==null)return;
+        var app=App.Instance;
+        _updateWeather.IsEnabled=app.Prefs.City!=null&&!app.WeatherUpdating;
+        var message=app.Prefs.City is {} city?$"{city.Name} · {WeatherHeaderText.Status(app.WeatherStatus)}":"请先在「城市」中选择城市";
+        if(_weatherReport.Text!=message)_weatherReport.Text=message;
+    }
+
+    private void AddPluginList()
+    {
+        var button=SettingsButton("刷新列表");
+        var status=Ui.StatusText("",13);
+        status.VerticalAlignment=VerticalAlignment.Center;
+        var host=Ui.Stack(10);
+        host.Tag=CollapsibleSetting;
+        var revision=_pageRevision;
+        _page.Children.Add(SettingsTwoColumnRow(status,button));
+        _page.Children.Add(host);
+        RefreshPluginStatus(force:true);
+        async Task Refresh(bool initial)
+        {
+            if(!button.IsEnabled||_pageRevision!=revision)return;
+            var restoreFocus=Ui.SuspendButtons(button);
+            status.Text=initial?"正在读取插件…":"正在刷新插件…";
+            if(initial&&!AccessibilityMode.HighContrast)host.Children.Add(Ui.PlaceholderLines(160,104));
+            try
+            {
+                var updated=await ReadPlugins(host,revision);
+                if(_pageRevision!=revision||App.Instance.Exiting)return;
+                if(!updated&&initial)host.Children.Clear();
+                var count=host.Children.Count;
+                host.Visibility=count>0?Visibility.Visible:Visibility.Collapsed;
+                var summary=count==0?"尚未添加其他插件":$"共 {count} 个插件";
+                status.Text=updated?(initial?summary:"列表已更新 · "+summary):
+                    count==0?"暂时无法读取插件，请刷新列表重试":"刷新失败，保留上次的列表。请稍后重试。";
+                if(updated&&!initial&&count>0)Ui.RevealContent(host,true);
+            }
+            finally
+            {
+                if(revision==_pageRevision&&!App.Instance.Exiting)
+                {
+                    button.IsEnabled=true;
+                    if(IsOpen)restoreFocus();
+                }
+            }
+        }
+        button.Click+=async(_,_)=>await Refresh(false);
+        _=Refresh(true);
+    }
+
+    private async Task<bool> ReadPlugins(StackPanel host,int revision)
     {
         bool Current()=>revision==_pageRevision&&!App.Instance.Exiting;
         try
         {
-            var (frontends,plugins)=await Task.Run(()=>(ExternalFrontendCatalog.Scan(),PluginCatalog.Scan()));
-            if(!Current())return;
-            host.Children.Clear();
+            var (frontends,plugins)=await Task.Run(()=>(ExternalFrontendCatalog.Scan(ExternalFrontendCatalog.Roots,requireComplete:true),PluginCatalog.Scan()));
+            if(!Current())return false;
+            var rows=new List<UIElement>();
+            var actions=new List<(string,Button,TextBlock)>();
             foreach(var frontend in frontends)
             {
-                host.Children.Add(Ui.Text(string.IsNullOrWhiteSpace(frontend.Version)?frontend.Name:$"{frontend.Name} · {frontend.Version}",15));
-                if(frontend.Error!=null){host.Children.Add(Ui.Text(frontend.Error,12,.7));continue;}
+                var details=Ui.Stack(4);details.VerticalAlignment=VerticalAlignment.Center;
+                var title=Ui.Text(string.IsNullOrWhiteSpace(frontend.Version)?frontend.Name:$"{frontend.Name} · {frontend.Version}",14);
+                title.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+                details.Children.Add(title);
+                if(frontend.Error!=null){details.Children.Add(Ui.StatusText(frontend.Error,12));rows.Add(details);continue;}
                 var action=SettingsButton("打开界面");
-                var status=Ui.Text("",12,.8);
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(status,Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
-                _pluginRows.Add((frontend.Id,action,status));
+                var status=Ui.StatusText("",12);
+                details.Children.Add(status);
+                actions.Add((frontend.Id,action,status));
                 action.Click+=async(_,_)=>{if(Current()&&IsOpen)await LaunchPlugin(frontend.Id);};
-                host.Children.Add(action);host.Children.Add(status);
+                rows.Add(SettingsTwoColumnRow(details,action));
             }
+            foreach(var (manifest,_,error) in plugins)rows.Add(Ui.Text(error??$"{manifest!.Name} · {manifest.Version}",14));
+            _pluginRows.Clear();_pluginRows.AddRange(actions);
+            host.Children.Clear();
+            foreach(var item in rows)host.Children.Add(item);
             RefreshPluginStatus(force:true);
-            foreach(var (manifest,_,error) in plugins)host.Children.Add(Ui.Text(error??$"{manifest!.Name} · {manifest.Version}",14));
-            if(plugins.Count==0&&frontends.Count==0)host.Children.Add(Ui.Text("尚未添加其他插件",16));
+            return true;
         }
         catch(Exception ex)
         {
             App.Log("plugin-list",ex);
-            if(Current()){host.Children.Clear();host.Children.Add(Ui.Text("暂时无法读取插件，请刷新列表。",12,.8));}
+            return false;
         }
+    }
+    private void AddPluginFolder(string label,string target)
+    {
+        var details=Ui.Stack(4);details.VerticalAlignment=VerticalAlignment.Center;
+        var name=Ui.Text(label,14);
+        name.FontWeight=Microsoft.UI.Text.FontWeights.SemiBold;
+        var status=Ui.StatusText("",12);status.Visibility=Visibility.Collapsed;
+        details.Children.Add(name);details.Children.Add(status);
+        var open=SettingsButton("打开目录");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(open,$"打开{label}目录");
+        open.Click+=async(_,_)=>
+        {
+            if(!open.IsEnabled)return;
+            var restore=Ui.SuspendButtons(open);
+            try{await OpenPluginFolder(target,label,status);}
+            finally{open.IsEnabled=true;if(IsOpen)restore();}
+        };
+        _page.Children.Add(SettingsTwoColumnRow(details,open));
     }
     private static async Task OpenPluginFolder(string target,string label,TextBlock status)
     {
@@ -630,10 +745,16 @@ internal sealed partial class SettingsWindow:SurfaceWindow
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(input,"天气服务地址");group.Children.Add(input);
         AttachSettingsEscape(input);
         string ProxyHint()=>_weatherProxyDraft!=null?"未保存 · 连接成功后将替换当前地址。":"连接成功后保存服务地址。";
-        var status=Ui.Text(ProxyHint(),11,.7);
-        input.TextChanged+=(_,_)=>{_weatherProxyDraft=input.Text==app.Prefs.WeatherProxyUrl?null:input.Text;if(_weatherHealthRequest==null)status.Text=ProxyHint();};
-        var apply=SettingsButton("保存并连接");var reset=SettingsButton("恢复默认");
+        var status=Ui.StatusText(ProxyHint(),12);
         var page=_pageRevision;
+        input.TextChanged+=(_,_)=>
+        {
+            if(page!=_pageRevision||_weatherHealthRequest!=null)return;
+            var draft=input.Text==app.Prefs.WeatherProxyUrl?null:input.Text;
+            if(_weatherProxyDraft==draft)return;
+            _weatherProxyDraft=draft;status.Text=ProxyHint();
+        };
+        var apply=SettingsButton("保存并连接");var reset=SettingsButton("恢复默认");
         async Task Connect(string? url)
         {
             if(page!=_pageRevision||!IsOpen||_weatherHealthRequest!=null)return;
@@ -643,13 +764,15 @@ internal sealed partial class SettingsWindow:SurfaceWindow
             var visibility=VisibilityRevision;
             var previous=app.Prefs.WeatherProxyUrl;
             bool Current()=>ReferenceEquals(_weatherHealthRequest,request)&&page==_pageRevision&&visibility==VisibilityRevision&&IsOpen&&!app.Exiting;
+            var restoreFocus=Ui.SuspendButtons(apply,reset);
             try
             {
-                input.IsEnabled=apply.IsEnabled=reset.IsEnabled=false;
+                input.IsEnabled=false;
                 status.Text="正在检查服务…";
                 using var response=await WeatherService.Http.GetAsync(url+"healthz",System.Net.Http.HttpCompletionOption.ResponseHeadersRead,request.Token);
                 var ready=await WeatherProxyHealth.IsConfigured(response,request.Token);
-                if(!Current()||request.IsCancellationRequested)return;
+                if(!Current())return;
+                request.Token.ThrowIfCancellationRequested();
                 if(!ready){status.Text="服务暂未配置天气，仍使用原地址。";return;}
                 if(app.Prefs.WeatherProxyUrl!=previous){status.Text="服务地址已改变，请重新连接。";return;}
                 app.Prefs.WeatherProxyUrl=url;
@@ -677,13 +800,14 @@ internal sealed partial class SettingsWindow:SurfaceWindow
                         status.Text=_weatherProxyDraft!=null?"未保存 · 请重新连接以保存地址。":"连接已中断 · 仍使用原地址。";
                     }
                     input.IsEnabled=apply.IsEnabled=reset.IsEnabled=true;
+                    if(Current())restoreFocus();
                 }
                 if(ReferenceEquals(_weatherHealthRequest,request))_weatherHealthRequest=null;
                 RefreshDependencies();
             }
         }
         apply.Click+=async(_,_)=>await Connect(WeatherProxyAddress.Normalize(input.Text));
-        reset.Click+=async(_,_)=>{var draft=input.Text;input.Text=WeatherProxyAddress.Default;await Connect(WeatherProxyAddress.Default);if(app.Prefs.WeatherProxyUrl!=WeatherProxyAddress.Default){input.Text=draft;_weatherProxyDraft=draft;}};
+        reset.Click+=async(_,_)=>await Connect(WeatherProxyAddress.Default);
         var actions=Ui.Row(8);actions.Children.Add(apply);actions.Children.Add(reset);group.Children.Add(actions);group.Children.Add(status);_dependencies.Add((group,()=>app.Prefs.WeatherProvider!="Public"&&_weatherHealthRequest==null));_page.Children.Add(group);
     }
 
@@ -691,6 +815,7 @@ internal sealed partial class SettingsWindow:SurfaceWindow
     {
         RefreshDependencies();
         _syncLocationSetting?.Invoke();
+        UpdateWeatherStatus();
         UpdateTaskbarLayoutStatus();
         RefreshIndependentPreview();
     }

@@ -35,7 +35,7 @@ internal sealed class AnimatedReveal:Grid
         _content.Measure(new Size(ActualWidth>0?ActualWidth:_fallbackWidth,double.PositiveInfinity));
         var full=_content.DesiredSize.Height;_content.Height=full;
         TargetHeight=expanded?full:0;
-        animate&=IsLoaded&&Ui.SystemAnimationsEnabled;
+        animate&=IsLoaded&&Ui.MotionEnabled;
         if(changed)Ui.Fade(_content,expanded?1:0,animate,expanded?.2:.14);
         if(!animate||Math.Abs(TargetHeight-_from)<.1){Finish();LayoutFrame?.Invoke();return;}
         _frames=0;_maxWork=0;_duration=expanded?280:220;_started=Stopwatch.GetTimestamp();

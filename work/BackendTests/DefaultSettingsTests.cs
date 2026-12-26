@@ -14,9 +14,10 @@ internal static class DefaultSettingsTests
             Check(fresh.Theme=="System"&&fresh.AutoLocateCity&&fresh.AutoStart&&fresh.Animations&&fresh.CoverGlow&&fresh.Spectrum&&fresh.AutoLyrics,"A fresh profile receives the captured feature switches");
             Check(fresh.FontFamily==null&&fresh.ChineseFontFamily==null&&fresh.WesternFontFamily==null&&fresh.WeatherRefreshMinutes==20&&fresh.MusicWidth==238&&!fresh.Fahrenheit&&!fresh.WindMetersPerSecond,"Bundled font selection, weather interval and units match the capture");
             Check(fresh.KaraokeHighlight&&!fresh.HdrLyricHighlights,"Word highlight defaults on, HDR defaults off");
-            fresh.KaraokeHighlight=false;fresh.HdrLyricHighlights=true;fresh.Save();
+            Check(fresh.HdrLyricBrightness==LyricHdrPolicy.High,"A fresh profile defaults to high intensity without enabling HDR");
+            fresh.KaraokeHighlight=false;fresh.HdrLyricHighlights=true;fresh.HdrLyricBrightness=LyricHdrPolicy.Low;fresh.Save();
             var lyricOptions=Preferences.Load();
-            Check(!lyricOptions.KaraokeHighlight&&lyricOptions.HdrLyricHighlights,"Turning off karaoke preserves the saved HDR preference");
+            Check(!lyricOptions.KaraokeHighlight&&lyricOptions.HdrLyricHighlights&&lyricOptions.HdrLyricBrightness==LyricHdrPolicy.Low,"Turning off karaoke preserves the saved HDR preference and low intensity");
             Check(!FrontendPortContract.LyricPolicyChanged(new Preferences(),lyricOptions),"Lyric lighting does not change source selection");
             var privateFields=new[]{"City","Favorites","LyricsOffsets","EnabledPlugins","ApiKey","Token","Password"};
             Check(PreferenceDefaults.Manifest.EnumerateObject().Count()==28&&fresh.TaskbarPosition=="Right"&&!PreferenceDefaults.Manifest.EnumerateObject().Any(p=>privateFields.Contains(p.Name))&&fresh.City==null&&fresh.Favorites.Count==0&&fresh.LyricsOffsets.Count==0&&fresh.EnabledPlugins.Count==0,"The shipping manifest excludes location, song adjustments, credentials and local plugin state");
@@ -37,8 +38,28 @@ internal static class DefaultSettingsTests
             Check(introClock.IntroProgress(4,1,60)==.5&&introClock.IntroProgress(8,1,60)==null&&
                 introClock.IntroProgress(1,7,60)==null,"Title progress respects offsets and stops at vocals or a brief intro");
             Check(partial.KaraokeHighlight&&!partial.HdrLyricHighlights,"Existing profiles retain SDR karaoke");
-            Check(LyricHdrPolicy.White(true,true,false,true,200,1000)==3.5f&&
-                LyricHdrPolicy.White(true,true,false,true,200,240)==3f,"HDR ink targets 1.4 times SDR paper white up to panel peak");
+            Check(partial.HdrLyricBrightness==LyricHdrPolicy.High,"Legacy settings without an HDR level default to high");
+            var previous=JsonSerializer.Deserialize<Preferences>("""{"KaraokeHighlight":true,"HdrLyricHighlights":true}""")!;
+            previous.Normalize();
+            Check(previous.HdrLyricHighlights&&previous.HdrLyricBrightness==LyricHdrPolicy.High,"Existing HDR users keep the switch and get the default high level");
+            previous.HdrLyricBrightness=" unknown ";previous.Normalize();
+            Check(previous.HdrLyricBrightness==LyricHdrPolicy.High,"Invalid HDR levels normalize to high");
+            previous.HdrLyricBrightness=" low ";previous.Normalize();
+            Check(previous.HdrLyricBrightness==LyricHdrPolicy.Low,"Saved low level survives normalization");
+            Check(LyricHdrPolicy.White(true,true,false,true,200,1000)==4f&&
+                LyricHdrPolicy.White(true,true,false,true,200,1000,LyricHdrPolicy.High)==4f&&
+                LyricHdrPolicy.White(true,true,false,true,200,1000,LyricHdrPolicy.Low)==3.25f,
+                "HDR ink targets high 1.6 times or low 1.3 times SDR paper white");
+            Check(LyricHdrPolicy.White(true,true,false,true,200,240,LyricHdrPolicy.High)==3f&&
+                LyricHdrPolicy.White(true,true,false,true,200,240,LyricHdrPolicy.Low)==3f&&
+                LyricHdrPolicy.White(true,true,false,true,200,280,LyricHdrPolicy.High)==3.5f&&
+                LyricHdrPolicy.White(true,true,false,true,200,280,LyricHdrPolicy.Low)==3.25f,
+                "Both HDR levels respect the monitor peak without overdriving the low setting");
+            Check(LyricHdrPolicy.White(true,true,false,true,8000,15000,LyricHdrPolicy.Low)==125f&&
+                LyricHdrPolicy.White(true,true,false,true,10000,15000)==0&&
+                LyricHdrPolicy.White(true,true,false,true,240,240,LyricHdrPolicy.Low)==0&&
+                LyricHdrPolicy.White(true,true,false,false,200,1000,LyricHdrPolicy.Low)==0,
+                "HDR limits stay safe for invalid paper white, insufficient headroom and SDR");
             Check(LyricHdrPolicy.White(false,true,false,true,200,1000)==0&&
                 LyricHdrPolicy.White(true,false,false,true,200,1000)==0&&LyricHdrPolicy.White(true,true,true,true,200,1000)==0&&
                 LyricHdrPolicy.White(true,true,false,false,200,1000)==0,"Disabled, light theme, high contrast and SDR cannot request HDR");

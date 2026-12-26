@@ -315,6 +315,15 @@ public partial class App
             typeof(WeatherWindow).GetField("_centerToggleHovered",flags)!.SetValue(WeatherWindow,false);
             Invoke(WeatherWindow,"UpdateCenterToggle",false,false);
             await App.CaptureInspectionImage(WeatherWindow.Root,Path.Combine(Preferences.DataPath,"weather-return.png"));
+            var corner=backButton.TransformToVisual(WeatherWindow.Root).TransformPoint(new(0,0));
+            var topLeft=backButton.TransformToVisual(scroller).TransformPoint(new(0,0));
+            var stationary=ReferenceEquals(VisualTreeHelper.GetParent(backButton),WeatherWindow.Body);
+            scroller.ChangeView(null,scroller.ScrollableHeight,null,true);
+            await Task.Delay(180);
+            var afterScroll=backButton.TransformToVisual(WeatherWindow.Root).TransformPoint(new(0,0));
+            Record("Scrolling moves the details underneath the original floating return target",
+                stationary&&corner==afterScroll&&topLeft.Y<scroller.ActualHeight&&scroller.VerticalOffset>30,
+                new{corner.X,corner.Y,afterX=afterScroll.X,afterY=afterScroll.Y,scroller.VerticalOffset});
             var resting=Math.Abs(backIcon.Opacity-.64)<.001&&Math.Abs(backText.Opacity-.64)<.001;
             typeof(WeatherWindow).GetField("_centerToggleHovered",flags)!.SetValue(WeatherWindow,true);
             Invoke(WeatherWindow,"UpdateCenterToggle",false,false);

@@ -9,7 +9,7 @@ using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 
 namespace LumiBar;
-internal static class Ui
+internal static partial class Ui
 {
     private static readonly Windows.UI.ViewManagement.UISettings SystemUi=new();
     internal static bool SystemAnimationsEnabled=>SystemUi.AnimationsEnabled;
@@ -105,7 +105,7 @@ internal static class Ui
     public static void Fade(UIElement element,double opacity,bool animate=true,double seconds=.3)
     {
         var visual=ElementCompositionPreview.GetElementVisual(element);
-        if(!animate){visual.StopAnimation("Opacity");visual.Opacity=(float)opacity;return;}
+        if(!animate||!MotionEnabled){visual.StopAnimation("Opacity");visual.Opacity=(float)opacity;return;}
         var anim=visual.Compositor.CreateScalarKeyFrameAnimation();anim.InsertKeyFrame(1,(float)opacity);anim.Duration=TimeSpan.FromSeconds(seconds);visual.StartAnimation("Opacity",anim);
     }
     public static void Enter(UIElement element,bool animate,bool fromPreview=false)
@@ -117,7 +117,7 @@ internal static class Ui
         var v=ElementCompositionPreview.GetElementVisual(element);
         v.StopAnimation("Scale");v.Scale=Vector3.One;
         v.Opacity=1;
-        if(!animate){v.StopAnimation("Opacity");v.StopAnimation("Translation");v.Opacity=1;v.Properties.InsertVector3("Translation",Vector3.Zero);return;}
+        if(!animate||!MotionEnabled){v.StopAnimation("Opacity");v.StopAnimation("Translation");v.Opacity=1;v.Properties.InsertVector3("Translation",Vector3.Zero);return;}
         var c=v.Compositor;var ease=c.CreateCubicBezierEasingFunction(new Vector2(.16f,1),new Vector2(.3f,1));
         var fade=c.CreateScalarKeyFrameAnimation();fade.InsertKeyFrame(0,fromPreview?.48f:.15f);fade.InsertKeyFrame(1,1,ease);
         fade.Duration=TimeSpan.FromMilliseconds(fromPreview?220:300);v.StartAnimation("Opacity",fade);
@@ -156,7 +156,7 @@ internal static class Ui
     internal static void ApplyPress(ButtonBase button,bool pressed)
     {
         if(!button.IsLoaded)return;
-        if(button.IsEnabled&&!AccessibilityMode.HighContrast&&App.Instance.Prefs.Animations&&SystemAnimationsEnabled)
+        if(button.IsEnabled&&MotionEnabled)
             Scale(button,pressed ? .97f : 1);
         else
         {

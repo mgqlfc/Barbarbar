@@ -57,6 +57,15 @@ internal static class IpcStorageRegression
             found.Single(item=>item.Id=="malformed").Error=="插件清单的 JSON 格式有误。"&&
             found.Where(item=>item.Error==null).Select(item=>item.Id).ToHashSet().SetEquals(["installed","local"]),
             "Oversized, malformed and invalid-protocol frontend manifests keep per-entry errors without blocking normal entries");
+        var optional=Path.Combine(root,"missing-extensions");
+        check(ExternalFrontendCatalog.Scan([optional],requireComplete:true).Count==0,
+            "An optional extension directory can be absent on first use");
+        File.WriteAllText(optional,"not a directory");
+        var blocked=false;
+        try{ExternalFrontendCatalog.Scan([optional],requireComplete:true);}
+        catch(IOException){blocked=true;}
+        check(blocked&&ExternalFrontendCatalog.Scan([optional]).Count==0,
+            "A failed settings scan is distinct from an empty directory without changing normal plugin discovery");
     }
 
     private static void CheckLibrary(string root,Action<bool,string> check)
@@ -72,11 +81,16 @@ internal static class IpcStorageRegression
         var blocked=false;
         using(var exclusive=File.Open(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None))
         {
+            var snapshot=reload.ReadSnapshot();
+            check(!snapshot.Complete&&snapshot.Entries is [{Key:"healthy"}],
+                "Partial lyric scans keep available songs and do not qualify for artwork pruning");
             try{reload.Observe(entry.Key,entry.Title,entry.Artist,entry.Album,entry.Player,entry.Duration);}
             catch(IOException){blocked=true;}
             check(blocked&&reload.List().All(item=>item.Key!=entry.Key)&&reload.List().Any(item=>item.Key=="healthy"),
                 "A locked lyric record is skipped without blocking unrelated library entries or being overwritten");
         }
+        var recovered=reload.ReadSnapshot(retry:true);
+        check(recovered.Complete&&recovered.Entries.Length==2,"Retrying a lyric scan clears its warning after unlocking");
         check(File.ReadAllBytes(path).SequenceEqual(expected)&&reload.List().Any(item=>item.Key==entry.Key&&item is {Locked:true,HasLyrics:true}),
             "Releasing a temporary read lock restores the original lyric record and its lock flag");
         var malformed=Path.Combine(folder,LyricLibraryStore.FileToken("malformed")+".json");
@@ -87,6 +101,18 @@ internal static class IpcStorageRegression
         catch(LyricLibraryCorruptException){blocked=true;}
         check(blocked&&File.ReadAllText(malformed)==damaged&&new LyricLibraryStore(folder).List().All(item=>item.Key!="malformed"),
             "Automatic observations preserve malformed lyric files in place for recovery");
+        var reopen=new LyricLibraryStore(folder);
+        check(!reopen.ReadSnapshot().Complete&&!reopen.ReadSnapshot().Complete,"Cached damaged records keep a visible partial-read warning");
+        File.Move(malformed,malformed+".recovery");
+        check(reopen.ReadSnapshot(retry:true).Complete,"Explicit retry rechecks the directory after damaged records are moved aside");
+        var mismatch=Path.Combine(folder,LyricLibraryStore.FileToken("mismatched")+".json");
+        File.Copy(path,mismatch);
+        var broken=new LyricLibraryStore(folder);
+        var partial=broken.ReadSnapshot();
+        check(!partial.Complete&&partial.Entries.Length==2&&partial.Entries.Select(item=>item.Key).ToHashSet().SetEquals([entry.Key,"healthy"])&&
+            File.ReadAllBytes(path).SequenceEqual(expected)&&File.ReadAllBytes(mismatch).SequenceEqual(expected),"A valid record under the wrong track key blocks pruning and preserves both files");
+        File.Move(mismatch,mismatch+".recovery");
+        check(broken.ReadSnapshot(retry:true).Complete,"Recovery after moving a mismatched record clears its read warning");
     }
 
     private static async Task CheckAtomicWrites(string root,Action<bool,string> check)

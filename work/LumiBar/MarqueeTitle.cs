@@ -27,6 +27,7 @@ internal sealed class MarqueeTitle : Grid
     private Canvas? _sungGlyphs;
     private LyricHdrLayer? _hdr;
     internal bool HdrVisible=>_hdr?.Visible==true;
+    internal float InspectionHdrPeak=>_hdr?.InspectionPeak??0;
 
     private bool _singing;
     private SurfaceWindow? _hdrWindow;

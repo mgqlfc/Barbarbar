@@ -45,6 +45,7 @@ internal sealed class Preferences
     public bool AutoWordLyrics {get;set;}=PreferenceDefaults.Get(nameof(AutoWordLyrics),true);
     public bool KaraokeHighlight {get;set;}=true;
     public bool HdrLyricHighlights {get;set;}
+    public string HdrLyricBrightness {get;set;}=LyricHdrPolicy.High;
     public bool CompactLyrics {get;set;} // Keep the established disk and IPC key for the capsule toggle.
     // Retained for older settings clients. The built-in capsule owns pause, type and color behavior.
     public bool HideCompactWhenPaused {get;set;}
@@ -98,6 +99,8 @@ internal sealed class Preferences
         EnabledPlugins=(EnabledPlugins??[]).Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal).Take(50).ToList();
         if(Theme is not ("System" or "Light" or "Dark"))Theme=PreferenceDefaults.Get(nameof(Theme),"System");
         if(TaskbarPosition is not ("Right" or "Left"))TaskbarPosition=string.Equals(TaskbarPosition?.Trim(),"Left",StringComparison.OrdinalIgnoreCase)?"Left":PreferenceDefaults.Get(nameof(TaskbarPosition),"Right");
+        HdrLyricBrightness=string.Equals(HdrLyricBrightness?.Trim(),LyricHdrPolicy.Low,StringComparison.OrdinalIgnoreCase)
+            ?LyricHdrPolicy.Low:LyricHdrPolicy.High;
         AccentColor=AccentPalettes.Normalize(AccentColor);
         FontFamily=FontFamily?.Trim();if(string.IsNullOrEmpty(FontFamily)||FontFamily.Length>128||FontFamily.Any(char.IsControl)||FontFamily.IndexOfAny([':', '/', '\\'])>=0)FontFamily=null;
         static string? CleanFont(string? name){name=name?.Trim();return string.IsNullOrEmpty(name)||name.Length>128||name.Any(char.IsControl)||name.IndexOfAny([':', '/', '\\'])>=0?null:name;}
