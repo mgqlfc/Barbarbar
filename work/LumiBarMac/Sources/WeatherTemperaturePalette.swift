@@ -6,8 +6,11 @@ enum WeatherTemperaturePalette {
     private static let samples: [SIMD3<Double>] = [
         0x4799FF, 0x6B97FD, 0x8596F9, 0x9995F2, 0xAA96EA,
         0xD58ED6, 0xF48BB1, 0xFF9585, 0xFFA54F
-    ].map { rgb in
-        SIMD3(Double((rgb >> 16) & 255), Double((rgb >> 8) & 255), Double(rgb & 255)) / 255
+    ].map { (rgb: Int) -> SIMD3<Double> in
+        let red = Double((rgb >> 16) & 255)
+        let green = Double((rgb >> 8) & 255)
+        let blue = Double(rgb & 255)
+        return SIMD3<Double>(red, green, blue) / 255.0
     }
 
     private static let stops = samples.enumerated().map { index, sample in
