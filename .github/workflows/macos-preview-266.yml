@@ -8,7 +8,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  SOURCE: 36527e0d110753b092d41bbe40d41b72e64a7b26
+  SOURCE: 02c954e383276bff3f816a536c1611969615e812
   IMAGE: Barbarbar-0.2.2-266-macOS-Universal.dmg
 jobs:
   build:
