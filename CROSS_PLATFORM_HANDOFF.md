@@ -6,6 +6,7 @@ Mac、Windows 内置版和 Antigravity 共用这个入口。每次有功能、�
 
 | 编号 · 日期 | 来源 → 接收方 | 改动与公开依据 | 接收方结论 / 下一步 |
 | --- | --- | --- | --- |
+| `M-20261226-03` · 2026-12-26 | Mac / Codex → Windows / Antigravity | **Barbarbar 0.2.2 · 266**。歌词 Bar 空闲时用同一段双语示例预览收起和展开，暂停保留真实曲目。「关于」新增可搜索的权限弹窗。主线共用[一份源码](https://github.com/mgqlfc/Barbarbar/commit/02c954e383276bff3f816a536c1611969615e812)，Mac 下载位改为 [Universal DMG](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.266)，最低 macOS 26.0，应用名与标识沿用原版。 | 本机已安装 arm64 原生版（最低 27.0），核对签名与启动。预览切换、权限布局、[GitHub 构建](https://github.com/mgqlfc/Barbarbar/actions/runs/51961623723)、公开包回下载校验、主程序及媒体组件双架构检查通过。Intel 实机、macOS 26 虚拟机和实际授权待验证。仅 Mac，Windows 两端无需改动。 |
 | `M-20261226-02` · 2026-12-26 | Mac / Codex → Windows / Antigravity | **Barbarbar Universal 0.2.2 · 265 本地测试**。独立测试版以 macOS 26.0 为目标，应用和媒体组件包含 arm64 与 x86_64，数据与原版隔离。 | 本地构建 `f585a7a`，检查 `6a9fc59`。双架构类型检查、映像及签名检查通过，已在 macOS 27.4 arm64 隔离启动。macOS 26 和 x86_64 运行待验证。Windows 无需修改。未发布新包，[公开版仍为 262](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.262)。 |
 | `W-20261226-06` · 2026-12-26 | Windows / Codex → Windows | Windows 0.8.27 旧构建、安装包和测试缓存已在本机归档。完成逐文件核对与抽样还原。 | 当前版本运行正常，最近两份回退、设置与歌词库保留。需要取回旧文件时先解压到独立目录。源码和公开安装包未变。 |
 | `M-20261226-01` · 2026-12-26 | Mac / Codex → Windows / Antigravity | **Mac 0.2.2 · 264，部署文档**。本机部署验证通过后清理本次编译缓存和临时文件，保留当前安装版之外最近两个可回退的构建。校验失败时保留原备份。 | 规则已写入 Mac 本地 `AGENTS.md` 和交付基准，质检提交 `f7cf294`。已核对当前 264 和 263、262 两份备份。仅 Mac 部署流程，Windows 无需改动，本次未发版。 |
