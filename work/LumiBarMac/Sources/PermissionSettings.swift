@@ -66,15 +66,19 @@ struct PermissionSettings: View {
 
     private var hasPlayer: Bool { music.track?.playing == true && music.previewSpectrum == nil }
 
-    private var waitingForAudio: Bool {
-        hasPlayer && music.spectrumEnabled && music.audioError == nil && !music.spectrum.hasActiveInput
+    private var monitorsAudio: Bool {
+        hasPlayer && music.spectrumEnabled && music.audioError == nil
     }
 
     private var audioStatus: String {
         if !music.spectrumEnabled { return "频谱已关闭" }
         if !hasPlayer { return "等待播放" }
         if music.audioError != nil { return "连接失败" }
-        return music.spectrum.hasActiveInput ? "已接收音频" : "等待音频"
+        switch music.spectrum.inputStatus {
+        case .waiting: return "等待音频"
+        case .silent: return "未检测到声音"
+        case .received: return "已接收音频"
+        }
     }
 
     var body: some View {
@@ -105,10 +109,11 @@ struct PermissionSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             status.refresh()
         }
-        .task(id: waitingForAudio) {
-            while !Task.isCancelled && waitingForAudio {
+        .task(id: monitorsAudio) {
+            guard monitorsAudio else { return }
+            while !Task.isCancelled {
                 music.spectrum.refreshInputAvailability()
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .milliseconds(500))
             }
         }
     }
@@ -121,7 +126,8 @@ struct PermissionSettings: View {
             }
             Spacer(minLength: 4)
             Text(value).font(.system(size: 12)).foregroundStyle(SettingsFormInk.label)
-            if pane == .audio, hasPlayer, music.spectrumEnabled, !music.spectrum.hasActiveInput {
+            if pane == .audio, hasPlayer, music.spectrumEnabled,
+               music.audioError != nil || music.spectrum.inputStatus != .received {
                 Button("重试", action: music.restartSpectrum)
             } else if pane == .automation, music.automationError != nil {
                 Button("重试", action: music.retryAutomation)

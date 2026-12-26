@@ -4,6 +4,10 @@ import Foundation
 import Observation
 import Synchronization
 
+enum AudioInputStatus: Int, AtomicRepresentable {
+    case waiting, silent, received
+}
+
 enum AudioPlayback {
     static func object(for pid: pid_t) -> AudioObjectID? {
         var pid = pid
@@ -68,6 +72,7 @@ final class Spectrum {
     @ObservationIgnored private var callback: AudioDeviceIOProcID?
     @ObservationIgnored private var running = false
     private(set) var hasActiveInput = false
+    private(set) var inputStatus = AudioInputStatus.waiting
     @ObservationIgnored private var analyzer: Analyzer?
     @ObservationIgnored private var lastFrame = Array(repeating: 0.0, count: 24)
 
@@ -78,6 +83,7 @@ final class Spectrum {
 
     func refreshInputAvailability() {
         if !hasActiveInput, analyzer?.hasProducedFrame == true { hasActiveInput = true }
+        inputStatus = analyzer?.inputStatus ?? .waiting
     }
 
     func start(pid: pid_t, bundleID: String) -> Bool {
@@ -142,6 +148,7 @@ final class Spectrum {
         if tap != kAudioObjectUnknown { AudioHardwareDestroyProcessTap(tap) }
         running = false
         hasActiveInput = false
+        inputStatus = .waiting
         callback = nil
         device = kAudioObjectUnknown
         tap = kAudioObjectUnknown
@@ -162,18 +169,23 @@ private final class Analyzer: @unchecked Sendable {
     private let low = Atomic<UInt64>(0)
     private let mid = Atomic<UInt64>(0)
     private let high = Atomic<UInt64>(0)
-    private let producedFrame = Atomic<Bool>(false)
+    private let lastFrameTime = Atomic<UInt64>(0)
+    private let activity = Atomic<AudioInputStatus>(.waiting)
+    private let silenceLength: Int
+    private var consecutiveZeros = 0
+    private var receivedSignal = false
     private var input = [Float](repeating: 0, count: count)
     private var real = [Float](repeating: 0, count: count)
     private var imaginary = [Float](repeating: 0, count: count)
     private var cursor = 0
     private var untilFrame = count
     private var publishedGeneration: UInt64 = 0
-    private var publishedFirstFrame = false
 
     init?(sampleRate: Double) {
-        guard sampleRate.isFinite, sampleRate > 90, let setup = vDSP_create_fftsetup(12, FFTRadix(kFFTRadix2)) else { return nil }
+        guard sampleRate > 90, let silenceLength = Int(exactly: sampleRate.rounded(.up)),
+              let setup = vDSP_create_fftsetup(12, FFTRadix(kFFTRadix2)) else { return nil }
         self.setup = setup
+        self.silenceLength = silenceLength
         window = (0..<Self.count).map { Float(0.5 - 0.5 * cos(2 * .pi * Double($0) / Double(Self.count - 1))) }
         let topBin = Self.count / 2
         let upperFrequency = min(16_000, sampleRate / 2)
@@ -191,7 +203,14 @@ private final class Analyzer: @unchecked Sendable {
 
     deinit { vDSP_destroy_fftsetup(setup) }
 
-    var hasProducedFrame: Bool { producedFrame.load(ordering: .acquiring) }
+    var hasProducedFrame: Bool { lastFrameTime.load(ordering: .acquiring) != 0 }
+
+    var inputStatus: AudioInputStatus {
+        // A stopped callback is different from a stream of silent frames.
+        let last = lastFrameTime.load(ordering: .acquiring)
+        guard last != 0, DispatchTime.now().uptimeNanoseconds - last < 1_000_000_000 else { return .waiting }
+        return activity.load(ordering: .relaxed)
+    }
 
     var levels: [Double]? {
         for _ in 0..<3 {
@@ -209,7 +228,15 @@ private final class Analyzer: @unchecked Sendable {
 
     func add(_ samples: UnsafeBufferPointer<Float>) {
         for sample in samples {
-            input[cursor] = sample.isFinite ? sample : 0
+            // Test the mono PCM before windowing or quantizing the spectrum.
+            let value = sample.isFinite ? sample : 0
+            if value == 0 {
+                consecutiveZeros &+= 1
+            } else {
+                consecutiveZeros = 0
+                receivedSignal = true
+            }
+            input[cursor] = value
             cursor = (cursor + 1) & (Self.count - 1)
             untilFrame -= 1
             if untilFrame == 0 {
@@ -250,9 +277,9 @@ private final class Analyzer: @unchecked Sendable {
         high.store(frame.high, ordering: .sequentiallyConsistent)
         publishedGeneration &+= 1
         generation.store(publishedGeneration, ordering: .sequentiallyConsistent)
-        if !publishedFirstFrame {
-            producedFrame.store(true, ordering: .releasing)
-            publishedFirstFrame = true
-        }
+        // Allow a one-second pause without flashing a warning between phrases.
+        let recent: AudioInputStatus = receivedSignal ? .received : .waiting
+        activity.store(consecutiveZeros >= silenceLength ? .silent : recent, ordering: .relaxed)
+        lastFrameTime.store(DispatchTime.now().uptimeNanoseconds, ordering: .releasing)
     }
 }
