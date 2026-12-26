@@ -4,7 +4,7 @@ on:
     branches: [codex/macos-preview-266]
 concurrency:
   group: macos-preview-266
-  cancel-in-progress: false
+  cancel-in-progress: true
 permissions:
   contents: read
 env:
@@ -12,7 +12,7 @@ env:
   IMAGE: Barbarbar-0.2.2-266-macOS-Universal.dmg
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
