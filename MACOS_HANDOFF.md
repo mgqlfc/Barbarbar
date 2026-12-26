@@ -1,8 +1,8 @@
 # Barbarbar(Universal Serial Bars) · Mac 安装指南
 
-**[下载 Mac 安装包（DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.262/Barbarbar-0.2.2-262-macOS-arm64.dmg)** · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.262) · [SHA-256 校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.262/Barbarbar-0.2.2-262-macOS-arm64.dmg.sha256)
+**[下载 Mac 通用安装包（Universal DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.266/Barbarbar-0.2.2-266-macOS-Universal.dmg)** · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.266) · [SHA-256 校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.266/Barbarbar-0.2.2-266-macOS-Universal.dmg.sha256)
 
-0.2.2 · Build 262 适用于搭载 Apple 芯片且运行 macOS 27 或更高版本的 Mac。
+0.2.2 · Build 266 的同一个安装包包含 Apple 芯片（arm64）和 Intel（x86_64）两个版本，最低系统为 macOS 26.0。应用仍叫 **Barbarbar**。Intel 实机和 macOS 26 虚拟机的运行效果尚待验证。
 
 ## 安装与升级
 
@@ -10,7 +10,7 @@ LumiBar 已更名为 **Barbarbar**。设置和歌词库仍使用原来的存储�
 
 1. 右键点击旧版的天气或音乐胶囊，选择退出。首次安装可以跳过这一步。
 2. 如果「应用程序」里还有 `LumiBar.app`，先把它移出并保留备份。两个版本的文件名不同，拖入新应用时系统不会自动替换旧名。无需删除设置或歌词库。
-3. 打开下载的 `Barbarbar-0.2.2-262-macOS-arm64.dmg`，把 **Barbarbar** 拖到「应用程序」。升级 Barbarbar 时选择替换。推出磁盘映像，再从「应用程序」启动。
+3. 打开下载的 `Barbarbar-0.2.2-266-macOS-Universal.dmg`，把 **Barbarbar** 拖到「应用程序」。升级 Barbarbar 时选择替换。推出磁盘映像，再从「应用程序」启动。
 4. 升级后如果登录时启动了旧版，请在「系统设置 → 通用 → 登录项与扩展」检查是否还列着旧的 LumiBar，保留新版 Barbarbar。
 
 此预发布版使用临时签名，未经 Apple 公证。首次启动可能受系统拦截，更新后也可能需要重新授权。遇到拦截请保留系统安全设置，并在 [Issues](https://github.com/mgqlfc/Barbarbar/issues) 附上系统版本与提示内容。
@@ -21,11 +21,22 @@ Barbarbar 启动时默认不弹窗。右键点击菜单栏里的天气或音乐�
 
 按 ⌘2、⌘3、⌘4 可分别打开「天气Bar」「音乐Bar」「歌词 Bar」。按 ⌘F 搜索「天气与气象」「音乐与播放」「Lumi 歌词」也能找到相关选项。
 
-在设置中按 ⌘F 搜索「LumiBar」可找到关于页。搜索「USB-IF」「授权」或「赞助」可直接跳到独立声明，正文支持选中复制。
+在设置中按 ⌘F 搜索「LumiBar」可找到关于页。搜索「USB-IF」或「赞助」可直接跳到独立声明，正文支持选中复制。
+
+## 管理权限
+
+按 ⌘5 进入「关于」，点「权限管理…」。也可以按 ⌘F 搜索「权限管理」。打开弹窗只查看状态，按实际需要选择授权、重试或前往系统设置。
+
+- **定位服务**用于自动选择城市。手动选城市可跳过。
+- **系统音频**用于实时频谱。播放音乐并开启频谱后可检查音频是否接通。
+- **辅助功能**用于识别和控制部分播放器及网页。
+- **自动化**用于 Apple Music 和 Spotify 的备用播控，按应用授权。
 
 ## 预览和调整歌词位置
 
 打开「歌词 Bar → 尺寸与排版」，在右上角切换三种屏幕样式。点「预览展开」查看大窗，点「关闭预览」收回。切换样式只改变预览。
+
+没有曲目时，收起和展开预览会显示同一段双语示例，方便调整字号、行距与逐字高亮。开始播放后会切回真实曲目，暂停时保留当前歌词。
 
 - 选「无刘海」可调「按钮与歌词区域的距离」，默认 12 pt，范围 0–22 pt。调到 0 pt 时两行歌词恢复原来的贴顶位置，长句可能与左上角的箭头重叠，箭头仍可点击。
 - 选「普通刘海」或「胶囊刘海」可调「摄像头与歌词区域的距离」。这两种屏幕共用原来的数值，与无刘海的设置分开保存。
