@@ -1,10 +1,10 @@
 # Barbarbar for Mac
 
-**[下载 Barbarbar 262 预发布版 DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.262/Barbarbar-0.2.2-262-macOS-arm64.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.262)
+**[下载 Barbarbar 266 预发布版 Universal DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.266/Barbarbar-0.2.2-266-macOS-Universal.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.266)
 
-0.2.2 · Build 262 预发布版适用于 Apple 芯片和 macOS 27 或更高版本。安装包使用临时签名，未经 Apple 公证。
+0.2.2 · Build 266 的通用安装包面向 macOS 26.0 及以上系统，包含 Apple 芯片（arm64）和 Intel（x86_64）版本。安装包使用临时签名，未经 Apple 公证。
 
-Barbarbar 的 macOS 27 客户端。音乐和天气在系统菜单栏用一组相邻的紧凑圆角胶囊。音乐显示小封面，右侧在播放时显示频谱，暂停时显示播放键。悬停时，胶囊下方的小卡显示曲目信息。天气显示彩色天气图标和温度。天气详情沿用原版彩色天气图标、局部柔光、逐时温度曲线和逐日温差条。天气与歌词浮窗采用 SwiftUI 的 Liquid Glass。原版图集和 Geist 从仓库内复用，中文默认跟随 macOS 系统字体。天气保留三列速览和完整预报，歌词页保留上下渐隐、封面柔光、底部频谱和播放进度。
+Barbarbar 的 macOS 客户端。音乐和天气在系统菜单栏用一组相邻的紧凑圆角胶囊。音乐显示小封面，右侧在播放时显示频谱，暂停时显示播放键。悬停时，胶囊下方的小卡显示曲目信息。天气显示彩色天气图标和温度。天气详情沿用原版彩色天气图标、局部柔光、逐时温度曲线和逐日温差条。天气与歌词浮窗采用 SwiftUI 的 Liquid Glass。原版图集和 Geist 从仓库内复用，中文默认跟随 macOS 系统字体。天气保留三列速览和完整预报，歌词页保留上下渐隐、封面柔光、底部频谱和播放进度。
 
 设置侧栏的三个功能页分别为天气Bar、音乐Bar、歌词 Bar。逐字歌词匹配时会忽略明确的片尾制作署名与录音编码。网易云逐字时间轴不可用时，会尝试同一曲目的逐行歌词。
 
@@ -22,14 +22,25 @@ bash work/LumiBarMac/package.sh
 
 检测到完整 Xcode 时用 Icon Composer 分层资源编译应用图标，金属插头与橙色底座使用透明 SVG，背景和外轮廓由系统生成。仅有 Command Line Tools 时使用同版浅色静态 ICNS。
 
-构建脚本按当前 Mac 架构生成应用，并沿用仓库中的应用图标和天气图集。也可以给构建、打包脚本传入输出目录，以便保留正在使用的版本。有本机签名配置时，构建复用登录钥匙串中的 LumiBar 专用证书。证书指纹保存在 `~/Library/Application Support/LumiBar/Signing/identity`，私钥由本机钥匙串管理。没有配置时，默认使用临时签名。可通过 `LUMIBAR_SIGN_IDENTITY` 明确指定签名身份。DMG 保存于 `work/LumiBarMac/build`，公开分发前需要 Developer ID 签名及 Apple 公证。
+默认按当前 Mac 的架构生成最低系统为 macOS 27.0 的应用，并沿用仓库中的应用图标和天气图集。也可以给构建、打包脚本传入输出目录，以便保留正在使用的版本。有本机签名配置时，构建复用登录钥匙串中的 LumiBar 专用证书。证书指纹保存在 `~/Library/Application Support/LumiBar/Signing/identity`，私钥由本机钥匙串管理。没有配置时，默认使用临时签名。可通过 `LUMIBAR_SIGN_IDENTITY` 明确指定签名身份。DMG 保存于 `work/LumiBarMac/build`，公开分发前需要 Developer ID 签名及 Apple 公证。
 
 当前版本使用 `Barbarbar.app`。从 LumiBar 升级时退出旧版，保留可回退备份，避免在应用程序目录同时安装两个同标识的副本。部署请保留 `com.lumibar.macos` 和同一个签名证书。已有证书签名的安装版升级前，用 `codesign -d -r- <应用路径>` 对比候选包与安装版的指定要求。首次从临时签名迁移后，macOS 可能要求确认一次定位或钥匙串访问。隔离预览可用 `LUMIBAR_SIGN_IDENTITY=-` 构建，再为预览副本设置单独的应用标识。
 
 系统播控使用 BSD-3-Clause 的 [media-control](https://github.com/ungive/media-control)。构建会把可用的媒体桥接一同打包。可以从 Homebrew 安装 `media-control`，或用 `LUMIBAR_MEDIA_CONTROL_ROOT` 指向含有 `bin`、`lib` 和 `Frameworks` 的安装目录。
 
+### Universal 安装包
+
+[本次构建流程](https://github.com/mgqlfc/Barbarbar/blob/4d89ef3e3dac5d346a32b93077ec985b4f00d466/.github/workflows/macos-preview-266.yml)从同一份源码生成最低系统为 macOS 26.0 的双架构应用。先根据流程编译 media-control v0.7.6 的 arm64 和 x86_64 版本，并将安装目录设为 `LUMIBAR_MEDIA_CONTROL_ROOT`。仅含一种架构的媒体组件会被拒绝。请使用独立的输出目录。
+
+```sh
+LUMIBAR_UNIVERSAL=1 LUMIBAR_SIGN_IDENTITY=- bash work/LumiBarMac/build.sh "$PWD/build-universal"
+LUMIBAR_UNIVERSAL=1 bash work/LumiBarMac/package.sh "$PWD/build-universal"
+```
+
 ## 使用
 
+- 在「关于 → 权限管理」查看定位、系统音频、辅助功能和自动化。按 ⌘F 搜索「权限管理」也可以打开弹窗。
+- 歌词 Bar 的收起和展开预览在空闲时显示同一段双语示例，开始播放后跟随真实曲目。展开歌词的频谱在暂停时自然回落到完全隐藏，继续播放后随音频升起。
 - 音乐播放时，悬停后点击胶囊右侧的按钮可暂停。暂停后可直接点击同一位置恢复播放。移出音乐或天气胶囊会立即关闭各自的悬停小卡。音乐胶囊隐藏时，天气胶囊铺满并在右侧显示降水概率。点击天气胶囊打开详情，再点击收起。首次使用时搜索城市或点击定位图标。
 - 天气优先使用原版的和风天气代理，失败时依次使用 Open-Meteo 和 MET Norway。定位按区县解析名称并继续用原坐标查询实况。预警取决于代理数据。
 - 在带刘海的屏幕上，歌词 Bar 显示在摄像头下方。无刘海时，两行歌词贴顶居中，默认宽 196 pt、基础高度 48 pt。点击左上角的小箭头展开。点击壁纸显示桌面或点击浮窗之外时，详情收回为紧凑歌词。展开后可查看歌词与播放进度，播放器支持跳转时可直接拖动进度。任一胶囊的右键菜单可立即隐藏或显示歌词。「显示设置」与右键菜单均提供暂停和全屏时自动隐藏的勾选项，暂停 5 秒后生效。
