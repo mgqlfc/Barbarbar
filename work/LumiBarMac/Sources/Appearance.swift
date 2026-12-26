@@ -236,6 +236,7 @@ struct SettingsView: View {
     @ViewState private var searchBlurRequest = 0
     @ViewState private var scrollRequest: ScrollRequest?
     @ViewState private var highlightedSetting: String?
+    @ViewState private var showsPermissions = false
     @ViewState private var webControlAccess = AppleMusicWebPlayback.canReadWebControls
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -316,6 +317,9 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             expandedPreview.display.actual = LyricScreenLayout.current
+        }
+        .sheet(isPresented: $showsPermissions) {
+            PermissionSettings(music: music)
         }
         .onChange(of: appearsActive, initial: true) { _, active in
             guard active else { return }
@@ -578,6 +582,7 @@ struct SettingsView: View {
         ])
         index += entries(.about, [
             ("about.brand", "Barbarbar", "LumiBar Universal Serial Bars"),
+            ("about.permissions", "权限管理", "重新获取权限 授权 录屏 录音 系统音频 频谱权限 辅助功能 自动化 定位服务 隐私"),
             ("about.repository", "Barbarbar GitHub", "公开仓库 项目源码"),
             ("about.info", "应用信息", "版本 制作人 关于"),
             ("about.links", "特别鸣谢", "LyriMuse"),
@@ -624,6 +629,10 @@ struct SettingsView: View {
         case .general, .about: break
         }
         searchBlurRequest += 1
+        if result.id == "about.permissions" {
+            showsPermissions = true
+            return
+        }
         scrollRequest = ScrollRequest(setting: result.fallback ?? result.id)
     }
 
@@ -790,16 +799,20 @@ struct SettingsView: View {
                 ? weather.liteCapsule || (music.showMusic && music.track != nil)
                 : weatherPreviewMode == .lite)
         case .lyrics:
-            if music.track != nil, !music.ignoresCurrentWebPlayback, music.currentLyricKind != .playbackOnly {
-                GeometryReader { available in
-                    let size = CGSize(width: available.size.width, height: available.size.height - 20)
-                    CompactLyricSettingsPreview(music: music, appearance: appearance, maxSize: size,
-                                                placement: expandedPreview.display.placement)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                Text("等待播放").font(.system(size: 12)).foregroundStyle(SettingsFormInk.note)
+            let rendering = expandedPreview.display.previewMusic(for: music)
+            GeometryReader { available in
+                let size = CGSize(width: available.size.width, height: available.size.height - 20)
+                CompactLyricSettingsPreview(music: rendering, appearance: appearance, maxSize: size,
+                                            placement: expandedPreview.display.placement)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .onChange(of: music.notchLyrics, initial: true) { _, options in
+                if rendering !== music { rendering.notchLyrics = options }
+            }
+            .onChange(of: music.lyricLighting, initial: true) { _, lighting in
+                if rendering !== music { rendering.lyricLighting = lighting }
+            }
+            .id(ObjectIdentifier(rendering))
         case .about:
             EmptyView()
         }
@@ -1416,15 +1429,17 @@ struct SettingsView: View {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         let shape = RoundedRectangle(cornerRadius: 12)
-        return HStack(spacing: 14) {
+        return HStack(spacing: 8) {
             Image(nsImage: NSApplication.shared.applicationIconImage)
                 .resizable().scaledToFit().frame(width: 56, height: 56)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text("Barbarbar").font(lumiFont(23, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.9)
                     Text("v\(version) (\(build))")
                         .font(.system(size: 11, design: .monospaced))
+                        .fixedSize()
                         .foregroundStyle(SettingsFormInk.label)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.primary.opacity(0.06), in: Capsule())
@@ -1432,7 +1447,11 @@ struct SettingsView: View {
                 Text("Universal Serial Bars")
                     .font(.system(size: 12)).foregroundStyle(SettingsFormInk.note)
             }
-            Spacer(minLength: 2)
+            Spacer(minLength: 0)
+            Button("权限管理…") { showsPermissions = true }
+                .buttonStyle(.glass).controlSize(.small)
+                .fixedSize()
+                .accessibilityIdentifier("LumiBar.settings.about.permissions")
             Link(destination: URL(string: "https://github.com/mgqlfc/Barbarbar")!) {
                 aboutExternalLinkLabel("GitHub")
             }
@@ -1496,7 +1515,7 @@ enum SettingsFormInk {
     static let note = Color.primary.opacity(0.76)
 }
 
-private struct SettingsSectionCard<Trailing: View, Content: View>: View {
+struct SettingsSectionCard<Trailing: View, Content: View>: View {
     let title: String
     let trailing: Trailing
     @ViewBuilder let content: Content

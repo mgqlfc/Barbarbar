@@ -70,6 +70,14 @@ struct SpectrumMotion {
     private var bars: [Bar] = []
     private var lastTime: TimeInterval?
 
+    // A bar can be at zero for one frame while it still has upward bounce velocity.
+    var isAtRest: Bool { bars.allSatisfy { $0.height == 0 && $0.velocity == 0 } }
+
+    mutating func restartClock(at time: TimeInterval, count: Int) {
+        if bars.count != count { bars = Array(repeating: Bar(height: 0), count: count) }
+        lastTime = time
+    }
+
     mutating func levels(_ input: [Double], at time: TimeInterval, staggerFall: Bool) -> [Double] {
         let targets = input.map { value in
             pow(max(0, (min(1, value.isFinite ? value : 0) - 0.07) / 0.93), 1.28)
@@ -99,30 +107,44 @@ struct ExpandedSpectrumColumns: View {
     let showsAudio: Bool
     let usesInertia: Bool
     let expandedResponse: Double?
-    let trackKey: String?
     let audioLevels: () -> [Double]
 
     private final class State {
+        static let silence = Array(repeating: 0.0, count: SpectrumLevels.expandedColumnCount)
         var motion = SpectrumMotion()
+        var playing = false
+
+        func step(_ target: [Double], playing: Bool, at time: TimeInterval) -> [Double] {
+            if self.playing != playing {
+                // Rebase the clock, retaining the current height and velocity on a rapid restart.
+                motion.restartClock(at: time, count: Self.silence.count)
+                self.playing = playing
+            }
+            return motion.levels(target.isEmpty ? Self.silence : target, at: time, staggerFall: true)
+        }
     }
 
     @ViewState private var state = State()
+    @ViewState private var settling = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: usesInertia ? 1 / 60 : 1 / 25, paused: !showsAudio)) { timeline in
+        TimelineView(.animation(minimumInterval: usesInertia ? 1 / 60 : 1 / 25,
+                                paused: !showsAudio && !settling)) { _ in
             let target = SpectrumLevels.interpolated(audioLevels(), count: SpectrumLevels.expandedColumnCount)
-            let levels = showsAudio && usesInertia
-                ? state.motion.levels(target, at: timeline.date.timeIntervalSinceReferenceDate, staggerFall: true)
+            let levels = usesInertia
+                ? state.step(target, playing: showsAudio, at: ProcessInfo.processInfo.systemUptime)
                 : target
             // Expand the visible range after motion so the beat and stagger keep their timing.
             let displayed = expandedResponse.map { response in
                 levels.map { level in pow(level + 0.65 * level * (1 - level), 1 / response) }
             } ?? levels
-            SpectrumColumns(levels: displayed, color: color, opacity: opacity, floorOpacityRatio: 0.40)
+            SpectrumColumns(levels: displayed, color: color, opacity: opacity,
+                            floorOpacityRatio: 0.40, hidesZeroLevels: true)
+                .onChange(of: usesInertia && !showsAudio && !state.motion.isAtRest) { _, pending in
+                    settling = pending
+                }
         }
-        .onChange(of: trackKey) { state.motion = SpectrumMotion() }
-        .onChange(of: showsAudio) { state.motion = SpectrumMotion() }
-        .onChange(of: usesInertia) { state.motion = SpectrumMotion() }
+        .onChange(of: usesInertia) { state = State() }
     }
 }
 
@@ -215,6 +237,7 @@ struct SpectrumColumns: View {
     var columnCount = SpectrumLevels.expandedColumnCount
     var solid = false
     var floorOpacityRatio = 0.0
+    var hidesZeroLevels = false
 
     var body: some View {
         Canvas { context, size in
@@ -224,6 +247,7 @@ struct SpectrumColumns: View {
             let barWidth = max(0.8, step * 0.46)
             let gradient = Gradient(colors: [color.opacity(opacity), color.opacity(opacity * floorOpacityRatio)])
             for (index, level) in SpectrumLevels.interpolated(levels, count: count).enumerated() {
+                if hidesZeroLevels && level <= 0 { continue }
                 let height = min(size.height, max(1, level * size.height))
                 let rect = CGRect(x: step * Double(index) + (step - barWidth) / 2,
                                   y: size.height - height, width: barWidth, height: height)

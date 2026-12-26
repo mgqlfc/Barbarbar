@@ -7,7 +7,19 @@ app="$output/Barbarbar.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 IFS=. read -r sdk_major sdk_minor _ <<< "$(xcrun --sdk macosx --show-sdk-version)"
-arch="$(uname -m)"
+minimum="$(plutil -extract LSMinimumSystemVersion raw Resources/Info.plist)"
+archs=("$(uname -m)")
+if [[ "${LUMIBAR_UNIVERSAL:-0}" == 1 ]]; then
+  minimum=26.0
+  archs=(arm64 x86_64)
+  media="${LUMIBAR_MEDIA_CONTROL_ROOT:?Universal builds require a dual-architecture media-control directory}"
+  test -x "$media/bin/media-control" && test -f "$media/lib/media-control/mediaremote-adapter.pl" || {
+    echo "Incomplete media-control installation" >&2
+    exit 1
+  }
+  bash verify-universal.sh "$media/Frameworks/MediaRemoteAdapter.framework/MediaRemoteAdapter" \
+    "$media/lib/media-control/MediaRemoteAdapterTestClient"
+fi
 identity="${LUMIBAR_SIGN_IDENTITY:--}"
 local_identity="$HOME/Library/Application Support/LumiBar/Signing/identity"
 signing_options=()
@@ -22,19 +34,33 @@ fi
 compiler=(xcrun --sdk macosx swiftc -O -swift-version 6 -parse-as-library
   -sdk "$sdk" -module-cache-path "$output/ModuleCache")
 swift_options=()
-if [[ "$sdk_major" -gt 27 || ( "$sdk_major" -eq 27 && "${sdk_minor:-0}" -ge 3 ) ]]; then
+# The old activity extension was a macOS 27-only feature.
+if [[ "$minimum" == 27.* && ( "$sdk_major" -gt 27 || ( "$sdk_major" -eq 27 && "${sdk_minor:-0}" -ge 3 ) ) ]]; then
   swift_options+=(-D LUMIBAR_LEGACY_ACTIVITY_CLEANUP)
 fi
 
 cp Resources/Info.plist "$app/Contents/Info.plist"
+plutil -replace LSMinimumSystemVersion -string "$minimum" "$app/Contents/Info.plist"
 rm -rf "$app/Contents/PlugIns/LumiBarLiveActivity.appex" "$app/Contents/Resources/Metadata.appintents"
 qq_des="Vendor/QQMusicDES"
-xcrun --sdk macosx clang -arch "$arch" -mmacosx-version-min=27.0 -O2 -fvisibility=hidden -c "$qq_des/des.c" -o "$output/qq-des.o"
-xcrun --sdk macosx clang -arch "$arch" -mmacosx-version-min=27.0 -O2 -fvisibility=hidden -c "$qq_des/QQMusicDES.c" -o "$output/qq-qrc.o"
-"${compiler[@]}" -target "$arch-apple-macosx27.0" -module-name LumiBar -whole-module-optimization \
-  ${swift_options[@]+"${swift_options[@]}"} -I "$qq_des" -I Shared/LocalKeychain \
-  Sources/*.swift "$output/qq-des.o" "$output/qq-qrc.o" \
-  -o "$app/Contents/MacOS/LumiBar"
+slices=()
+for arch in "${archs[@]}"; do
+  slice="$output/$arch"
+  mkdir -p "$slice"
+  clang=(xcrun --sdk macosx clang -arch "$arch" -mmacosx-version-min="$minimum" -O2 -fvisibility=hidden)
+  "${clang[@]}" -c "$qq_des/des.c" -o "$slice/qq-des.o"
+  "${clang[@]}" -c "$qq_des/QQMusicDES.c" -o "$slice/qq-qrc.o"
+  "${compiler[@]}" -target "$arch-apple-macosx$minimum" -module-name LumiBar -whole-module-optimization \
+    ${swift_options[@]+"${swift_options[@]}"} -I "$qq_des" -I Shared/LocalKeychain \
+    Sources/*.swift "$slice/qq-des.o" "$slice/qq-qrc.o" -o "$slice/LumiBar"
+  slices+=("$slice/LumiBar")
+done
+if (( ${#slices[@]} == 1 )); then
+  cp "${slices[0]}" "$app/Contents/MacOS/LumiBar"
+else
+  xcrun lipo -create "${slices[@]}" -output "$app/Contents/MacOS/LumiBar"
+  bash verify-universal.sh "$app/Contents/MacOS/LumiBar"
+fi
 cp "$qq_des/LICENSE.txt" "$app/Contents/Resources/QQMusicDES-LICENSE.txt"
 assets="../LumiBar/Assets"
 if [[ -f "$assets/weather-icons-clean.png" ]]; then
@@ -54,7 +80,7 @@ for developer in "$icon_developer" /Applications/Xcode{,-beta}.app/Contents/Deve
 done
 if [[ -x "$icon_developer/usr/bin/actool" ]]; then
   DEVELOPER_DIR="$icon_developer" xcrun actool Resources/Barbarbar.icon \
-    --platform macosx --minimum-deployment-target 27.0 --app-icon Barbarbar \
+    --platform macosx --minimum-deployment-target "$minimum" --app-icon Barbarbar \
     --output-partial-info-plist "$output/icon.plist" --output-format human-readable-text \
     --compile "$app/Contents/Resources" >&2
   plutil -insert CFBundleIconName -string Barbarbar "$app/Contents/Info.plist"
@@ -81,6 +107,10 @@ for media_root in "${LUMIBAR_MEDIA_CONTROL_ROOT:-}" /opt/homebrew/opt/media-cont
     ditto "$media_root/$directory" "$media_target/$directory"
   done
   cp Resources/media-control-LICENSE.txt "$media_target/LICENSE"
+  if (( ${#archs[@]} > 1 )); then
+    codesign --force --sign - "$media_target/Frameworks/MediaRemoteAdapter.framework"
+    codesign --force --sign - "$media_target/lib/media-control/MediaRemoteAdapterTestClient"
+  fi
   break
 done
 codesign --force --sign "$identity" ${signing_options[@]+"${signing_options[@]}"} "$app"

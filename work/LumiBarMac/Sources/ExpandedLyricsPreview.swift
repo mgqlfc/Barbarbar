@@ -33,6 +33,7 @@ extension LyricScreenLayout {
 /// Both previews follow this window-local selection without changing display preferences.
 @MainActor @Observable
 final class LyricPreviewScreen {
+    @ObservationIgnored private lazy var example = LyricExample()
     var actual = LyricScreenLayout.current
     private var selection: LyricPreviewStyle?
     var style: LyricPreviewStyle {
@@ -40,6 +41,52 @@ final class LyricPreviewScreen {
         set { selection = newValue }
     }
     var placement: LyricScreenLayout { LyricScreenLayout(preview: style, actual: actual) }
+
+    func previewMusic(for live: MusicModel) -> MusicModel {
+        if live.track != nil, !live.ignoresCurrentWebPlayback, live.currentLyricKind != .playbackOnly {
+            return live
+        }
+        return example.music
+    }
+}
+
+/// Only Settings holds this model. A frozen phrase keeps typography comparisons stable.
+@MainActor
+private final class LyricExample {
+    private let domain = "com.lumibar.macos.lyric-example." + UUID().uuidString
+    let music: MusicModel
+
+    init() {
+        let sample = MusicModel(defaults: UserDefaults(suiteName: domain)!)
+        music = sample
+        // Set the existing preview sentinel before any settings can enable observation.
+        sample.previewSpectrum = []
+        let lines = [
+            ("暮色沿着河岸", "Dusk settles by the river"),
+            ("灯火落进水面", "Lights fall on the water"),
+            ("小船摇着月亮", "A boat rocks the moon"),
+            ("晚风穿过树梢", "Wind in the treetops"),
+            ("你轻轻哼着歌", "You hum a little tune"),
+            ("影子慢了半拍", "Shadows lag a beat"),
+            ("一路走到天亮", "We walk until dawn")
+        ]
+        sample.lyrics = lines.enumerated().map { index, line in
+            let start = Double(index) * 4
+            let step = 4.0 / Double(line.0.count)
+            let words = line.0.enumerated().map { part, character in
+                Lyric.Word(time: start + Double(part) * step, duration: step, text: String(character))
+            }
+            return Lyric(time: start, text: line.0, translation: line.1, words: words)
+        }
+        sample.track = Track(player: Player(rawValue: "barbarbar.example", name: "Barbarbar"),
+                             title: "晚风", artist: "Barbarbar", album: "", duration: Double(lines.count) * 4,
+                             position: 14.2, playing: false, artworkURL: nil, pid: 0, observedAt: .now)
+        sample.lyricsProvider = "示例歌词"
+        sample.artwork = Bundle.main.url(forResource: "reference-cover", withExtension: "png", subdirectory: "Reference")
+            .flatMap { NSImage(contentsOf: $0) }
+    }
+
+    deinit { UserDefaults.standard.removePersistentDomain(forName: domain) }
 }
 
 struct LyricPreviewCamera: View {
@@ -120,7 +167,7 @@ final class ExpandedLyricsPreview: NSObject, NSWindowDelegate {
         window.delegate = self
         panel = window
         position(beside: owner, options: music.notchLyrics)
-        let host = PreviewHost(rootView: ExpandedPreviewContent(music: music, appearance: appearance, display: display))
+        let host = PreviewHost(rootView: ExpandedPreviewContent(live: music, appearance: appearance, display: display))
         host.sizingOptions = []
         host.frame = window.contentLayoutRect
         window.contentView = host
@@ -187,7 +234,8 @@ private final class PreviewHost: NSHostingView<ExpandedPreviewContent> {
 }
 
 private struct ExpandedPreviewContent: View {
-    let music: MusicModel
+    let live: MusicModel
+    private var music: MusicModel { display.previewMusic(for: live) }
     let appearance: AppearanceModel
     let display: LyricPreviewScreen
     @ViewState private var header = AttachedLyricsHeader()
@@ -205,14 +253,12 @@ private struct ExpandedPreviewContent: View {
             let scale = min(1, area.size.width / size.width, area.size.height / size.height)
             ZStack {
                 AttachedLyricsBackdrop(music: music, appearance: appearance, placement: placement)
-                if let track = music.track, !music.ignoresCurrentWebPlayback, music.currentLyricKind != .playbackOnly {
+                if let track = music.track {
                     VStack(spacing: 0) {
-                        previewHeader(placement)
+                        previewHeader(placement).id(ObjectIdentifier(music))
                         MusicView(model: music, appearance: appearance, surface: .attachedLyrics(header), toggle: {})
                             .id(track.key)
                     }
-                } else {
-                    Text("等待播放").foregroundStyle(.primary.opacity(0.76))
                 }
             }
             .frame(width: size.width, height: size.height)
@@ -225,7 +271,7 @@ private struct ExpandedPreviewContent: View {
             .frame(width: area.size.width, height: area.size.height)
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(music.track.map { "展开预览，\($0.title)，\($0.artist)" } ?? "等待播放")
+            .accessibilityLabel(music.track.map { "展开预览，\($0.title)，\($0.artist)" } ?? "展开歌词预览")
             .onChange(of: placement.notchless, initial: true) { _, value in header.notchless = value }
         }
     }

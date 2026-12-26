@@ -467,13 +467,16 @@ struct MusicView: View {
 
 
     private func spectrumBars(height: CGFloat, opacity: Double, color: Color, emphasizesPeaks: Bool) -> some View {
-        let enabled = model.spectrumEnabled && model.track?.playing == true && !reduceMotion
+        let enabled = model.spectrumEnabled && !reduceMotion
+        let playing = model.track?.playing == true
         return ExpandedSpectrumColumns(
-            color: color, opacity: opacity, showsAudio: enabled, usesInertia: appearance.animation,
-            expandedResponse: emphasizesPeaks ? model.expandedSpectrumResponse : nil, trackKey: model.track?.key
+            color: color, opacity: opacity, showsAudio: enabled && playing, usesInertia: enabled && appearance.animation,
+            expandedResponse: emphasizesPeaks ? model.expandedSpectrumResponse : nil
         ) {
-            model.previewSpectrum ?? (enabled ? model.spectrum.levels : [])
+            guard playing && !reduceMotion else { return [] }
+            return model.previewSpectrum ?? (enabled ? model.spectrum.levels : [])
         }
+        .id(model.track?.key)
         .frame(height: height)
         .accessibilityHidden(true)
         .allowsHitTesting(false)
