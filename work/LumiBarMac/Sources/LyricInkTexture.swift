@@ -262,8 +262,9 @@ final class LyricInkTexture {
         let scale = size / 26
         context.setBlendMode(dim ? .normal : .screen)
         func bloom(_ dx: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ rgb: SIMD3<Double>, _ amount: CGFloat) {
-            let a = intensity * amount
-            let colors = [a, 0.50 * a, 0.13 * a, 0].map {
+            let a = CGFloat(intensity) * amount
+            let alphas: [CGFloat] = [a, 0.50 * a, 0.13 * a, 0]
+            let colors = alphas.map {
                 CGColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: $0)
             }
             guard let gradient = CGGradient(colorsSpace: Self.rgb, colors: colors as CFArray,
