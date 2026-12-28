@@ -245,8 +245,10 @@ extension LyricDaylight {
     @MainActor
     init?(music: MusicModel, dark: Bool, primary: Color? = nil) {
         guard !dark else { return nil }
-        let cover = music.artwork == nil ? nil : primary ?? music.lyricPalette(dark: false).colors.first
-        self.init(cover: cover.flatMap { NSColor($0).usingColorSpace(.sRGB)?.cgColor })
+        let palette = music.artwork != nil && primary == nil ? music.lyricPalette(dark: false) : nil
+        let cover = music.artwork == nil ? nil : primary ?? palette?.colors.first
+        self.init(cover: cover.flatMap { NSColor($0).usingColorSpace(.sRGB)?.cgColor },
+                  useAlbumInk: palette != .neutral)
     }
 }
 

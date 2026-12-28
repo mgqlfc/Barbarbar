@@ -311,7 +311,7 @@ final class NotchLyricsPanel {
     func refresh(active: Bool) {
         let optionsAppearance = music.notchLyrics.forcedAppearance
         let dark = (optionsAppearance ?? NSApp.effectiveAppearance).bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let snapshot = music.notchLyrics.styled(dark: dark)
+        let snapshot = music.notchLyrics.styled(dark: dark, compact: true)
         let lighting = music.lyricLighting.styled(dark: dark)
         let reduceMotion = snapshot.enabled && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let phase = music.compactLyricGlowPhase(animated: snapshot.enabled && lighting.animates
@@ -1624,7 +1624,7 @@ struct CompactLyricSettingsPreview: View {
         let dark = previewDark ?? (music.notchLyrics.forcedAppearance.map {
             $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         } ?? systemDark)
-        let options = music.notchLyrics.styled(dark: dark)
+        let options = music.notchLyrics.styled(dark: dark, compact: true)
         let typography = LyricTypography(options: options, appearance: appearance)
         let (font, chineseFont) = typography.fonts(size: options.fontSize)
         let rows = NotchTextLayout.rowHeights(for: font, chineseFont: chineseFont)

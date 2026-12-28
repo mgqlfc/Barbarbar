@@ -98,6 +98,19 @@ struct NotchLyricsOptions: Codable, Equatable {
     private var coverTintedBorder: Bool?
     private var savedBorderIntensity: Double?
 
+    // Build 274 reads the expanded choices. Only store a compact override when
+    // it differs. An empty object is meaningful: all three styles use defaults.
+    private struct CompactEffects: Equatable, Codable {
+        let lyricDispersion, lyricWordGlow, lyricWordLift: Bool?
+
+        init(_ source: NotchLyricsOptions) {
+            lyricDispersion = source.lyricDispersion
+            lyricWordGlow = source.lyricWordGlow
+            lyricWordLift = source.lyricWordLift
+        }
+    }
+    private var compactEffects: CompactEffects?
+
     // Keep the original flat keys for day and for older builds. Only style fields
     // can be overridden at night. Layout, content and the desktop theme stay shared.
     // HDR is night-only and reduced light shadows are day-only, so each keeps its key.
@@ -108,6 +121,7 @@ struct NotchLyricsOptions: Codable, Equatable {
         let savedCompactTranslationColor: CompactTranslationColor?
         let shadow: Double
         let lyricDispersion, lyricWordGlow, lyricWordLift, lyricDistanceBlur: Bool?
+        let compactEffects: CompactEffects?
         let systemGlassBorder, coverTintedBorder: Bool?
         let savedBorderIntensity: Double?
 
@@ -121,6 +135,7 @@ struct NotchLyricsOptions: Codable, Equatable {
             lyricWordGlow = source.lyricWordGlow
             lyricWordLift = source.lyricWordLift
             lyricDistanceBlur = source.lyricDistanceBlur
+            compactEffects = source.compactEffects
             systemGlassBorder = source.systemGlassBorder
             coverTintedBorder = source.coverTintedBorder
             savedBorderIntensity = source.savedBorderIntensity
@@ -129,17 +144,28 @@ struct NotchLyricsOptions: Codable, Equatable {
 
     private var nightStyle: NightStyle?
 
-    func styled(dark: Bool) -> Self {
-        guard let nightStyle else { return self }
+    func styled(dark: Bool, compact: Bool = false) -> Self {
         var result = self
         result.nightStyle = nil
-        if dark { result.apply(nightStyle) }
+        if dark, let nightStyle { result.apply(nightStyle) }
+        if compact, let effects = result.compactEffects {
+            result.lyricDispersion = effects.lyricDispersion
+            result.lyricWordGlow = effects.lyricWordGlow
+            result.lyricWordLift = effects.lyricWordLift
+        }
+        result.compactEffects = nil
         return result
     }
 
-    mutating func setStyle(_ value: Self, dark: Bool) {
-        let updated = NightStyle(value)
-        guard updated != NightStyle(styled(dark: dark)) else { return }
+    mutating func setStyle(_ value: Self, dark: Bool, compact: Bool = false) {
+        // Snapshot the other surface before the first edit, including its nils.
+        // Compact edits can only change the three ink effects, never blur or color.
+        var expanded = compact ? styled(dark: dark) : value
+        let effects = CompactEffects(compact ? value : styled(dark: dark, compact: true))
+        expanded.compactEffects = effects == CompactEffects(expanded) ? nil : effects
+        let updated = NightStyle(expanded)
+        let current = dark ? (nightStyle ?? NightStyle(self)) : NightStyle(self)
+        guard updated != current else { return }
         // Snapshot before the first day edit so it cannot change the night default.
         if dark {
             nightStyle = updated
@@ -159,6 +185,7 @@ struct NotchLyricsOptions: Codable, Equatable {
         lyricWordGlow = style.lyricWordGlow
         lyricWordLift = style.lyricWordLift
         lyricDistanceBlur = style.lyricDistanceBlur
+        compactEffects = style.compactEffects
         systemGlassBorder = style.systemGlassBorder
         coverTintedBorder = style.coverTintedBorder
         savedBorderIntensity = style.savedBorderIntensity

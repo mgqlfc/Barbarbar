@@ -8,8 +8,8 @@ enum LyricPreviewStyle: String, CaseIterable {
 }
 
 enum LyricEditingMode: String, CaseIterable {
-    case day = "日间配置"
-    case night = "夜间配置"
+    case day = "浅色配置"
+    case night = "深色配置"
 
     var dark: Bool { self == .night }
     var scheme: ColorScheme { dark ? .dark : .light }

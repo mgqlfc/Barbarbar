@@ -225,6 +225,7 @@ struct SettingsView: View {
     @ViewState private var weatherSubpage: WeatherPage = .capsule
     @ViewState private var musicSubpage: MusicPage = .capsule
     @ViewState private var lyricsSubpage: LyricsPage = .display
+    @ViewState private var editExpanded = false
     @ViewState private var addingFavoriteCity = false
     @ViewState private var proxyDraft = ""
     @ViewState private var proxyEnabledDraft = true
@@ -261,6 +262,7 @@ struct SettingsView: View {
         var target: String {
             switch setting {
             case "weather.temperature", "weather.windUnit": "weather.units"
+            case "lyrics.compactProfile", "lyrics.expandedProfile": "lyrics.effectScope"
             default: setting
             }
         }
@@ -486,7 +488,7 @@ struct SettingsView: View {
         }
 
         var index = entries(.general, [
-            ("theme", "界面主题", "浅色 深色 跟随系统 外观 theme"),
+            ("theme", "界面主题", "浅色模式 深色模式 跟随系统 外观 theme"),
             ("density", "玻璃密度", "透明度 磨砂 glass"),
             ("animation", "动态光效", "动画 流光 动态效果"),
             ("font.cn", "界面中文字体", "中文 苹方 font"),
@@ -551,7 +553,7 @@ struct SettingsView: View {
             SearchResult(id: "music.source." + $0.rawValue, title: $0.title, aliases: "歌词来源", destination: .music(.sources))
         }
         index += entries(.lyrics(.display), [
-            ("lyrics.theme", "桌面显示模式", "歌词主题 跟随系统 固定 始终 日间 夜间 深色 浅色"),
+            ("lyrics.theme", "桌面显示模式", "歌词主题 跟随系统 固定 始终日间 始终夜间 深色模式 浅色模式"),
             ("lyrics.library", "歌词管理", "歌词库 管理窗口"),
             ("lyrics.visible", lyricVisibilityTitle, "显示 隐藏 刘海"),
             ("lyrics.pause", NotchLyricsOptions.hideWhenPausedLabel, "暂停 播放停止 5秒"),
@@ -581,6 +583,10 @@ struct SettingsView: View {
             ("lyrics.lineSpacing", "收起行间距", "两行 间距")
         ])
         index += entries(.lyrics(.style), [
+            ("lyrics.lightProfile", LyricEditingMode.day.rawValue, "日间配置"),
+            ("lyrics.darkProfile", LyricEditingMode.night.rawValue, "夜间配置"),
+            ("lyrics.compactProfile", "收起配置", "收起歌词 文字光效"),
+            ("lyrics.expandedProfile", "展开配置", "展开歌词 文字光效"),
             ("lyrics.wordLift", "逐字联动轻抬", "逐字轻抬 相邻字衔接 上浮 放大 弹性 " + LyricInkNames.lift.aliases),
             ("lyrics.dispersion", "边缘色散", "彩虹 逐字 逐行 " + LyricInkNames.dispersion.aliases),
             ("lyrics.wordGlow", "光学炫光", "发光 高亮 镜头 " + LyricInkNames.glow.aliases),
@@ -594,7 +600,7 @@ struct SettingsView: View {
             ("lyrics.glass", "系统液态玻璃", "边框 Liquid Glass"),
             ("lyrics.borderTint", "面板描边跟随封面取色", "描边 边框"),
             ("lyrics.borderIntensity", "面板描边强度", "描边 边框 浓度"),
-            ("lyrics.hdr", "HDR 歌词高亮", "夜间 高动态范围 HDR 亮度 高亮 中亮 低亮")
+            ("lyrics.hdr", "HDR 歌词高亮", "深色模式 夜间模式 高动态范围 HDR 亮度 高亮 中亮 低亮")
         ])
         index += entries(.about, [
             ("about.brand", "Barbarbar", "LumiBar Universal Serial Bars"),
@@ -639,8 +645,13 @@ struct SettingsView: View {
     private func reveal(_ result: SearchResult) {
         let query = settingsQuery
         selectPage(result.destination.page)
-        if result.id == "lyrics.hdr" { expandedPreview.display.editingMode = .night }
-        if result.id == "lyrics.lightShadow" { expandedPreview.display.editingMode = .day }
+        switch result.id {
+        case "lyrics.lightProfile", "lyrics.lightShadow": expandedPreview.display.editingMode = .day
+        case "lyrics.darkProfile", "lyrics.hdr": expandedPreview.display.editingMode = .night
+        case "lyrics.compactProfile": editExpanded = false
+        case "lyrics.expandedProfile", "lyrics.distanceBlur": editExpanded = true
+        default: break
+        }
         let ink: LyricInkNames? = switch result.id {
         case "lyrics.dispersion": .dispersion
         case "lyrics.wordGlow": .glow
@@ -654,6 +665,8 @@ struct SettingsView: View {
         case .general, .about: break
         }
         searchBlurRequest += 1
+        // Both profile buttons live in the fixed tab bar outside the scroll view.
+        if result.id == "lyrics.lightProfile" || result.id == "lyrics.darkProfile" { return }
         if result.id == "about.permissions" {
             showsPermissions = true
             return
@@ -690,16 +703,20 @@ struct SettingsView: View {
         }
     }
 
+    private func themeSegments(_ title: String, selection: Binding<String>) -> some View {
+        settingsSegments(title, selection: selection, choices: ["System", "Light", "Dark"]) {
+            switch $0 {
+            case "Light": "浅色"
+            case "Dark": "深色"
+            default: "跟随系统"
+            }
+        }
+    }
+
     private var generalPage: some View {
         VStack(alignment: .leading, spacing: 20) {
             settingsSection("外观") {
-                settingsSegments("主题", selection: $appearance.theme, choices: ["System", "Light", "Dark"]) {
-                    switch $0 {
-                    case "Light": "浅色"
-                    case "Dark": "深色"
-                    default: "跟随系统"
-                    }
-                }
+                themeSegments("主题", selection: $appearance.theme)
                     .modifier(settingAnchor("theme"))
                 percentControl("玻璃密度", value: $appearance.glassDensity, range: 0.35...0.95)
                     .modifier(settingAnchor("density"))
@@ -744,6 +761,13 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
     }
 
+    private var profileSeparator: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+    }
+
     @ViewBuilder private var settingsTabs: some View {
         switch page {
         case .weather: tabPicker("天气设置分类", $weatherSubpage)
@@ -752,10 +776,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 tabPicker("歌词设置分类", $lyricsSubpage)
                 if lyricsSubpage == .style {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
+                    profileSeparator
                     lyricProfilePicker
                 }
             }
@@ -781,9 +802,13 @@ struct SettingsView: View {
     }
 
     private var editingOptions: Binding<NotchLyricsOptions> {
+        lyricOptions(compact: false)
+    }
+
+    private func lyricOptions(compact: Bool) -> Binding<NotchLyricsOptions> {
         let dark = editingMode.dark
-        return Binding(get: { music.notchLyrics.styled(dark: dark) },
-                       set: { music.notchLyrics.setStyle($0, dark: dark) })
+        return Binding(get: { music.notchLyrics.styled(dark: dark, compact: compact) },
+                       set: { music.notchLyrics.setStyle($0, dark: dark, compact: compact) })
     }
 
     private var editingLighting: Binding<AlbumLighting> {
@@ -792,25 +817,47 @@ struct SettingsView: View {
                        set: { music.lyricLighting.setStyle($0, dark: dark) })
     }
 
+    private func lyricChoice(_ title: String, symbol: String, selected: Bool,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol).font(.system(size: 11))
+                Text(title).font(.system(size: 11, weight: selected ? .semibold : .medium))
+            }
+            .padding(.horizontal, 8).frame(height: 24)
+            .foregroundStyle(selected ? lyricSelectionColor : Color.primary.opacity(0.72))
+            .background(selected ? lyricSelectionColor.opacity(0.12) : Color.clear, in: Capsule())
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var lyricEffectScope: some View {
+        HStack(spacing: 3) {
+            ForEach([false, true], id: \.self) { expanded in
+                let title = expanded ? "展开配置" : "收起配置"
+                let symbol = expanded ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left"
+                lyricChoice(title, symbol: symbol, selected: expanded == editExpanded) {
+                    editExpanded = expanded
+                }
+                .help(expanded ? "编辑展开歌词的文字光效" : "编辑收起歌词的文字光效")
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("编辑文字光效")
+        .accessibilityIdentifier("Barbarbar.settings.lyricEffectScope")
+        .id("lyrics.effectScope")
+    }
+
     private var lyricProfilePicker: some View {
         HStack(spacing: 3) {
             ForEach(LyricEditingMode.allCases, id: \.self) { mode in
-                let selected = mode == editingMode
-                Button { expandedPreview.display.editingMode = mode } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: mode.dark ? "moon.fill" : "sun.max.fill")
-                            .font(.system(size: 11))
-                        Text(mode.rawValue)
-                            .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                    }
-                    .padding(.horizontal, 8).frame(height: 24)
-                    .foregroundStyle(selected ? lyricSelectionColor : Color.primary.opacity(0.72))
-                    .background(selected ? lyricSelectionColor.opacity(0.12) : Color.clear, in: Capsule())
-                    .contentShape(.capsule)
+                lyricChoice(mode.rawValue, symbol: mode.dark ? "moon.fill" : "sun.max.fill", selected: mode == editingMode) {
+                    expandedPreview.display.editingMode = mode
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(mode.rawValue)
-                .accessibilityAddTraits(selected ? .isSelected : [])
                 .help("预览并编辑" + mode.rawValue + "，保留桌面显示模式")
             }
         }
@@ -909,7 +956,7 @@ struct SettingsView: View {
 
     private var capsuleAppearanceButton: some View {
         let dark = (capsulePreviewScheme ?? colorScheme) == .dark
-        let label = dark ? "切换到日间预览" : "切换到夜间预览"
+        let label = dark ? "切换到浅色预览" : "切换到深色预览"
         return Button {
             capsulePreviewScheme = dark ? .light : .dark
         } label: {
@@ -922,7 +969,7 @@ struct SettingsView: View {
         .glassEffect(.regular.interactive(), in: Circle())
         .help(label + "，仅影响胶囊预览")
         .accessibilityLabel(label)
-        .accessibilityValue(dark ? "夜间" : "日间")
+        .accessibilityValue(dark ? "深色" : "浅色")
         .accessibilityIdentifier("Barbarbar.settings.capsuleAppearance")
     }
 
@@ -1349,14 +1396,8 @@ struct SettingsView: View {
                 settingsSection("桌面歌词") {
                     SettingsSwitch(lyricVisibilityTitle, isOn: $music.notchLyrics.enabled)
                         .modifier(settingAnchor("lyrics.visible"))
-                    settingsSegments("显示模式", selection: $music.notchLyrics.theme, choices: ["System", "Light", "Dark"]) {
-                        switch $0 {
-                        case "Light": "始终日间"
-                        case "Dark": "始终夜间"
-                        default: "跟随系统"
-                        }
-                    }
-                    .modifier(settingAnchor("lyrics.theme"))
+                    themeSegments("显示模式", selection: $music.notchLyrics.theme)
+                        .modifier(settingAnchor("lyrics.theme"))
                     SettingsSwitch(NotchLyricsOptions.hideWhenPausedLabel, isOn: $music.notchLyrics.hidesWhenPaused)
                         .modifier(settingAnchor("lyrics.pause"))
                     SettingsSwitch(NotchLyricsOptions.hideInFullScreenLabel, isOn: $music.notchLyrics.hidesInFullScreen)
@@ -1482,36 +1523,49 @@ struct SettingsView: View {
 
     @ViewBuilder private var lyricStyleSections: some View {
         let profile = editingOptions
+        let effects = lyricOptions(compact: !editExpanded)
+        let scopePicker = HStack(spacing: 10) {
+            profileSeparator
+            lyricEffectScope
+        }
         lightingSection(.lyrics, editingLighting)
-        settingsSection("文字光效") {
-            LyricEffectSetting(title: "逐字联动轻抬", enabled: profile.usesWordLift,
-                               style: profile.wordLiftStyle, caption: LyricInkNames.lift.label(in: editingMode),
+        SettingsSectionCard(title: "文字光效", trailing: scopePicker, followsTitle: true) {
+            LyricEffectSetting(title: "逐字联动轻抬", enabled: effects.usesWordLift,
+                               style: effects.wordLiftStyle, caption: LyricInkNames.lift.label(in: editingMode),
                                tooltip: { $0 == .codex ? "前字缓落，后字提前抬起，自然衔接" : "左右相邻的字跟着轻抬，略微倾斜" })
                 .modifier(settingAnchor("lyrics.wordLift"))
-            LyricEffectSetting(title: "边缘色散", enabled: profile.usesLyricDispersion,
-                               style: profile.dispersionStyle, caption: LyricInkNames.dispersion.label(in: editingMode),
+            LyricEffectSetting(title: "边缘色散", enabled: effects.usesLyricDispersion,
+                               style: effects.dispersionStyle, caption: LyricInkNames.dispersion.label(in: editingMode),
                                tooltip: { [day = !editingMode.dark] style in
                                    if style == .codex { return "细彩边跟着点亮的笔画向前移动" }
                                    return day ? "彩光从深色笔画下方透出" : "细微的彩光留在笔画内"
                                })
                 .modifier(settingAnchor("lyrics.dispersion"))
-            LyricEffectSetting(title: "光学炫光", enabled: profile.usesWordGlow,
-                               style: profile.wordGlowStyle, caption: LyricInkNames.glow.label(in: editingMode),
-                               tooltip: { [day = !editingMode.dark] style in
-                                   if day { return style == .codex ? "已唱笔画内晕开墨色" : "釉面微光与水晶焦散随笔画掠过" }
+            LyricEffectSetting(title: "光学炫光", enabled: effects.usesWordGlow,
+                               style: effects.wordGlowStyle, caption: LyricInkNames.glow.label(in: editingMode),
+                               tooltip: { [day = !editingMode.dark, editExpanded] style in
+                                   if day {
+                                       if style == .antigravity { return "一抹珍珠白的反光掠过已唱笔画" }
+                                       return editExpanded ? "已唱笔画内晕开专辑主色的深墨" : "沿歌词原色提亮已唱笔画"
+                                   }
                                    return style == .codex ? "逐字辉光从前一个字平缓过渡到下一个字" : "柔白辉光带一线横向微光"
                                })
                 .modifier(settingAnchor("lyrics.wordGlow"))
-            LyricEffectSetting(title: "歌词虚化", enabled: profile.usesDistanceBlur,
-                               style: profile.distanceBlurLevel, selectionLabel: "强度")
-                .modifier(settingAnchor("lyrics.distanceBlur"))
-                .help("展开时，离正唱句越远的歌词越模糊。")
+            if editExpanded {
+                LyricEffectSetting(title: "歌词虚化", enabled: profile.usesDistanceBlur,
+                                   style: profile.distanceBlurLevel, selectionLabel: "强度")
+                    .modifier(settingAnchor("lyrics.distanceBlur"))
+                    .help("离正唱句越远的歌词越模糊。")
+            }
+        }
+        .id("ink-\(editingMode.rawValue)-\(editExpanded)")
+        settingsSection("文字明暗") {
             percentControl("文字柔影", value: profile.shadow, range: 0...1)
                 .modifier(settingAnchor("lyrics.shadow"))
             if editingMode.dark {
                 SettingsSwitch("HDR 歌词高亮", isOn: $music.notchLyrics.usesHDRLyricHighlights)
                     .modifier(settingAnchor("lyrics.hdr"))
-                    .help("夜间模式下，支持 HDR 的屏幕可提亮当前歌词、歌名进度和间奏点。")
+                    .help("深色模式下，支持 HDR 的屏幕可提亮当前歌词、歌名进度和间奏点。")
                 if music.notchLyrics.usesHDRLyricHighlights {
                     settingsSegments("HDR 亮度", selection: $music.notchLyrics.hdrBrightness,
                                      choices: NotchLyricsOptions.HDRBrightness.allCases) {
@@ -1693,19 +1747,21 @@ enum SettingsFormInk {
 struct SettingsSectionCard<Trailing: View, Content: View>: View {
     let title: String
     let trailing: Trailing
+    var followsTitle = false
     @ViewBuilder let content: Content
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12)
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+            HStack(spacing: followsTitle ? 10 : 8) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(SettingsFormInk.label)
                     .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
+                if !followsTitle { Spacer(minLength: 0) }
                 trailing
+                if followsTitle { Spacer(minLength: 0) }
             }
             .padding(.horizontal, 3)
             Group(subviews: content) { rows in
@@ -1741,9 +1797,10 @@ private struct LyricInkNames {
     var nightAlias = ""
 
     static let lift = Self(day: ("水波轻漾", "紧致柔连"), night: ("水波轻漾", "紧致柔连"))
-    static let dispersion = Self(day: ("棱镜色散", "宝石棱镜"), night: ("棱镜色散", "笔画内色散"))
+    static let dispersion = Self(day: ("棱镜色散", "水晶焦散"), night: ("棱镜色散", "流萤色散"),
+                                 dayAlias: "宝石棱镜", nightAlias: "笔画内色散")
     static let glow = Self(day: ("水墨炫光", "釉面微光"), night: ("月晕柔光", "夜航白光"),
-                           dayAlias: "水晶焦散", nightAlias: "逐字辉光")
+                           nightAlias: "逐字辉光")
 
     var aliases: String {
         [day.codex, day.antigravity, dayAlias, night.codex, night.antigravity, nightAlias, "Codex Antigravity"].joined(separator: " ")

@@ -8,6 +8,8 @@ struct LyricDaylight: Equatable, Sendable {
     private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
     static let sky = RGB(0.23, 0.51, 0.96)
     let caustic: RGB
+    private let hasAlbumColor: Bool
+    var albumInk: RGB? { hasAlbumColor ? caustic : nil }
 
     private static func rgb(_ color: CGColor) -> RGB? {
         guard let c = color.converted(to: space, intent: .relativeColorimetric, options: nil)?.components,
@@ -15,11 +17,13 @@ struct LyricDaylight: Equatable, Sendable {
         return RGB(c[0], c[1], c[2])
     }
 
-    init(cover: CGColor? = nil) {
+    init(cover: CGColor? = nil, useAlbumInk: Bool = true) {
         guard let color = cover.flatMap(Self.rgb), color.max() - color.min() > 0.025 else {
             caustic = Self.sky
+            hasAlbumColor = false
             return
         }
+        hasAlbumColor = useAlbumInk
         // Keep the hue of a dark or pale cover, with enough chroma on glass.
         let hue = (color - color.min()) / (color.max() - color.min())
         let floor = min(0.35, max(0.13, color.min()))
@@ -36,8 +40,8 @@ struct LyricDaylight: Equatable, Sendable {
         let compactInk: RGB?
         let pearlGain: Double
 
-        init(ink: CGColor, compact: Bool, watercolor: Bool = true) {
-            guard compact, let color = LyricDaylight.rgb(ink), color.max() - color.min() > 0.015 else {
+        init(ink: CGColor, compact: Bool, watercolor: Bool = true, album: RGB? = nil) {
+            guard let color = compact ? LyricDaylight.rgb(ink) : album, color.max() - color.min() > 0.015 else {
                 shade = RGB(27, 33, 78) / 255
                 body = RGB(9, 105, 143) / 255
                 light = RGB(28, 157, 174) / 255
@@ -46,8 +50,8 @@ struct LyricDaylight: Equatable, Sendable {
                 pearlGain = 1
                 return
             }
-            // Resolve the actual line ink once, including custom colors.
-            compactInk = color
+            // Never use the cover hue to recolor the prism or the small lettering.
+            compactInk = compact ? color : nil
             func linear(_ x: Double) -> Double { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
             let r = linear(color.x), g = linear(color.y), b = linear(color.z)
             let l = cbrt(0.412221471*r + 0.536332536*g + 0.051445993*b)
@@ -55,7 +59,7 @@ struct LyricDaylight: Equatable, Sendable {
             let s = cbrt(0.088302462*r + 0.281718838*g + 0.629978701*b)
             let level = 0.210454255*l + 0.793617785*m - 0.004072047*s
             // Keep a trace of the glaze even on very pale lettering.
-            pearlGain = 1 - 0.9 * lyricSmoothStep(level)
+            pearlGain = compact ? 1 - 0.9 * lyricSmoothStep(level) : 1
             guard watercolor else {
                 shade = color
                 body = color
@@ -70,7 +74,8 @@ struct LyricDaylight: Equatable, Sendable {
             let unit = SIMD2(a, y) / max(0.0001, hypot(a, y))
             func srgb(_ x: Double) -> Double { x <= 0.0031308 ? 12.92*x : 1.055*pow(x, 1/2.4) - 0.055 }
             func tint(_ target: Double, _ chroma: Double) -> RGB {
-                let value = max(level, target)
+                // Expanded black lettering needs the same ink depth even on pale covers.
+                let value = compact ? max(level, target) : target
                 var amount = chroma
                 for _ in 0..<42 {
                     let u = unit.x * amount, v = unit.y * amount
@@ -82,9 +87,16 @@ struct LyricDaylight: Equatable, Sendable {
                                   -1.268438005*l + 2.609757401*m - 0.341319397*s,
                                   -0.004196086*l - 0.703418615*m + 1.707614701*s)
                     if rgb.min() >= 0, rgb.max() <= 1 { return RGB(srgb(rgb.x), srgb(rgb.y), srgb(rgb.z)) }
-                    amount *= 0.93
+                    amount *= compact ? 0.93 : 0.91
                 }
-                return color
+                return compact ? color : RGB(repeating: srgb(value))
+            }
+            if !compact {
+                shade = tint(0.254, 0.105)
+                body = tint(0.452, 0.164)
+                light = tint(0.656, 0.160)
+                prismTint = nil
+                return
             }
             shade = tint(0.448, 0.137)
             body = tint(0.582, 0.145)
@@ -529,7 +541,8 @@ struct LyricInkFrame {
     private func daylightLayers(_ light: LyricDaylight, ink: CGColor) -> [(Pose, LyricInkTexture.DayLayers)] {
         guard options.glow != nil || options.dispersion != nil else { return [] }
         let watercolor = options.glow == .codex || options.dispersion == .codex
-        let palette = LyricDaylight.Pigment(ink: ink, compact: compact, watercolor: watercolor)
+        let palette = LyricDaylight.Pigment(ink: ink, compact: compact, watercolor: watercolor,
+                                            album: options.glow == .codex && !whole ? light.albumInk : nil)
         return poses.compactMap { pose in
             let dispersion = whole || pose.front != nil ? options.dispersion : nil
             let glow = !whole && pose.glow > 0 ? options.glow : nil

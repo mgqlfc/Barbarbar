@@ -452,6 +452,10 @@ extension LyricInkTexture {
     private typealias RGB = LyricDaylight.RGB
     private typealias Style = LyricInkOptions.Style
 
+    // The compact daylight study changed layer opacity only, not the optical
+    // strength used for refraction distances, sweep width or motion.
+    private static let compactDayGain = 1.40
+
     private struct DayKey: Equatable {
         let light: LyricDaylight
         let pigment: LyricDaylight.Pigment
@@ -461,6 +465,7 @@ extension LyricInkTexture {
         let glow, dispersion: Style?
         let edge, tangent, direction: Double
         let trail, flash, edgeAlpha: Double
+        var glazeGain: Double { compact && glow == .antigravity ? LyricInkTexture.compactDayGain : 1 }
     }
 
     struct DayLayers {
@@ -560,7 +565,7 @@ extension LyricInkTexture {
         let radius = (compact ? 2.4 : 4.2) * min(1.25, max(0.7, size / (compact ? 12.5 : 26)))
         let r = Int((radius * 2).rounded()), diagonal = Int((radius * 1.44).rounded())
         let color = lacquer ? (key.pigment.compactInk ?? key.light.caustic) : key.pigment.light
-        let gain = (compact ? 0.24 : 0.30) * (0.35 + 0.85 * strength)
+        let gain = (compact ? 0.24 : 0.30) * (0.35 + 0.85 * strength) * key.glazeGain
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         for y in 0..<height {
             let edge = dayEdge(key, y: Double(y * 2) + 1) / 2
@@ -600,7 +605,8 @@ extension LyricInkTexture {
         let density = (coverage(at: edge - 1).y + 2 * coverage(at: edge).y + coverage(at: edge + 1).y) / 4
         let flash = pose.energy * pose.edgeExposure * lyricSmoothStep(density / 0.31)
         // Attenuate only the jewel layer's alpha, preserving its refraction distances.
-        let edgeGain: CGFloat = dispersion == .antigravity && pigment.compactInk != nil ? 0.75 : 1
+        let edgeGain = compact && dispersion == .antigravity
+            ? Self.compactDayGain * (pigment.compactInk == nil ? 1 : 0.75) : 1
         let key = DayKey(light: light, pigment: pigment, compact: compact, whole: whole, width: width,
                          glow: glow, dispersion: dispersion, edge: edge, tangent: tan(pose.angle),
                          direction: pose.backwards ? -1 : 1, trail: pose.glow, flash: flash,
@@ -761,7 +767,7 @@ extension LyricInkTexture {
         let phase = key.whole ? 0 : (rect.minX + key.edge / scale) / size
         let sweep = (key.compact ? 14 : 24) + strength * (key.compact ? 7 : 14)
         let pearl = min(0.82, 0.16 + 0.55 * strength) * Self.unit(0.55 + 0.45 * key.flash)
-            * key.trail * key.pigment.pearlGain
+            * key.trail * key.pigment.pearlGain * key.glazeGain
         for y in oy..<(oy + hh) {
             let row = y * w
             let head = dayEdge(key, y: Double(y) + 0.5) - 0.5
