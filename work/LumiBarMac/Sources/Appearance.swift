@@ -568,6 +568,10 @@ struct SettingsView: View {
             ("lyrics.lineSpacing", "收起行间距", "两行 间距")
         ])
         index += entries(.lyrics(.style), [
+            ("lyrics.wordLift", "逐字联动轻抬", "逐字轻抬 上浮 放大 弹性 Codex Antigravity"),
+            ("lyrics.dispersion", "边缘色散", "棱镜 彩虹 逐字 逐行 Codex Antigravity"),
+            ("lyrics.wordGlow", "光学炫光", "逐字辉光 发光 高亮 镜头 Codex Antigravity"),
+            ("lyrics.distanceBlur", "歌词虚化", "距离虚化 展开歌词 上下文 模糊 高档 低档"),
             ("lyrics.theme", "歌词主题", "日间 夜间 深色 浅色"),
             ("lyrics.shadow", "文字柔影", "阴影"),
             ("lyrics.lightShadow", "浅色模式减弱文字阴影", "阴影 柔影"),
@@ -1327,6 +1331,19 @@ struct SettingsView: View {
     @ViewBuilder private var lyricStyleSections: some View {
         lightingSection(.lyrics, $music.lyricLighting)
         settingsSection("文字光效") {
+            LyricEffectSetting(title: "逐字联动轻抬", enabled: $music.notchLyrics.usesWordLift,
+                               style: $music.notchLyrics.wordLiftStyle)
+                .modifier(settingAnchor("lyrics.wordLift"))
+            LyricEffectSetting(title: "边缘色散", enabled: $music.notchLyrics.usesLyricDispersion,
+                               style: $music.notchLyrics.dispersionStyle)
+                .modifier(settingAnchor("lyrics.dispersion"))
+            LyricEffectSetting(title: "光学炫光", enabled: $music.notchLyrics.usesWordGlow,
+                               style: $music.notchLyrics.wordGlowStyle)
+                .modifier(settingAnchor("lyrics.wordGlow"))
+            LyricEffectSetting(title: "歌词虚化", enabled: $music.notchLyrics.usesDistanceBlur,
+                               style: $music.notchLyrics.distanceBlurLevel, selectionLabel: "强度")
+                .modifier(settingAnchor("lyrics.distanceBlur"))
+                .help("展开时，离正唱句越远的歌词越模糊。")
             SettingsSwitch("HDR 歌词高亮", isOn: $music.notchLyrics.usesHDRLyricHighlights)
                 .modifier(settingAnchor("lyrics.hdr"))
                 .help("夜间模式下，支持 HDR 的屏幕可提亮当前歌词、歌名进度和间奏点。")
@@ -1553,6 +1570,37 @@ struct SettingsSectionCard<Trailing: View, Content: View>: View {
                 }
             }
         }
+    }
+}
+
+private struct LyricEffectSetting<Choice: CaseIterable & Hashable & RawRepresentable>: View where Choice.RawValue == String {
+    let title: String
+    @Binding var enabled: Bool
+    @Binding var style: Choice
+    var selectionLabel = "风格"
+    @ViewState private var lastSelection: Choice?
+
+    var body: some View {
+        let toggle = Binding(get: { enabled }, set: { value in
+            if value {
+                if let lastSelection, lastSelection != style { style = lastSelection }
+                else { enabled = true }
+            } else {
+                lastSelection = style
+                enabled = false
+            }
+        })
+        HStack(spacing: 12) {
+            Text(title).font(.system(size: 13)).accessibilityHidden(true)
+                .onTapGesture { toggle.wrappedValue.toggle() }
+            Spacer(minLength: 4)
+            if enabled {
+                LibraryGlassSegments(selection: $style, choices: Array(Choice.allCases)) { $0.rawValue }
+                    .accessibilityElement(children: .contain).accessibilityLabel(title + selectionLabel)
+            }
+            SettingsSwitch(title, isOn: toggle, showsLabel: false)
+        }
+        .frame(minHeight: 29)
     }
 }
 

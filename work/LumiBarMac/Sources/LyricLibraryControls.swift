@@ -375,6 +375,9 @@ struct LibraryKaraokeLine: View {
     let showTranslation: Bool
     let width: CGFloat
     let scale: CGFloat
+    let options: NotchLyricsOptions
+    let playing: Bool
+    let daylight: LyricDaylight?
     @ViewState private var drawing: AttachedLyricDrawing?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -394,13 +397,10 @@ struct LibraryKaraokeLine: View {
         VStack(alignment: .leading, spacing: 5 * scale) {
             if let drawing {
                 let baseline = drawing.firstBaseline
-                Canvas { context, size in
-                    context.withCGContext { cg in
-                        drawing.draw(in: cg, height: size.height, color: active ? sungInk : dormantInk,
-                                     unsung: dormantInk, position: position, shadow: 0)
-                    }
-                }
-                .frame(height: drawing.height)
+                let effects = active && position != nil
+                    ? LyricInkOptions(options, motion: !reduceMotion, playing: playing, daylight: daylight) : nil
+                LyricInkCanvas(drawing: drawing, color: active ? sungInk : dormantInk, unsung: dormantInk,
+                               position: position, shadow: 0, highlightOpacity: 1, effects: effects)
                 .alignmentGuide(.firstTextBaseline) { _ in baseline }
                 .accessibilityLabel(lyric.text)
             } else {

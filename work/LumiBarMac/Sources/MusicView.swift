@@ -648,6 +648,7 @@ private struct LyricsPane: View {
     let acceptsManualText: Bool
     let attachedStyle: AttachedLyricsStyle?
     @ViewState private var focusedFrame: CGRect?
+    @ViewState private var attachedFocusY: CGFloat?
     @ViewState private var followScroll = FollowScroll()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -667,10 +668,10 @@ private struct LyricsPane: View {
 
     private struct FollowLayout: Equatable {
         let focus: ScrollFocus
-        let y: CGFloat
+        let frame: CGRect
     }
 
-    private nonisolated static let contentSpace = "lyrics-content"
+    private nonisolated static let contentSpace = ExpandedLyricFocus.contentSpace
     private var gap: CGFloat { min(18, max(9, appearance.lyricsSize * 0.5)) }
     private var step: CGFloat { appearance.lyricsSize * 1.3 + gap }
     private var focusTop: CGFloat {
@@ -683,15 +684,21 @@ private struct LyricsPane: View {
     var body: some View {
         GeometryReader { geometry in
             let name = "lyrics-viewport"
+            let lightMargin = attachedStyle.map { style in
+                LyricInkTexture.lightOutset(size: style.font.pointSize,
+                                            style: style.options.usesWordGlow ? style.options.wordGlowStyle : nil,
+                                            ink: style.options.usesWordLift || style.options.usesLyricDispersion,
+                                            daylight: style.daylight != nil).width
+            } ?? 0
             let height = max(1, geometry.size.height)
             let originalHeight = max(1, height - fadeExtension)
             let attachedFocusTop = min(max(1, originalHeight - appearance.lyricsSize * 1.3) * 0.67,
                                        scrollFocusTop) + fadeExtension
             ScrollViewReader { reader in
                 TimelineView(.animation(minimumInterval: attachedStyle == nil ? 0.12 : 0.06,
-                                        paused: frozen || !track.playing)) { _ in
+                                        paused: frozen || !track.playing)) { tick in
                     let shift = calibration + offset
-                    let position = track.lyricPosition(offset: shift, frozen: frozen)
+                    let position = track.lyricPosition(at: tick.date, offset: shift, frozen: frozen)
                     let usesVocalTiming = showsCountdown && (!acceptsManualText || lines.contains(where: \.isVocalLine))
                     let active = lines.lastIndex {
                         usesVocalTiming ? $0.vocalStartTime <= position && $0.isVocalLine : $0.time <= position
@@ -699,8 +706,9 @@ private struct LyricsPane: View {
                     let countdown = showsCountdown ? LyricCountdown.current(in: lines, track: track, position: position,
                                                                             offset: shift, acceptsManualText: acceptsManualText) : nil
                     let anchor = countdown?.nextIndex ?? active
-                    let released = countdown == nil && attachedStyle != nil && motion
-                        ? releasedRow(before: active, at: position, usesVocalTiming: usesVocalTiming) : nil
+                    let handoff = attachedStyle != nil && motion
+                        ? rowHandoff(active: active, at: position, countdown: countdown, usesVocalTiming: usesVocalTiming)
+                        : RowHandoff()
                     let line = (anchor ?? lines.indices.first).map { lines[$0] }
                     let focus = ScrollFocus(index: anchor, isCountdown: countdown != nil, cueTime: line?.time, text: line?.text,
                                             translation: line?.translation, viewport: geometry.size, step: step)
@@ -709,17 +717,19 @@ private struct LyricsPane: View {
                         lyricStack {
                             ForEach(lines.indices, id: \.self) { index in
                                 if let countdown, countdown.nextIndex == index {
-                                    ExpandedCountdownDots(countdown: countdown, style: attachedStyle,
-                                                          scale: appearance.lyricsSize / 10)
+                                    ExpandedCountdownDots(start: countdown.start, duration: countdown.duration,
+                                                          caption: countdown.caption, track: track, offset: shift,
+                                                          frozen: frozen, style: attachedStyle,
+                                                          scale: appearance.lyricsSize / 10, motion: motion)
                                         .frame(height: appearance.lyricsSize * 1.3)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .accessibilityAddTraits(.isSelected)
                                         .onGeometryChange(for: FollowLayout?.self, of: { proxy in
                                             attachedFocusIndex == index
-                                                ? FollowLayout(focus: focus, y: proxy.frame(in: .named(Self.contentSpace)).minY)
+                                                ? FollowLayout(focus: focus, frame: proxy.frame(in: .named(Self.contentSpace)))
                                                 : nil
                                         }) { layout in
-                                            if let layout { followScroll.request(layout, top: attachedFocusTop, motion: motion) }
+                                            follow(layout, top: attachedFocusTop)
                                         }
                                         .id(RowID.countdown(index))
                                 }
@@ -731,23 +741,25 @@ private struct LyricsPane: View {
                                 let opacity = attachedStyle != nil ? intensity : active.map {
                                     $0 == index ? 1 : abs($0 - index) <= 2 ? 0.62 : 0.30
                                 } ?? 0.78
-                                let releaseStart = released?.index == index ? released?.start : nil
-                                lyricRow(line, active: singing, releaseStart: releaseStart, width: geometry.size.width)
+                                lyricRow(line, active: singing, releaseStart: handoff.start(for: index, singing: singing),
+                                         width: geometry.size.width)
                                     .animation(motion ? .easeInOut(duration: 0.52) : nil) { row in
                                         row.opacity(opacity)
                                     }
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .accessibilityAddTraits(singing ? .isSelected : [])
-                                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(name)) }) { rect in
-                                        if attachedStyle == nil, active == index { focusedFrame = rect }
+                                    .onGeometryChange(for: CGRect?.self, of: { proxy in
+                                        attachedFocusIndex == nil && singing ? proxy.frame(in: .named(name)) : nil
+                                    }) { rect in
+                                        if let rect { focusedFrame = rect }
                                     }
                                     .onGeometryChange(for: FollowLayout?.self, of: { proxy in
                                         attachedFocusIndex == index && countdown == nil
-                                            ? FollowLayout(focus: focus, y: proxy.frame(in: .named(Self.contentSpace)).minY)
+                                            ? FollowLayout(focus: focus, frame: proxy.frame(in: .named(Self.contentSpace)))
                                             : nil
                                     }) { layout in
-                                        if let layout { followScroll.request(layout, top: attachedFocusTop, motion: motion) }
+                                        follow(layout, top: attachedFocusTop)
                                     }
                                     .id(RowID.lyric(index))
                             }
@@ -762,6 +774,7 @@ private struct LyricsPane: View {
                         }
                     }
                     .coordinateSpace(name: name)
+                    .scrollClipDisabled(lightMargin > 0)
                     .scrollIndicators(.never, axes: .vertical)
                     .onChange(of: focus, initial: true) { old, new in
                         guard attachedStyle == nil else { return }
@@ -786,6 +799,9 @@ private struct LyricsPane: View {
                 }
             }
             .onDisappear { followScroll.reset() }
+            // The top and bottom fade belongs to the viewport. Do not turn its
+            // horizontal sides into hard stops at the lyric or countdown origin.
+            .padding(.horizontal, lightMargin)
             .mask {
                 let top = focusedFrame?.minY ?? focusTop
                 let lineHeight = focusedFrame?.height ?? appearance.lyricsSize * 1.3
@@ -801,7 +817,14 @@ private struct LyricsPane: View {
                                        .init(color: .black.opacity(0.42), location: lower + (1 - lower) * 0.53),
                                        .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
             }
+            .padding(.horizontal, -lightMargin)
         }
+    }
+
+    private func follow(_ layout: FollowLayout?, top: CGFloat) {
+        guard let layout else { return }
+        attachedFocusY = layout.frame.midY
+        followScroll.request(layout, top: top, motion: motion)
     }
 
     // Move the actual clip bounds. SwiftUI's animated scrollTo can briefly
@@ -831,7 +854,7 @@ private struct LyricsPane: View {
                 let animate = motion && previous?.viewport == focus.viewport && previous?.step == focus.step
                     && (previous?.index != focus.index || previous?.isCountdown != focus.isCountdown)
                     && previous?.index.map { abs($0 - (focus.index ?? 0)) <= 2 } == true
-                self.move(scroll, content: content, offset: next.y - top, animate: animate)
+                self.move(scroll, content: content, offset: next.frame.minY - top, animate: animate)
             }
         }
 
@@ -915,13 +938,45 @@ private struct LyricsPane: View {
         }
     }
 
-    private func releasedRow(before active: Int?, at position: Double, usesVocalTiming: Bool)
-        -> (index: Int, start: Double)? {
-        guard let active, active > 0 else { return nil }
+    private struct RowHandoff {
+        var activeEnd: Double?
+        var leaving: (index: Int, start: Double)?
+
+        func start(for index: Int, singing: Bool) -> Double? {
+            if singing { return activeEnd }
+            return leaving?.index == index ? leaving?.start : nil
+        }
+    }
+
+    // The row timeline can cross the next cue between two scroll updates.
+    // Give it the same boundary before and after the row loses focus.
+    private func rowHandoff(active: Int?, at position: Double, countdown: LyricCountdown?,
+                            usesVocalTiming: Bool) -> RowHandoff {
+        guard let active else { return RowHandoff() }
+        var handoff = RowHandoff()
+        if let countdown {
+            if !countdown.isIntro && position - countdown.start < AttachedLyricRow.releaseDuration {
+                handoff.leaving = (active, countdown.start)
+            }
+            return handoff
+        }
+        func boundary(from index: Int, to next: Int) -> Double {
+            guard usesVocalTiming else { return lines[next].time }
+            let end = lines[next].vocalStartTime
+            return LyricCountdown.interludeStart(after: lines[index], before: end, offset: calibration + offset,
+                                                  trackDuration: track.duration) ?? end
+        }
+        if let next = lines.indices.dropFirst(active + 1).first(where: { !usesVocalTiming || lines[$0].isVocalLine }) {
+            handoff.activeEnd = boundary(from: active, to: next)
+        }
         let start = usesVocalTiming ? lines[active].vocalStartTime : lines[active].time
-        guard position - start < AttachedLyricRow.releaseDuration,
-              let previous = lines[..<active].lastIndex(where: { !usesVocalTiming || $0.isVocalLine }) else { return nil }
-        return (previous, start)
+        if position - start < AttachedLyricRow.releaseDuration,
+           let previous = lines[..<active].lastIndex(where: { !usesVocalTiming || $0.isVocalLine }),
+           boundary(from: previous, to: active) == start {
+            // An interlude has already retired the preceding line.
+            handoff.leaving = (previous, start)
+        }
+        return handoff
     }
 
     @ViewBuilder
@@ -929,6 +984,7 @@ private struct LyricsPane: View {
         if let attachedStyle {
             AttachedLyricRow(line: line, track: track, offset: offset, calibration: calibration,
                              width: max(1, width), style: attachedStyle,
+                             lyricFocus: ExpandedLyricFocus(centerY: attachedFocusY, animated: motion),
                              active: active, releaseStart: releaseStart, frozen: frozen)
         } else {
             appearance.styledText(LyricDisplayText(line.text).string, size: appearance.lyricsSize, weight: .semibold)

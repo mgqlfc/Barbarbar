@@ -2092,8 +2092,16 @@ private struct LyricLibraryTimeline: View {
     }
 
     private func lyricContent(_ lyric: Lyric, active: Bool, position: Double?) -> some View {
-        LibraryKaraokeLine(lyric: lyric, active: active, position: active ? position : nil,
-                           showTranslation: showTranslation, width: lyricWidth, scale: Self.timelineScale)
+        let track = active && !lyric.words.isEmpty ? music.track : nil
+        let animate = windowIsActive && track?.playing == true && position != nil
+        let offset = animate ? music.playbackCalibration + music.lyricOffset(for: entry.id) : 0
+        return TimelineView(.animation(paused: !animate)) { tick in
+            let sample = animate ? track?.lyricPosition(at: tick.date, offset: offset) : position
+            LibraryKaraokeLine(lyric: lyric, active: active, position: active ? sample : nil,
+                               showTranslation: showTranslation, width: lyricWidth, scale: Self.timelineScale,
+                               options: music.notchLyrics, playing: animate,
+                               daylight: active ? LyricDaylight(music: music, dark: scheme == .dark) : nil)
+        }
     }
 
     private func timestampLabel(_ time: Double, arrow: String? = nil) -> some View {

@@ -83,6 +83,16 @@ struct NotchLyricsOptions: Codable, Equatable {
     private var reducedLightTextShadow: Bool?
     private var roundedTopCorners: Bool?
     private var hdrLyricHighlights: Bool?
+    // Same optional booleans as the original switches. A missing key uses the
+    // new default, explicit true keeps Codex, and false disables the effect.
+    enum InkStyle: String, CaseIterable { case codex = "Codex", antigravity = "Antigravity" }
+    private var lyricDispersion: Bool?
+    private var lyricWordGlow: Bool?
+    private var lyricWordLift: Bool?
+
+    enum BlurLevel: String, CaseIterable { case high = "高档", low = "低档" }
+    // The optional switch also stores the level. Missing keeps build 268's curve.
+    private var lyricDistanceBlur: Bool?
     private var savedHDRBrightness: String?
     private var systemGlassBorder: Bool?
     private var coverTintedBorder: Bool?
@@ -136,6 +146,51 @@ struct NotchLyricsOptions: Codable, Equatable {
     var usesHDRLyricHighlights: Bool {
         get { hdrLyricHighlights ?? false }
         set { hdrLyricHighlights = newValue }
+    }
+
+    var usesWordLift: Bool {
+        get { lyricWordLift ?? true }
+        set { if newValue != usesWordLift { lyricWordLift = newValue ? nil : false } }
+    }
+
+    var wordLiftStyle: InkStyle {
+        get { lyricWordLift == true ? .codex : .antigravity }
+        set { lyricWordLift = newValue == .codex ? true : nil }
+    }
+
+    var usesLyricDispersion: Bool {
+        get { lyricDispersion ?? true }
+        set { if newValue != usesLyricDispersion { lyricDispersion = newValue ? nil : false } }
+    }
+
+    var dispersionStyle: InkStyle {
+        get { lyricDispersion == true ? .codex : .antigravity }
+        set { lyricDispersion = newValue == .codex ? true : nil }
+    }
+
+    var usesWordGlow: Bool {
+        get { lyricWordGlow ?? true }
+        set { if newValue != usesWordGlow { lyricWordGlow = newValue ? nil : false } }
+    }
+
+    var wordGlowStyle: InkStyle {
+        get { lyricWordGlow == true ? .codex : .antigravity }
+        set { lyricWordGlow = newValue == .codex ? true : nil }
+    }
+
+    var usesDistanceBlur: Bool {
+        get { lyricDistanceBlur ?? true }
+        set { if newValue != usesDistanceBlur { lyricDistanceBlur = newValue ? nil : false } }
+    }
+
+    var distanceBlurLevel: BlurLevel {
+        get { lyricDistanceBlur == true ? .low : .high }
+        set { lyricDistanceBlur = newValue == .low ? true : nil }
+    }
+
+    var distanceBlurScale: CGFloat {
+        guard usesDistanceBlur else { return 0 }
+        return distanceBlurLevel == .low ? 0.5 : 1
     }
 
     var usesSystemGlassBorder: Bool {

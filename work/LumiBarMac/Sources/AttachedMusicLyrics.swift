@@ -238,7 +238,15 @@ struct AttachedLyricsSources: View {
             .animation(appearance.animation && !reduceMotion ? .easeOut(duration: 0.13) : nil,
                        value: header.backgroundOpacity(for: item))
     }
+}
 
+extension LyricDaylight {
+    @MainActor
+    init?(music: MusicModel, dark: Bool, primary: Color? = nil) {
+        guard !dark else { return nil }
+        let cover = music.artwork == nil ? nil : primary ?? music.lyricPalette.colors.first
+        self.init(cover: cover.flatMap { NSColor($0).usingColorSpace(.sRGB)?.cgColor })
+    }
 }
 
 struct AttachedLyricsStyle {
@@ -255,10 +263,12 @@ struct AttachedLyricsStyle {
     let shadow: Double
     let options: NotchLyricsOptions
     let hdr: Bool
+    let daylight: LyricDaylight?
 
     @MainActor
     init(music: MusicModel, appearance: AppearanceModel, dark: Bool) {
         options = music.notchLyrics
+        daylight = LyricDaylight(music: music, dark: dark)
         let neutral: CGFloat = dark ? 1 : 0.03
         hdr = dark && options.usesHDRLyricHighlights
         let ink = NSColor(srgbRed: neutral, green: neutral, blue: neutral, alpha: 1)
@@ -334,6 +344,25 @@ struct LyricTypography: Equatable {
     }
 }
 
+struct ExpandedLyricFocus: Sendable {
+    static let contentSpace = "lyrics-content"
+    let centerY: CGFloat?
+    let animated: Bool
+
+    // Medium at 26 pt. These samples are 76 points apart in the reference
+    // layout. Keep that distance fixed when translations or wrapping change.
+    private static let samples: [CGFloat] = [0, 0.68, 1.50, 2.26, 3, 3.56, 4.08, 4.60]
+
+    func radius(at y: CGFloat?, fontSize: CGFloat) -> CGFloat {
+        guard let centerY, let y, centerY.isFinite, y.isFinite else { return 0 }
+        let position = min(abs(y - centerY) / 76, CGFloat(Self.samples.count - 1))
+        let lower = min(Int(position), Self.samples.count - 2)
+        let base = Self.samples[lower]
+        let radius = base + (Self.samples[lower + 1] - base) * (position - CGFloat(lower))
+        return radius * min(1, fontSize / 26)
+    }
+}
+
 struct AttachedLyricRow: View {
     static let releaseDuration = 0.36
 
@@ -343,11 +372,13 @@ struct AttachedLyricRow: View {
     let calibration: Double
     let width: CGFloat
     let style: AttachedLyricsStyle
+    let lyricFocus: ExpandedLyricFocus
     let active: Bool
     let releaseStart: Double?
     let frozen: Bool
     @ViewState private var originalLayout = AttachedLyricLayoutCache()
     @ViewState private var translationLayout = AttachedLyricLayoutCache()
+    @ViewState private var centerY: CGFloat?
 
     var body: some View {
         let original = originalLayout.drawing(text: line.text, words: line.words, font: style.font, width: width,
@@ -359,12 +390,18 @@ struct AttachedLyricRow: View {
         }
         let showsHighlight = active || releaseStart != nil
         let tracksWords = showsHighlight && style.options.karaoke && original.hasWordTiming
-        let samplesPosition = tracksWords || releaseStart != nil
+        let leaving = !active && releaseStart != nil
+        let samplesPosition = tracksWords || leaving
+        let moving = samplesPosition && track.playing && !frozen &&
+            (leaving || track.lyricPosition(offset: calibration + offset) < original.effectEnd)
 
         // Keep the Canvas and its layout alive when the singing row changes.
-        return TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !samplesPosition || !track.playing || frozen)) { _ in
-            let playhead = samplesPosition ? track.lyricPosition(offset: calibration + offset, frozen: frozen) : nil
-            let position = tracksWords ? releaseStart ?? playhead : nil
+        return TimelineView(.animation(paused: !moving)) { tick in
+            let playhead = samplesPosition ? track.lyricPosition(at: moving ? tick.date : .now,
+                                                               offset: calibration + offset, frozen: frozen) : nil
+            // Hold the sung edge at the handoff while its light fades. The
+            // slower scroll clock must never rewind the spring or relight it.
+            let position = tracksWords ? playhead.map { min($0, releaseStart ?? $0) } : nil
             let highlight = if let releaseStart, let playhead {
                 Self.releasedHighlight(elapsed: playhead - releaseStart)
             } else {
@@ -382,6 +419,11 @@ struct AttachedLyricRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Both inks share the center of the laid-out group. Scrolling the clip
+        // moves neither center in content coordinates.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .named(ExpandedLyricFocus.contentSpace)).midY
+        } action: { centerY = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([line.text, style.options.showTranslation ? line.translation : nil].compactMap { $0 }.joined(separator: "\n"))
     }
@@ -392,24 +434,32 @@ struct AttachedLyricRow: View {
     }
 
     private func releasing(_ ink: NSColor, fraction: Double) -> NSColor {
-        guard releaseStart != nil else { return ink }
+        guard fraction < 1, releaseStart != nil else { return ink }
         return style.original.blended(withFraction: fraction, of: ink) ?? style.original
     }
 
     private func row(_ drawing: AttachedLyricDrawing, color: NSColor, unsung: NSColor? = nil,
                      focus: Double? = nil, fullLineHighlight: Bool = false,
                      highlightOpacity: Double = 1) -> some View {
-        Canvas { context, size in
-            context.withCGContext { cg in
-                drawing.draw(in: cg, height: size.height, color: color, unsung: unsung, position: focus,
-                             shadow: style.shadow, highlightOpacity: highlightOpacity)
-            }
+        let radius = active ? 0
+            : lyricFocus.radius(at: centerY, fontSize: style.font.pointSize) * style.options.distanceBlurScale
+        let effects = (fullLineHighlight || focus != nil)
+            ? LyricInkOptions(style.options, motion: lyricFocus.animated, playing: track.playing && !frozen,
+                              daylight: style.daylight) : nil
+        let transition = Animation.timingCurve(1.0 / 3, 0, 2.0 / 3, 1, duration: active ? 0.15 : 0.68)
+        return LyricInkCanvas(drawing: drawing, color: color, unsung: unsung, position: focus,
+                              shadow: style.shadow, highlightOpacity: highlightOpacity, effects: effects)
+        .animation(lyricFocus.animated ? transition : nil) { canvas in
+            canvas.blur(radius: radius)
         }
-        .frame(height: drawing.height)
         .overlay {
             if style.hdr, highlightOpacity > 0, fullLineHighlight || focus.map({ drawing.sungFraction(at: $0) > 0 }) == true {
-                ExpandedHDRLyricInk(drawing: drawing, size: CGSize(width: width, height: drawing.height),
-                                    color: style.sung, position: focus, brightness: style.options.hdrBrightness)
+                let inset = drawing.inkInset(effects)
+                let size = CGSize(width: width + inset * 2, height: drawing.height + inset * 2)
+                ExpandedHDRLyricInk(drawing: drawing, size: size, color: style.sung, position: focus,
+                                    brightness: style.options.hdrBrightness, effects: effects, strength: highlightOpacity)
+                    .frame(width: size.width, height: size.height)
+                    .padding(-inset)
                     .opacity(highlightOpacity)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -445,41 +495,56 @@ private final class AttachedLyricLayoutCache {
     }
 }
 
+/// Keep the full light field inside the backing surface. Negative padding gives
+/// the parent exactly the original line box, including when a lyric wraps.
+struct LyricInkCanvas: View {
+    let drawing: AttachedLyricDrawing
+    let color: NSColor
+    let unsung: NSColor?
+    let position: Double?
+    let shadow: Double
+    let highlightOpacity: Double
+    let effects: LyricInkOptions?
+
+    var body: some View {
+        let space = LyricInkTexture.lightOutset(size: drawing.pointSize, style: position == nil ? nil : effects?.glow,
+                                               ink: drawing.inkInset(effects) > 0, daylight: effects?.daylight != nil)
+        Canvas { context, _ in
+            context.withCGContext { cg in
+                cg.translateBy(x: space.width, y: space.height)
+                drawing.draw(in: cg, height: drawing.height, color: color, unsung: unsung, position: position,
+                             shadow: shadow, highlightOpacity: highlightOpacity, effects: effects)
+            }
+        }
+        .frame(height: drawing.height + 2 * space.height)
+        .padding(.vertical, -space.height)
+        .padding(.horizontal, -space.width)
+        .allowsHitTesting(false)
+    }
+}
+
 struct AttachedLyricDrawing {
     private struct Fragment {
         let line: CTLine
         let ascent: CGFloat
         let height: CGFloat
-        let slices: [WordSlice]
-    }
-
-    private struct WordSlice {
-        let time: Double
-        let duration: Double
-        let start: Double
-        let span: Double
-        let left: CGFloat
-        let right: CGFloat
-
-        var width: CGFloat { abs(right - left) }
-
-        func fraction(at position: Double) -> Double {
-            guard position >= time else { return 0 }
-            let spoken = duration > 0 ? (position - time) / duration : 1
-            return min(1, max(0, (spoken - start) / span))
-        }
-
-        func clip(at position: Double, y: CGFloat, height: CGFloat) -> CGRect? {
-            let filledWidth = width * fraction(at: position)
-            guard filledWidth > 0 else { return nil }
-            return CGRect(x: left <= right ? left : left - filledWidth, y: y, width: filledWidth, height: height)
-        }
+        let slices: [LyricWordSlice]
+        let effects: LyricInkLine
     }
 
     private let fragments: [Fragment]
     let height: CGFloat
+    let pointSize: CGFloat
     var firstBaseline: CGFloat { fragments.first?.ascent ?? 0 }
+    let effectEnd: Double
     var hasWordTiming: Bool { fragments.contains { !$0.slices.isEmpty } }
+
+    // Accents can cross the typographic ascender as a glyph rises. Give
+    // the sung mask and both brightness passes the same extra drawing room.
+    func inkInset(_ effects: LyricInkOptions?) -> CGFloat {
+        guard let effects, effects.lift != nil || effects.dispersion != nil else { return 0 }
+        return LyricInkTexture.inkOutset(size: pointSize)
+    }
 
     func sungFraction(at position: Double) -> Double {
         var sung = 0.0
@@ -495,6 +560,7 @@ struct AttachedLyricDrawing {
 
     init(text: String, words: [Lyric.Word], font: NSFont, width: CGFloat, balances: Bool,
          chineseFont: NSFont? = nil) {
+        pointSize = font.pointSize
         let source = words.isEmpty ? text : words.map(\.text).joined()
         // Flatten line breaks without changing their UTF-16 length before remapping the word ranges.
         let prepared = LyricDisplayText(source.components(separatedBy: .newlines).joined(separator: " "))
@@ -520,12 +586,7 @@ struct AttachedLyricDrawing {
             ranges = wrapped
         }
 
-        var cursor = 0
-        let timedWords = prepared.timedWords(words).map { word in
-            let length = word.text.utf16.count
-            defer { cursor += length }
-            return (word, NSRange(location: cursor, length: length))
-        }
+        let timedWords = prepared.timedWords(words)
         fragments = ranges.map { range in
             let line = CTTypesetterCreateLine(typesetter, CFRange(location: range.location, length: range.length))
             var ascent: CGFloat = 0
@@ -533,118 +594,129 @@ struct AttachedLyricDrawing {
             let lineWidth = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
             let baseline = max(font.ascender, ascent)
             let lineHeight = ceil(baseline + max(-font.descender, descent)) + 2
-            let slices = timedWords.compactMap { word, wordRange -> WordSlice? in
-                let overlap = NSIntersectionRange(range, wordRange)
-                guard overlap.length > 0, word.time.isFinite, word.duration.isFinite else { return nil }
-                let start = Double(overlap.location - wordRange.location) / Double(wordRange.length)
-                let span = Double(overlap.length) / Double(wordRange.length)
-                let left = min(lineWidth, max(0, CTLineGetOffsetForStringIndex(line, overlap.location, nil)))
-                let right = min(lineWidth, max(0, CTLineGetOffsetForStringIndex(line, NSMaxRange(overlap), nil)))
-                return WordSlice(time: word.time, duration: word.duration, start: start, span: span, left: left, right: right)
-            }
-            return Fragment(line: line, ascent: baseline, height: lineHeight, slices: slices)
+            let slices = LyricWordSlice.make(timedWords, line: line, range: range, width: lineWidth)
+            return Fragment(line: line, ascent: baseline, height: lineHeight, slices: slices,
+                            effects: LyricInkLine(line, text: display, size: font.pointSize))
         }
+        effectEnd = fragments.lazy.flatMap(\.slices).map { $0.time + $0.duration }.max().map { $0 + 1 } ?? 0
         height = max(1, fragments.reduce(0) { $0 + $1.height })
     }
 
     func draw(in context: CGContext, height: CGFloat, color: NSColor, unsung: NSColor?, position: Double?,
-              shadow: Double, highlightOpacity: Double = 1) {
+              shadow: Double, highlightOpacity: Double = 1, effects: LyricInkOptions? = nil) {
         context.saveGState()
         context.translateBy(x: 0, y: height)
         context.scaleBy(x: 1, y: -1)
-        context.textMatrix = .identity
+        let highlight = color.withAlphaComponent(color.alphaComponent * highlightOpacity)
+        paint(in: context, base: color.cgColor, unsung: unsung?.cgColor, ink: highlight.cgColor,
+              position: position, shadow: shadow, effects: effects, strength: highlightOpacity)
+        context.restoreGState()
+    }
+
+    func drawSung(in context: CGContext, ink: CGColor, at position: Double?,
+                  effects: LyricInkOptions? = nil, strength: Double = 1) {
+        paint(in: context, base: nil, unsung: nil, ink: ink, position: position, shadow: 0,
+              effects: effects, strength: strength)
+    }
+
+    private func paint(in context: CGContext, base: CGColor?, unsung: CGColor?, ink: CGColor,
+                       position: Double?, shadow: Double, effects: LyricInkOptions?, strength: Double) {
         var y = height
+        let inset = inkInset(effects)
         for fragment in fragments {
-            let origin = CGPoint(x: 0, y: y - fragment.ascent)
+            let baseline = y - fragment.ascent
             y -= fragment.height
-            let timed = position != nil && !fragment.slices.isEmpty
+            let clips = position.map { time in
+                fragment.slices.compactMap { $0.clip(at: time, y: y - baseline - inset, height: fragment.height + 2 * inset) }
+            }
+            let frame = effects.flatMap {
+                fragment.effects.frame(slices: fragment.slices, position: position, options: $0,
+                                       compact: false, opacity: strength)
+            }
             context.saveGState()
-            if shadow > 0 {
-                context.setShadow(offset: .init(width: 0, height: -1), blur: 5 * shadow,
-                                  color: NSColor.black.withAlphaComponent(0.42 * shadow).cgColor)
-            }
-            context.setFillColor((timed ? unsung ?? color : color).cgColor)
-            context.textPosition = origin
-            CTLineDraw(fragment.line, context)
+            context.translateBy(x: 0, y: baseline)
+            let paper = position != nil && !fragment.slices.isEmpty ? unsung ?? base : base
+            LyricInkFrame.paint(in: context, line: fragment.line, frame: frame, base: paper,
+                                ink: ink, clips: clips, shadow: shadow)
             context.restoreGState()
-            if let position, highlightOpacity > 0 {
-                let highlight = color.withAlphaComponent(color.alphaComponent * highlightOpacity)
-                paintSung(fragment, baseline: origin, bottom: y, in: context, ink: highlight.cgColor, at: position)
-            }
         }
-        context.restoreGState()
-    }
-
-    func drawSung(in context: CGContext, ink: CGColor, at position: Double?) {
-        context.textMatrix = .identity
-        var y = height
-        for fragment in fragments {
-            let origin = CGPoint(x: 0, y: y - fragment.ascent)
-            y -= fragment.height
-            if let position {
-                paintSung(fragment, baseline: origin, bottom: y, in: context, ink: ink, at: position)
-            } else {
-                context.setFillColor(ink)
-                context.textPosition = origin
-                CTLineDraw(fragment.line, context)
-            }
-        }
-    }
-
-    private func paintSung(_ fragment: Fragment, baseline: CGPoint, bottom: CGFloat, in context: CGContext,
-                           ink: CGColor, at position: Double) {
-        let clips = fragment.slices.compactMap { $0.clip(at: position, y: bottom, height: fragment.height) }
-        guard !clips.isEmpty else { return }
-        context.saveGState()
-        context.clip(to: clips)
-        context.setFillColor(ink)
-        context.textPosition = baseline
-        CTLineDraw(fragment.line, context)
-        context.restoreGState()
     }
 }
 
 struct ExpandedCountdownDots: View {
-    let countdown: LyricCountdown
+    let start: Double
+    let duration: Double
+    let caption: String
+    let track: Track
+    let offset: Double
+    let frozen: Bool
     let style: AttachedLyricsStyle?
     let scale: CGFloat
+    let motion: Bool
+
+    private var playing: Bool { track.playing && !frozen }
+    @ViewState private var layout = LyricInkLine(compactDots: false)
 
     private var size: CGSize {
         CGSize(width: LyricCountdownDots.size.width * scale, height: LyricCountdownDots.size.height * scale)
     }
 
     var body: some View {
+        // Keep the cue start stable across the scroll view's slower updates.
+        // Replacing a relative progress sample there would add off-beat paints.
+        TimelineView(.animation(paused: !playing)) { tick in
+            let position = track.lyricPosition(at: tick.date, offset: offset, frozen: frozen)
+            dots(progress: min(1, max(0, (position - start) / duration)))
+        }
+    }
+
+    private func dots(progress: Double) -> some View {
         let color = style?.sung ?? .labelColor
-        Canvas { context, _ in
-            context.withCGContext {
-                LyricCountdownDots.draw(in: $0, scale: scale, progress: countdown.progress, ink: color.cgColor)
+        let effects = style.map { LyricInkOptions($0.options, motion: motion, playing: playing, daylight: $0.daylight) }
+        // Give the lifted dots and their soft light room without changing the scroll anchor.
+        let space = LyricInkTexture.lightOutset(size: layout.pointSize, style: effects?.glow,
+                                               daylight: effects?.daylight != nil)
+        let origin = CGPoint(x: ceil(max(5, space.width) * scale), y: ceil(max(5, space.height) * scale))
+        let surface = CGSize(width: size.width + 2 * origin.x, height: size.height + 2 * origin.y)
+        return Canvas { context, _ in
+            context.withCGContext { cg in
+                cg.translateBy(x: 0, y: surface.height)
+                cg.scaleBy(x: 1, y: -1)
+                LyricCountdownDots.draw(in: cg, origin: origin, scale: scale, progress: progress,
+                                        ink: color.cgColor, duration: duration, layout: layout, options: effects)
             }
         }
+        .frame(width: surface.width, height: surface.height)
         .overlay {
-            if let style, style.hdr, countdown.progress > 0 {
-                HDRCountdownInk(progress: countdown.progress, color: color, size: size, scale: scale,
-                                brightness: style.options.hdrBrightness)
+            if let style, style.hdr, progress > 0 {
+                HDRCountdownInk(progress: progress, duration: duration, color: color, size: surface, scale: scale, origin: origin,
+                                layout: layout, effects: effects, brightness: style.options.hdrBrightness)
             }
         }
         .frame(width: size.width, height: size.height)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(countdown.caption)
+        .accessibilityLabel(caption)
         .allowsHitTesting(false)
     }
 }
 
 private struct HDRCountdownInk: NSViewRepresentable {
     let progress: Double
+    let duration: Double
     let color: NSColor
     let size: CGSize
     let scale: CGFloat
+    let origin: CGPoint
+    let layout: LyricInkLine
+    let effects: LyricInkOptions?
     let brightness: NotchLyricsOptions.HDRBrightness
 
     func makeNSView(context: Context) -> HDRLyricView { HDRLyricView(frame: .zero) }
 
     func updateNSView(_ view: HDRLyricView, context: Context) {
         view.render(size: size, color: color, brightness: brightness) { context, ink in
-            LyricCountdownDots.draw(in: context, scale: scale, progress: progress, ink: ink, highlightOnly: true)
+            LyricCountdownDots.draw(in: context, origin: origin, scale: scale, progress: progress,
+                                    ink: ink, highlightOnly: true, duration: duration, layout: layout, options: effects)
         }
     }
 }
@@ -655,12 +727,16 @@ private struct ExpandedHDRLyricInk: NSViewRepresentable {
     let color: NSColor
     let position: Double?
     let brightness: NotchLyricsOptions.HDRBrightness
+    let effects: LyricInkOptions?
+    let strength: Double
 
     func makeNSView(context: Context) -> HDRLyricView { HDRLyricView(frame: .zero) }
 
     func updateNSView(_ view: HDRLyricView, context: Context) {
         view.render(size: size, color: color, brightness: brightness) { context, ink in
-            drawing.drawSung(in: context, ink: ink, at: position)
+            let inset = drawing.inkInset(effects)
+            context.translateBy(x: inset, y: inset)
+            drawing.drawSung(in: context, ink: ink, at: position, effects: effects, strength: strength)
         }
     }
 }
