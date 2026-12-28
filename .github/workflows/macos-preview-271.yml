@@ -8,7 +8,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  SOURCE: d54e4f1bb491d8f08cd60cfe6a17d383e88ed2de
+  SOURCE: 1938ec309dcc77f052f4cf9aacdc7fb8c67c2de9
   IMAGE: Barbarbar-0.2.3-271-macOS-Universal.dmg
 jobs:
   build:
@@ -143,7 +143,7 @@ jobs:
           cat > notes.md <<'NOTES'
           ## Barbarbar(Universal Serial Bars) · Mac 0.2.3（271）
 
-          **[下载 Mac 通用安装包（DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.3-preview.271/Barbarbar-0.2.3-271-macOS-Universal.dmg)** · [SHA-256](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.3-preview.271/Barbarbar-0.2.3-271-macOS-Universal.dmg.sha256) · [源代码](https://github.com/mgqlfc/Barbarbar/commit/d54e4f1bb491d8f08cd60cfe6a17d383e88ed2de)
+          **[下载 Mac 通用安装包（DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.3-preview.271/Barbarbar-0.2.3-271-macOS-Universal.dmg)** · [SHA-256](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.3-preview.271/Barbarbar-0.2.3-271-macOS-Universal.dmg.sha256) · [源代码](https://github.com/mgqlfc/Barbarbar/commit/1938ec309dcc77f052f4cf9aacdc7fb8c67c2de9)
 
           适用于 macOS 26.0 及以上版本，同时支持 Apple 芯片和 Intel。安装后的应用名为 **Barbarbar**。
 
