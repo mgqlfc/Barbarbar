@@ -12,8 +12,8 @@ Universal Serial Bars
 
 | 系统 | 直接下载 | 预发布说明 |
 | --- | --- | --- |
-| Mac · macOS 26.0 及以上 · Apple 芯片和 Intel | **[下载 Mac 通用版 DMG（Universal）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.267/Barbarbar-0.2.2-267-macOS-Universal.dmg)** | [0.2.2 · Build 267](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.267) |
-| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.26-preview.1/Barbarbar-0.8.26-Windows11-x64-Setup.exe)** | [0.8.26 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.26-preview.1) |
+| Mac · macOS 26.0 及以上 · Apple 芯片和 Intel | **[下载 Mac 通用版 DMG（Universal）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.3-preview.271/Barbarbar-0.2.3-271-macOS-Universal.dmg)** | [0.2.3 · Build 271](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.3-preview.271) |
+| Windows 11 · x64 | **[下载 Windows 版 EXE](https://github.com/mgqlfc/Barbarbar/releases/download/v0.8.27-preview.1/Barbarbar-0.8.27-Windows11-x64-Setup.exe)** | [0.8.27 · Preview 1](https://github.com/mgqlfc/Barbarbar/releases/tag/v0.8.27-preview.1) |
 
 **Mac** 打开 DMG，将 Barbarbar 拖入「应用程序」。从 LumiBar 升级时请先退出旧版，将旧应用移出「应用程序」并保留备份。预发布版使用临时签名，未经 Apple 公证。[查看 Mac 安装与使用指南](MACOS_HANDOFF.md)
 
@@ -35,13 +35,13 @@ Universal Serial Bars
 
 天气和音乐胶囊排在任务栏上。完整的音乐胶囊可以直接显示两行歌词，点开还能看歌词详情和播放控件。天气详情里可以继续查看逐时趋势、生活指数和十日预报。
 
-**Windows 0.8.26 · 预览版 1**　歌词评分更看重唱词是否完整、逐字时间是否准确。不同来源分行不同时也能补上译文，自动匹配和推荐结果保持一致。胶囊跟着演唱节奏分段，关闭动画后长句也能翻页看完。
+**Windows 0.8.27 · 预览版 1**　HDR 歌词可选高亮 1.6× 或低亮 1.3×，首次开启默认高亮。从收藏城市切回定位时，天气窗口保持原有高度。天气或歌词加载失败后，可以在原处重试。
 
 ### macOS
 
 天气和音乐胶囊并排待在菜单栏。音乐胶囊悬停显示歌名、歌手和专辑，点封面打开三键播控。**歌词 Bar** 在屏幕顶部显示两行歌词，自动避开刘海。点左侧小箭头可展开查看更多歌词和播放进度。天气与歌词窗口采用 macOS 的液态玻璃风格。
 
-**Mac 0.2.2 · 预览版 267**　频谱没有反应时，到「设置 → 关于 → 权限管理」查看系统音频。现在可以区分还在等待输入、收到的采样全是静音，以及已经收到声音。
+**Mac 0.2.3 · 预览版 271**　逐字联动轻抬、边缘色散和光学炫光可以分别开关，也能混搭 Codex 与 Antigravity 两种风格。浅色模式新增水墨与釉面效果。展开歌词时，上下文虚化可选高档、低档或关闭。
 
 歌词的逐字高亮和译文取决于这首歌能匹配到的数据。天气预警和临近降水详情随地点与数据源而异。
 

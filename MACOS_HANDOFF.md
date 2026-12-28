@@ -1,8 +1,8 @@
 # Barbarbar(Universal Serial Bars) · Mac 安装指南
 
-**[下载 Mac 通用安装包（Universal DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.267/Barbarbar-0.2.2-267-macOS-Universal.dmg)** · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.267) · [SHA-256 校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.267/Barbarbar-0.2.2-267-macOS-Universal.dmg.sha256)
+**[下载 Mac 通用安装包（Universal DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.3-preview.271/Barbarbar-0.2.3-271-macOS-Universal.dmg)** · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.3-preview.271) · [SHA-256 校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.3-preview.271/Barbarbar-0.2.3-271-macOS-Universal.dmg.sha256)
 
-0.2.2 · Build 267 的同一个安装包包含 Apple 芯片（arm64）和 Intel（x86_64）两个版本，最低系统为 macOS 26.0。应用仍叫 **Barbarbar**。Intel 实机和 macOS 26 虚拟机的运行效果尚待验证。
+0.2.3 · Build 271 适用于 macOS 26.0 及以上版本。一个安装包同时支持 Apple 芯片（arm64）和 Intel（x86_64）。安装后的应用名为 **Barbarbar**。尚未在 Intel Mac 或运行 macOS 26 的实体设备上验证。
 
 ## 安装与升级
 
@@ -10,10 +10,10 @@ LumiBar 已更名为 **Barbarbar**，设置和歌词库沿用原来的存储位�
 
 1. 右键点击旧版的天气或音乐胶囊，选择退出。首次安装可以跳过这一步。
 2. 如果「应用程序」里还有 `LumiBar.app`，先把它移出并保留备份。两个版本的文件名不同，拖入新应用时系统不会自动替换旧名。无需删除设置或歌词库。
-3. 打开下载的 `Barbarbar-0.2.2-267-macOS-Universal.dmg`，把 **Barbarbar** 拖到「应用程序」。升级 Barbarbar 时选择替换。推出磁盘映像，再从「应用程序」启动。
+3. 打开下载的 `Barbarbar-0.2.3-271-macOS-Universal.dmg`，把 **Barbarbar** 拖到「应用程序」。升级 Barbarbar 时选择替换。推出磁盘映像，再从「应用程序」启动。
 4. 升级后如果登录时启动了旧版，请在「系统设置 → 通用 → 登录项与扩展」检查是否还列着旧的 LumiBar，保留新版 Barbarbar。
 
-用过 **265 独立测试版** 的用户请先退出 `Barbarbar Universal.app`。它和主线应用可以同时存在。打开「应用程序」里的 `Barbarbar.app`，在「设置 → 关于」确认版本为 **0.2.2（267）**。
+用过 **265 独立测试版** 的用户请先退出 `Barbarbar Universal.app`。它和主线应用可以同时存在。打开「应用程序」里的 `Barbarbar.app`，在「设置 → 关于」确认版本为 **0.2.3（271）**。
 
 此预发布版使用临时签名，未经 Apple 公证。首次启动可能受系统拦截，更新后也可能需要重新授权。遇到拦截请保留系统安全设置，并在 [Issues](https://github.com/mgqlfc/Barbarbar/issues) 附上系统版本与提示内容。
 
@@ -58,6 +58,16 @@ Barbarbar 启动时默认不弹窗。右键点击菜单栏里的天气或音乐�
 ## 间奏倒计时
 
 歌词 Bar 收起时，间奏中的三个点显示在下一句歌词前。开唱时三点淡出，歌词平滑回到正唱的位置。关闭动画或在 macOS 中启用「减少动态效果」时直接切换。
+
+## 调整文字光效
+
+按 ⌘4 打开「歌词 Bar」，进入「颜色与光效 → 文字光效」。
+
+- **逐字联动轻抬、边缘色散、光学炫光** 各有独立开关。打开后可分别选择 Codex 或 Antigravity，默认使用 Antigravity「静谧微光」。
+- **浅色模式** 下，Codex 在已唱笔画内晕开水墨色，边缘带有细彩光。Antigravity 用专辑色做底晕，字面掠过珍珠光。
+- **歌词虚化** 只影响展开歌词的上下文，离正唱行越远越柔和。低档的模糊半径是高档的一半。关闭后保留上下渐隐。
+
+逐字歌词、歌名进度和三点倒计时都会跟随播放进度。只有逐行时间的歌词在当前行保留静态色散。译文不加逐字光效。
 
 ## 调整歌词高亮
 

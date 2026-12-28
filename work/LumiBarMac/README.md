@@ -1,8 +1,8 @@
 # Barbarbar for Mac
 
-**[下载 Barbarbar 267 预发布版 Universal DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.2-preview.267/Barbarbar-0.2.2-267-macOS-Universal.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.2-preview.267)
+**[下载 Barbarbar 271 预发布版 Universal DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.3-preview.271/Barbarbar-0.2.3-271-macOS-Universal.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.3-preview.271)
 
-0.2.2 · Build 267 的通用安装包面向 macOS 26.0 及以上系统，包含 Apple 芯片（arm64）和 Intel（x86_64）版本。安装包使用临时签名，未经 Apple 公证。
+0.2.3 · Build 271 的通用安装包面向 macOS 26.0 及以上系统，包含 Apple 芯片（arm64）和 Intel（x86_64）版本。安装包使用临时签名，未经 Apple 公证。
 
 Barbarbar 的 macOS 客户端。音乐和天气在系统菜单栏用一组相邻的紧凑圆角胶囊。音乐显示小封面，右侧在播放时显示频谱，暂停时显示播放键。悬停时，胶囊下方的小卡显示曲目信息。天气显示彩色天气图标和温度。天气详情沿用原版彩色天气图标、局部柔光、逐时温度曲线和逐日温差条。天气与歌词浮窗采用 SwiftUI 的 Liquid Glass。原版图集和 Geist 从仓库内复用，中文默认跟随 macOS 系统字体。天气保留三列速览和完整预报，歌词页保留上下渐隐、封面柔光、底部频谱和播放进度。
 
@@ -30,7 +30,7 @@ bash work/LumiBarMac/package.sh
 
 ### Universal 安装包
 
-267 在本机从[公开源码](https://github.com/mgqlfc/Barbarbar/commit/75dc18a3ba21eb546ea6745bd59c3a52b2f5afde)构建，直接上传至 GitHub 预发布页。主程序和媒体组件的最低系统版本均为 macOS 26.0。可参考[双架构编译步骤](https://github.com/mgqlfc/Barbarbar/blob/4d89ef3e3dac5d346a32b93077ec985b4f00d466/.github/workflows/macos-preview-266.yml)，先编译 media-control v0.7.6 的 arm64 和 x86_64 版本，并将安装目录设为 `LUMIBAR_MEDIA_CONTROL_ROOT`。仅含一种架构的媒体组件会被拒绝。请使用独立的输出目录。
+271 从[公开源码](https://github.com/mgqlfc/Barbarbar/commit/1938ec309dcc77f052f4cf9aacdc7fb8c67c2de9)在本机构建并上传至 GitHub 预发布页。主程序和媒体组件的最低系统版本均为 macOS 26.0。可参考[双架构编译步骤](https://github.com/mgqlfc/Barbarbar/blob/0ffd1f5f75e267a3c68e0fc28568f24faa180e33/.github/workflows/macos-preview-271.yml)，先编译 media-control v0.7.6 的 arm64 和 x86_64 版本，并将安装目录设为 `LUMIBAR_MEDIA_CONTROL_ROOT`。仅含一种架构的媒体组件会被拒绝。请使用独立的输出目录。
 
 ```sh
 LUMIBAR_UNIVERSAL=1 LUMIBAR_SIGN_IDENTITY=- bash work/LumiBarMac/build.sh "$PWD/build-universal"
@@ -39,6 +39,7 @@ LUMIBAR_UNIVERSAL=1 bash work/LumiBarMac/package.sh "$PWD/build-universal"
 
 ## 使用
 
+- 「歌词 Bar → 颜色与光效 → 文字光效」可分别选择逐字联动轻抬、边缘色散和光学炫光的风格。浅色模式支持 Codex 水墨与棱镜、Antigravity 釉面与水晶焦散。展开歌词的上下文虚化可选高档、低档或关闭。
 - 在「关于 → 权限管理」查看定位、系统音频、辅助功能和自动化。按 ⌘F 搜索「权限管理」也可以打开弹窗。播放时，系统音频区分等待音频、未检测到声音和已接收音频。
 - 歌词 Bar 的收起和展开预览在空闲时显示同一段双语示例，开始播放后跟随真实曲目。展开歌词的频谱在暂停时自然回落到完全隐藏，继续播放后随音频升起。
 - 音乐播放时，悬停后点击胶囊右侧的按钮可暂停。暂停后可直接点击同一位置恢复播放。移出音乐或天气胶囊会立即关闭各自的悬停小卡。音乐胶囊隐藏时，天气胶囊铺满并在右侧显示降水概率。点击天气胶囊打开详情，再点击收起。首次使用时搜索城市或点击定位图标。
