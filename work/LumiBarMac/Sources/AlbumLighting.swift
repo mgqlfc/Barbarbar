@@ -15,6 +15,39 @@ struct AlbumLighting: Equatable, Codable {
     var glow: Bool
     var speed: Double
 
+    // Only lyrics write this optional part of their existing lighting record.
+    // A 271 installation continues to read the original six fields.
+    struct Night: Equatable, Codable {
+        let mode: CoverColorMode
+        let tint: Bool
+        let strength, saturation: Double
+        let glow: Bool
+        let speed: Double
+    }
+    private(set) var night: Night?
+
+    private var values: Night {
+        Night(mode: mode, tint: tint, strength: strength, saturation: saturation, glow: glow, speed: speed)
+    }
+
+    func styled(dark: Bool) -> Self {
+        guard let night else { return self }
+        if dark {
+            return Self(mode: night.mode, tint: night.tint, strength: night.strength,
+                        saturation: night.saturation, glow: night.glow, speed: night.speed)
+        }
+        var day = self
+        day.night = nil
+        return day
+    }
+
+    mutating func setStyle(_ value: Self, dark: Bool) {
+        guard value.values != styled(dark: dark).values else { return }
+        let previousNight = night ?? values
+        if !dark { self = value }
+        night = dark ? value.values : previousNight
+    }
+
     var animates: Bool { tint && glow }
     var opacity: Double { tint ? strength / 0.55 : 0 }
 
@@ -34,6 +67,13 @@ struct AlbumLighting: Equatable, Codable {
             stored.strength = clamp(stored.strength, to: 0.08...0.55, fallback: 0.42)
             stored.saturation = clamp(stored.saturation, to: 0...1, fallback: 0.69)
             stored.speed = clamp(stored.speed, to: NotchLyricsOptions.glowSpeedRange, fallback: 1)
+            if surface == .lyrics, let night = stored.night {
+                stored.night = Night(mode: night.mode, tint: night.tint,
+                                     strength: clamp(night.strength, to: 0.08...0.55, fallback: stored.strength),
+                                     saturation: clamp(night.saturation, to: 0...1, fallback: stored.saturation),
+                                     glow: night.glow,
+                                     speed: clamp(night.speed, to: NotchLyricsOptions.glowSpeedRange, fallback: 1))
+            } else { stored.night = nil }
             return stored
         }
         // Read the pre-254 values without overwriting them. An earlier build can still use them.

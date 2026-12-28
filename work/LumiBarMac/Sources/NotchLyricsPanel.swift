@@ -309,10 +309,13 @@ final class NotchLyricsPanel {
     }
 
     func refresh(active: Bool) {
-        let snapshot = music.notchLyrics
+        let optionsAppearance = music.notchLyrics.forcedAppearance
+        let dark = (optionsAppearance ?? NSApp.effectiveAppearance).bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let snapshot = music.notchLyrics.styled(dark: dark)
+        let lighting = music.lyricLighting.styled(dark: dark)
         let reduceMotion = snapshot.enabled && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let phase = music.compactLyricGlowPhase(animated: snapshot.enabled && music.lyricLighting.animates
-                                               && appearance.animation && !reduceMotion)
+        let phase = music.compactLyricGlowPhase(animated: snapshot.enabled && lighting.animates
+                                               && appearance.animation && !reduceMotion, speed: lighting.speed)
         let screen = LyricScreenLayout.screen
         isActive = active && screen.map { !snapshot.hidesInFullScreen || !DisplaySpaces.isFullScreen(on: $0) } == true
         // Players can briefly report a paused or empty session while moving between tracks.
@@ -346,7 +349,6 @@ final class NotchLyricsPanel {
             hide(animateCompact: animatesHide)
             return
         }
-        let optionsAppearance = snapshot.forcedAppearance
         let placement = LyricScreenLayout(screen: screen)
         let glassInsets = NotchGlassInsets(system: snapshot.usesSystemGlassBorder)
         let width = min(screen.frame.width - 2 * glassInsets.outset, placement.compactWidth(snapshot.width))
@@ -382,19 +384,17 @@ final class NotchLyricsPanel {
         guard let track = music.track else { return }
 
         let now = Date.now
-        let effectiveAppearance = optionsAppearance ?? NSApp.effectiveAppearance
-        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let defaultBorder: Color = dark ? .white : .black
         let fallback = CompactLyricTint.Palette(colors: neutralCoverColors, border: defaultBorder)
-        let target = CompactLyricTint.Palette(colors: music.lyricPalette.colors,
-                                             translationAccent: music.lyricPalette.translationAccent,
-                                             border: music.artwork == nil ? defaultBorder : music.lyricPalette.colors.first ?? defaultBorder)
-        let usesCover = music.lyricLighting.tint || snapshot.useCoverColors || snapshot.tintsBorderFromCover
+        let palette = music.lyricPalette(dark: dark)
+        let target = CompactLyricTint.Palette(colors: palette.colors, translationAccent: palette.translationAccent,
+                                             border: music.artwork == nil ? defaultBorder : palette.colors.first ?? defaultBorder)
+        let usesCover = lighting.tint || snapshot.useCoverColors || snapshot.tintsBorderFromCover
         let displayed = compactTint.resolve(target: usesCover && music.artworkPending ? nil : target,
                                              fallback: fallback, time: CACurrentMediaTime(),
                                              animates: panel.isVisible && usesCover && appearance.animation && !reduceMotion)
         let daylight = LyricDaylight(music: music, dark: dark, primary: displayed.primary)
-        let inputs = CompactStyleInputs(options: snapshot, lighting: music.lyricLighting, dark: dark,
+        let inputs = CompactStyleInputs(options: snapshot, lighting: lighting, dark: dark,
                                         primary: displayed.primary,
                                         secondary: displayed.secondary,
                                         translationAccent: snapshot.useCoverColors ? displayed.translation : nil,
@@ -495,7 +495,8 @@ final class NotchLyricsPanel {
         } else {
             hideHint()
         }
-        let cover = AttachedLyricsHeader.coverColor(music: music, appearance: self.appearance)
+        let dark = (appearance ?? NSApp.effectiveAppearance).bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let cover = AttachedLyricsHeader.coverColor(music: music, dark: dark)
         if isExpanded { tools.update(header: header, cover: cover, animated: animatesExpansion) }
         guard let triggerFrame, !triggerFrame.isEmpty else {
             if triggerPanel.isVisible { triggerPanel.orderOut(nil) }
@@ -772,7 +773,8 @@ final class NotchLyricsPanel {
         let leadingWidth = AttachedLyricsTools.width
         let leadingMargin = 8 - AttachedLyricsTools.sideInset
         let widthForLeadingTools = 2 * (center - leftEnd + leadingMargin + leadingWidth)
-        let nativeGlass = music.notchLyrics.usesSystemGlassBorder
+        let dark = (appearance ?? NSApp.effectiveAppearance).bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let nativeGlass = music.notchLyrics.styled(dark: dark).usesSystemGlassBorder
         let glassInsets = NotchGlassInsets(system: nativeGlass)
         let horizontalMargin = max(16, 2 * glassInsets.outset)
         let bottom = max(safeFrame.minY + 8, screen.frame.minY + glassInsets.outset)
@@ -1175,8 +1177,8 @@ struct NotchLyricsBorder: Equatable {
     }
 
     @MainActor init(music: MusicModel, dark: Bool) {
-        let options = music.notchLyrics
-        let cover = options.tintsBorderFromCover && music.artwork != nil ? music.lyricPalette.colors.first : nil
+        let options = music.notchLyrics.styled(dark: dark)
+        let cover = options.tintsBorderFromCover && music.artwork != nil ? music.lyricPalette(dark: dark).colors.first : nil
         color = cover ?? (dark ? .white : .black)
         opacity = options.usesSystemGlassBorder ? 0 : options.borderIntensity
     }
@@ -1613,12 +1615,16 @@ struct CompactLyricSettingsPreview: View {
     let appearance: AppearanceModel
     let maxSize: CGSize
     let placement: LyricScreenLayout
+    var previewDark: Bool? = nil
     @ViewState private var systemDark = false
     @Environment(\.appearsActive) private var active
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let options = music.notchLyrics
+        let dark = previewDark ?? (music.notchLyrics.forcedAppearance.map {
+            $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        } ?? systemDark)
+        let options = music.notchLyrics.styled(dark: dark)
         let typography = LyricTypography(options: options, appearance: appearance)
         let (font, chineseFont) = typography.fonts(size: options.fontSize)
         let rows = NotchTextLayout.rowHeights(for: font, chineseFont: chineseFont)
@@ -1626,18 +1632,15 @@ struct CompactLyricSettingsPreview: View {
                                            textRowHeight: rows.text, fontPointSize: font.pointSize)
         let size = CGSize(width: placement.compactWidth(options.width), height: layout.height)
         let scale = min(1, max(1, maxSize.width) / size.width, max(1, maxSize.height) / size.height)
-        let palette = music.lyricPalette
+        let palette = music.lyricPalette(dark: dark)
         let animated = active && appearance.animation && !reduceMotion
-        let dark = options.forcedAppearance.map {
-            $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        } ?? systemDark
         let outline = CompactNotchGlassShape(outline: CompactNotchOutline(cameraSize: placement.camera,
                                                                         roundsTop: options.roundsTopCorners),
                                              openness: 1, glassInsets: NotchGlassInsets(system: false))
         let border = NotchLyricsBorder(music: music, dark: dark)
         TimelineView(.animation(minimumInterval: animated ? 1.0 / 30 : 0.2,
                                 paused: !active || music.track?.playing != true)) { context in
-            LiveRows(music: music, active: active, options: options, lighting: music.lyricLighting,
+            LiveRows(music: music, active: active, options: options, lighting: music.lyricLighting.styled(dark: dark),
                      font: font, chineseFont: chineseFont, palette: palette,
                      dark: dark, density: appearance.glassDensity,
                      textWidth: size.width - 2 * LyricScreenLayout.textInset, panelHeight: size.height, rowHeight: rows.row,
@@ -1705,10 +1708,10 @@ struct CompactLyricSettingsPreview: View {
                                          effects: LyricInkOptions(options, motion: animated, playing: track.playing,
                                                                   daylight: daylight),
                                          translationAccent: tint.translation)
-            let phase = music.previewLyricGlowPhase(animated: animated && lighting.animates)
+            let phase = music.previewLyricGlowPhase(animated: animated && lighting.animates, speed: lighting.speed)
             view.update(style: style, lines: rows.lines, rowHeight: rowHeight, padding: padding, textCeiling: textCeiling,
                         spacing: options.lineSpacing, firstLineScale: rows.scale,
-                        halo: music.compactHaloCenters(phase: phase, height: panelHeight), trackKey: track.key,
+                        halo: music.compactHaloCenters(phase: phase, height: panelHeight, preview: true), trackKey: track.key,
                         animatesChanges: animated, label: rows.label,
                         clock: LyricFrameClock(track: track, at: time, active: active))
         }

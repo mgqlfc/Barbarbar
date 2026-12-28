@@ -2099,7 +2099,7 @@ private struct LyricLibraryTimeline: View {
             let sample = animate ? track?.lyricPosition(at: tick.date, offset: offset) : position
             LibraryKaraokeLine(lyric: lyric, active: active, position: active ? sample : nil,
                                showTranslation: showTranslation, width: lyricWidth, scale: Self.timelineScale,
-                               options: music.notchLyrics, playing: animate,
+                               options: music.notchLyrics.styled(dark: scheme == .dark), playing: animate,
                                daylight: active ? LyricDaylight(music: music, dark: scheme == .dark) : nil)
         }
     }

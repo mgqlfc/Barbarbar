@@ -33,23 +33,38 @@ struct LyricDaylight: Equatable, Sendable {
         let body: RGB
         let light: RGB
         let prismTint: RGB?
+        let compactInk: RGB?
+        let pearlGain: Double
 
-        init(ink: CGColor, compact: Bool) {
+        init(ink: CGColor, compact: Bool, watercolor: Bool = true) {
             guard compact, let color = LyricDaylight.rgb(ink), color.max() - color.min() > 0.015 else {
                 shade = RGB(27, 33, 78) / 255
                 body = RGB(9, 105, 143) / 255
                 light = RGB(28, 157, 174) / 255
                 prismTint = nil
+                compactInk = nil
+                pearlGain = 1
                 return
             }
-            // The selected watercolor uses one OKLCH hue. Reduce chroma at
-            // the sRGB boundary instead of clipping one channel to white.
+            // Resolve the actual line ink once, including custom colors.
+            compactInk = color
             func linear(_ x: Double) -> Double { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
             let r = linear(color.x), g = linear(color.y), b = linear(color.z)
             let l = cbrt(0.412221471*r + 0.536332536*g + 0.051445993*b)
             let m = cbrt(0.211903498*r + 0.680699545*g + 0.107396957*b)
             let s = cbrt(0.088302462*r + 0.281718838*g + 0.629978701*b)
             let level = 0.210454255*l + 0.793617785*m - 0.004072047*s
+            // Keep a trace of the glaze even on very pale lettering.
+            pearlGain = 1 - 0.9 * lyricSmoothStep(level)
+            guard watercolor else {
+                shade = color
+                body = color
+                light = color
+                prismTint = nil
+                return
+            }
+            // Watercolor uses one OKLCH hue. Reduce chroma at the sRGB
+            // boundary instead of clipping one channel to white.
             let a = 1.977998495*l - 2.428592205*m + 0.450593710*s
             let y = 0.025904037*l + 0.782771766*m - 0.808675766*s
             let unit = SIMD2(a, y) / max(0.0001, hypot(a, y))
@@ -513,8 +528,8 @@ struct LyricInkFrame {
 
     private func daylightLayers(_ light: LyricDaylight, ink: CGColor) -> [(Pose, LyricInkTexture.DayLayers)] {
         guard options.glow != nil || options.dispersion != nil else { return [] }
-        let tint = compact && (options.glow == .codex || options.dispersion == .codex)
-        let palette = LyricDaylight.Pigment(ink: ink, compact: tint)
+        let watercolor = options.glow == .codex || options.dispersion == .codex
+        let palette = LyricDaylight.Pigment(ink: ink, compact: compact, watercolor: watercolor)
         return poses.compactMap { pose in
             let dispersion = whole || pose.front != nil ? options.dispersion : nil
             let glow = !whole && pose.glow > 0 ? options.glow : nil

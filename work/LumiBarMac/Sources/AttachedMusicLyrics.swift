@@ -131,9 +131,9 @@ final class AttachedLyricsHeader {
         offset.formatted(.number.precision(.fractionLength(0...1)).sign(strategy: .always(includingZero: false))) + " 秒"
     }
 
-    static func coverColor(music: MusicModel, appearance: AppearanceModel) -> NSColor? {
-        guard music.lyricLighting.tint, music.notchLyrics.useCoverColors, music.artwork != nil,
-              let cover = music.lyricPalette.colors.first else { return nil }
+    static func coverColor(music: MusicModel, dark: Bool) -> NSColor? {
+        guard music.lyricLighting.styled(dark: dark).tint, music.notchLyrics.styled(dark: dark).useCoverColors,
+              music.artwork != nil, let cover = music.lyricPalette(dark: dark).colors.first else { return nil }
         return NSColor(cover).usingColorSpace(.sRGB)
     }
 
@@ -197,10 +197,11 @@ struct AttachedLyricsSources: View {
     let music: MusicModel
     let appearance: AppearanceModel
     let header: AttachedLyricsHeader
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private func ink(for item: AttachedLyricsHeader.Item) -> Color {
-        let cover = AttachedLyricsHeader.coverColor(music: music, appearance: appearance)
+        let cover = AttachedLyricsHeader.coverColor(music: music, dark: scheme == .dark)
         return Color(nsColor: header.tint(for: item, cover: cover))
     }
 
@@ -244,7 +245,7 @@ extension LyricDaylight {
     @MainActor
     init?(music: MusicModel, dark: Bool, primary: Color? = nil) {
         guard !dark else { return nil }
-        let cover = music.artwork == nil ? nil : primary ?? music.lyricPalette.colors.first
+        let cover = music.artwork == nil ? nil : primary ?? music.lyricPalette(dark: false).colors.first
         self.init(cover: cover.flatMap { NSColor($0).usingColorSpace(.sRGB)?.cgColor })
     }
 }
@@ -267,7 +268,7 @@ struct AttachedLyricsStyle {
 
     @MainActor
     init(music: MusicModel, appearance: AppearanceModel, dark: Bool) {
-        options = music.notchLyrics
+        options = music.notchLyrics.styled(dark: dark)
         daylight = LyricDaylight(music: music, dark: dark)
         let neutral: CGFloat = dark ? 1 : 0.03
         hdr = dark && options.usesHDRLyricHighlights
@@ -275,7 +276,7 @@ struct AttachedLyricsStyle {
         original = ink.withAlphaComponent(0.72)
         unsung = original.withAlphaComponent(original.alphaComponent * Self.adjacentOpacity)
         sung = ink
-        let accent = options.useCoverColors ? music.lyricPalette.translationAccent : nil
+        let accent = options.useCoverColors ? music.lyricPalette(dark: dark).translationAccent : nil
         let translated = accent.flatMap(CoverPalette.vividColor).map { CoverPalette.companionInk($0, dark: dark) } ?? ink
         translation = translated.withAlphaComponent(original.alphaComponent * options.translationOpacity)
         shadow = options.textShadow(dark: dark)
@@ -742,6 +743,7 @@ private struct ExpandedHDRLyricInk: NSViewRepresentable {
 }
 
 struct AttachedPlaybackProgress: View {
+    @Environment(\.colorScheme) private var scheme
     private struct SeekRequest {
         let id = UUID()
         let position: Double
@@ -765,7 +767,8 @@ struct AttachedPlaybackProgress: View {
             let now = Date.now
             let position = track.displayPosition(at: now, calibration: music.playbackCalibration)
             let rail = MusicProgressRail(position: draft ?? position, duration: duration, estimated: track.estimatedPosition,
-                                         appearance: appearance, colors: music.lyricPalette.colors, showsThumb: canSeek,
+                                         appearance: appearance, colors: music.lyricPalette(dark: scheme == .dark).colors,
+                                         showsThumb: canSeek,
                                          thumbHoverX: thumbHoverX, thumbPressed: dragPosition != nil) {
                 if canSeek {
                     dragArea(position: track.position(at: now), duration: duration)

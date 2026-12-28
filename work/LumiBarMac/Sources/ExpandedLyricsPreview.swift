@@ -7,6 +7,14 @@ enum LyricPreviewStyle: String, CaseIterable {
     case capsule = "胶囊刘海"
 }
 
+enum LyricEditingMode: String, CaseIterable {
+    case day = "日间配置"
+    case night = "夜间配置"
+
+    var dark: Bool { self == .night }
+    var scheme: ColorScheme { dark ? .dark : .light }
+}
+
 extension LyricScreenLayout {
     // The preview follows the same silhouette as the real screen by default.
     var previewStyle: LyricPreviewStyle {
@@ -36,6 +44,20 @@ final class LyricPreviewScreen {
     @ObservationIgnored private lazy var example = LyricExample()
     var actual = LyricScreenLayout.current
     private var selection: LyricPreviewStyle?
+    // Until the user chooses a profile, follow the actual lyric window. An
+    // explicit selection is local to Settings, including its floating preview.
+    var editingMode: LyricEditingMode?
+    var systemDark = NSApp?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+
+    func mode(for options: NotchLyricsOptions) -> LyricEditingMode {
+        if let editingMode { return editingMode }
+        switch options.theme {
+        case "Light": return .day
+        case "Dark": return .night
+        default: return systemDark ? .night : .day
+        }
+    }
+
     var style: LyricPreviewStyle {
         get { selection ?? actual?.previewStyle ?? .none }
         set { selection = newValue }
@@ -180,7 +202,7 @@ final class ExpandedLyricsPreview: NSObject, NSWindowDelegate {
         guard let owner, let panel, let screen = owner.screen ?? NSScreen.main else { return }
         let safe = screen.visibleFrame.insetBy(dx: 8, dy: 8)
         let size = Self.previewSize(options: options, placement: display.placement)
-        panel.appearance = options.forcedAppearance
+        panel.appearance = NSAppearance(named: display.mode(for: options).dark ? .darkAqua : .aqua)
         let space = Self.frame(requested: size, alongside: owner.frame, visible: safe)
         guard space.height > 0, space.width > 0 else { return }
         let scale = min(1, space.width / size.width, space.height / size.height)
@@ -239,15 +261,14 @@ private struct ExpandedPreviewContent: View {
     let appearance: AppearanceModel
     let display: LyricPreviewScreen
     @ViewState private var header = AttachedLyricsHeader()
-    @Environment(\.colorScheme) private var scheme
-
     var body: some View {
-        let options = music.notchLyrics
+        let mode = display.mode(for: live.notchLyrics)
+        let options = music.notchLyrics.styled(dark: mode.dark)
         let placement = display.placement
         let size = ExpandedLyricsPreview.previewSize(options: options, placement: placement)
         let outline = AttachedNotchOutline(openness: 1, collapsedWidth: options.width, collapsedHeight: options.compactHeight,
                                           squareTop: true, roundsTop: options.roundsTopCorners)
-        let border = NotchLyricsBorder(music: music, dark: scheme == .dark)
+        let border = NotchLyricsBorder(music: music, dark: mode.dark)
         GeometryReader { area in
             // AppKit scroll views need an invertible transform even during a zero-size layout pass.
             let scale = min(1, area.size.width / size.width, area.size.height / size.height)
@@ -274,6 +295,7 @@ private struct ExpandedPreviewContent: View {
             .accessibilityLabel(music.track.map { "展开预览，\($0.title)，\($0.artist)" } ?? "展开歌词预览")
             .onChange(of: placement.notchless, initial: true) { _, value in header.notchless = value }
         }
+        .environment(\.colorScheme, mode.scheme)
     }
 
     private func previewHeader(_ placement: LyricScreenLayout) -> some View {
@@ -283,7 +305,7 @@ private struct ExpandedPreviewContent: View {
                                width: area.size.width, height: area.size.height)
             let row = placement.headerFrames(in: frame, compactWidth: compactWidth,
                                              toolsWidth: AttachedLyricsTools.width, sideInset: AttachedLyricsTools.sideInset)
-            PreviewTools(music: music, appearance: appearance, header: header)
+            PreviewTools(music: music, header: header)
                 .frame(width: row.tools.width, height: row.tools.height)
                 .position(x: row.tools.midX - frame.minX, y: placement.top - row.tools.midY)
             AttachedLyricsSources(music: music, appearance: appearance, header: header)
@@ -299,7 +321,6 @@ private struct ExpandedPreviewContent: View {
 
 private struct PreviewTools: NSViewRepresentable {
     let music: MusicModel
-    let appearance: AppearanceModel
     let header: AttachedLyricsHeader
 
     func makeNSView(context: Context) -> AttachedLyricsTools {
@@ -307,6 +328,7 @@ private struct PreviewTools: NSViewRepresentable {
     }
 
     func updateNSView(_ view: AttachedLyricsTools, context: Context) {
-        view.update(header: header, cover: AttachedLyricsHeader.coverColor(music: music, appearance: appearance), animated: false)
+        let cover = AttachedLyricsHeader.coverColor(music: music, dark: context.environment.colorScheme == .dark)
+        view.update(header: header, cover: cover, animated: false)
     }
 }

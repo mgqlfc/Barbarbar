@@ -98,6 +98,72 @@ struct NotchLyricsOptions: Codable, Equatable {
     private var coverTintedBorder: Bool?
     private var savedBorderIntensity: Double?
 
+    // Keep the original flat keys for day and for older builds. Only style fields
+    // can be overridden at night. Layout, content and the desktop theme stay shared.
+    // HDR is night-only and reduced light shadows are day-only, so each keeps its key.
+    private struct NightStyle: Equatable, Codable {
+        let useCoverColors: Bool
+        let lyricColor: String
+        let contextualOpacity: Double?
+        let savedCompactTranslationColor: CompactTranslationColor?
+        let shadow: Double
+        let lyricDispersion, lyricWordGlow, lyricWordLift, lyricDistanceBlur: Bool?
+        let systemGlassBorder, coverTintedBorder: Bool?
+        let savedBorderIntensity: Double?
+
+        init(_ source: NotchLyricsOptions) {
+            useCoverColors = source.useCoverColors
+            lyricColor = source.lyricColor
+            contextualOpacity = source.contextualOpacity
+            savedCompactTranslationColor = source.savedCompactTranslationColor
+            shadow = source.shadow
+            lyricDispersion = source.lyricDispersion
+            lyricWordGlow = source.lyricWordGlow
+            lyricWordLift = source.lyricWordLift
+            lyricDistanceBlur = source.lyricDistanceBlur
+            systemGlassBorder = source.systemGlassBorder
+            coverTintedBorder = source.coverTintedBorder
+            savedBorderIntensity = source.savedBorderIntensity
+        }
+    }
+
+    private var nightStyle: NightStyle?
+
+    func styled(dark: Bool) -> Self {
+        guard let nightStyle else { return self }
+        var result = self
+        result.nightStyle = nil
+        if dark { result.apply(nightStyle) }
+        return result
+    }
+
+    mutating func setStyle(_ value: Self, dark: Bool) {
+        let updated = NightStyle(value)
+        guard updated != NightStyle(styled(dark: dark)) else { return }
+        // Snapshot before the first day edit so it cannot change the night default.
+        if dark {
+            nightStyle = updated
+        } else {
+            if nightStyle == nil { nightStyle = NightStyle(self) }
+            apply(updated)
+        }
+    }
+
+    private mutating func apply(_ style: NightStyle) {
+        useCoverColors = style.useCoverColors
+        lyricColor = style.lyricColor
+        contextualOpacity = style.contextualOpacity
+        savedCompactTranslationColor = style.savedCompactTranslationColor
+        shadow = Self.bounded(style.shadow, in: 0...1, fallback: 0.6)
+        lyricDispersion = style.lyricDispersion
+        lyricWordGlow = style.lyricWordGlow
+        lyricWordLift = style.lyricWordLift
+        lyricDistanceBlur = style.lyricDistanceBlur
+        systemGlassBorder = style.systemGlassBorder
+        coverTintedBorder = style.coverTintedBorder
+        savedBorderIntensity = style.savedBorderIntensity
+    }
+
     var chineseFontFamily: String {
         get { savedChineseFontFamily ?? fontFamily }
         set { savedChineseFontFamily = newValue }

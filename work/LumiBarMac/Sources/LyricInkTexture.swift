@@ -277,8 +277,11 @@ final class LyricInkTexture {
             context.restoreGState()
         }
         let core = dim ? SIMD3<Double>(0.27, 0.39, 0.57) : SIMD3<Double>(1, 0.99, 0.96)
-        bloom(-7, 22, 13, [0.98, 0.57, 0.63], 0.14)
-        bloom(8, 22, 13, [0.49, 0.83, 0.99], 0.16)
+        // Let only the two outer lobes pick up the compact line's tint.
+        let tint = compact ? 0.15 * lyricSmoothStep((ink.max() - ink.min() - 0.015) / 0.16) : 0
+        let rose = SIMD3<Double>(0.98, 0.57, 0.63), sky = SIMD3<Double>(0.49, 0.83, 0.99)
+        bloom(-7, 22, 13, rose + (ink - rose) * tint, 0.14)
+        bloom(8, 22, 13, sky + (ink - sky) * tint, 0.16)
         bloom(0, Self.streakRadius(strength), 6 + strength * 4, core, 0.24)
         bloom(0, 12, 9, core, 0.34)
         bloom(0, 25, 1.3, core, 0.12)
@@ -556,7 +559,7 @@ extension LyricInkTexture {
         let lacquer = key.glow == .antigravity
         let radius = (compact ? 2.4 : 4.2) * min(1.25, max(0.7, size / (compact ? 12.5 : 26)))
         let r = Int((radius * 2).rounded()), diagonal = Int((radius * 1.44).rounded())
-        let color = lacquer ? key.light.caustic : key.pigment.light
+        let color = lacquer ? (key.pigment.compactInk ?? key.light.caustic) : key.pigment.light
         let gain = (compact ? 0.24 : 0.30) * (0.35 + 0.85 * strength)
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         for y in 0..<height {
@@ -596,10 +599,12 @@ extension LyricInkTexture {
         let edge = (x - rect.minX) * Self.density
         let density = (coverage(at: edge - 1).y + 2 * coverage(at: edge).y + coverage(at: edge + 1).y) / 4
         let flash = pose.energy * pose.edgeExposure * lyricSmoothStep(density / 0.31)
+        // Attenuate only the jewel layer's alpha, preserving its refraction distances.
+        let edgeGain: CGFloat = dispersion == .antigravity && pigment.compactInk != nil ? 0.75 : 1
         let key = DayKey(light: light, pigment: pigment, compact: compact, whole: whole, width: width,
                          glow: glow, dispersion: dispersion, edge: edge, tangent: tan(pose.angle),
                          direction: pose.backwards ? -1 : 1, trail: pose.glow, flash: flash,
-                         edgeAlpha: opacity * pose.edgeExposure)
+                         edgeAlpha: opacity * pose.edgeExposure * edgeGain)
         if let cached = cacheLock.withLock({ dayCache.flatMap { $0.key == key ? $0.layers : nil } }) { return cached }
 
         // The under-ink prism needs room for the furthest shifted wavelength.
@@ -755,7 +760,8 @@ extension LyricInkTexture {
         let contact = lyricSmoothStep(coverage(at: key.edge).x * 2)
         let phase = key.whole ? 0 : (rect.minX + key.edge / scale) / size
         let sweep = (key.compact ? 14 : 24) + strength * (key.compact ? 7 : 14)
-        let pearl = min(0.82, 0.16 + 0.55 * strength) * Self.unit(0.55 + 0.45 * key.flash) * key.trail
+        let pearl = min(0.82, 0.16 + 0.55 * strength) * Self.unit(0.55 + 0.45 * key.flash)
+            * key.trail * key.pigment.pearlGain
         for y in oy..<(oy + hh) {
             let row = y * w
             let head = dayEdge(key, y: Double(y) + 0.5) - 0.5

@@ -670,7 +670,7 @@ final class MusicModel {
         didSet {
             haloProfile = artwork.map { LyricHalo.Profile.analyze($0) } ?? .fallback
             palettes.removeAll(keepingCapacity: true)
-            for mode in [capsuleLighting.mode, lyricLighting.mode] {
+            for mode in [capsuleLighting.mode, lyricLighting.mode, lyricLighting.styled(dark: true).mode] {
                 preparePalette(mode)
             }
         }
@@ -678,7 +678,9 @@ final class MusicModel {
     private var haloProfile = LyricHalo.Profile.fallback
     private var palettes: [CoverColorMode: CoverPalette] = [:]
     var capsulePalette: CoverPalette { palettes[capsuleLighting.mode] ?? .neutral }
-    var lyricPalette: CoverPalette { palettes[lyricLighting.mode] ?? .neutral }
+    func lyricPalette(dark: Bool) -> CoverPalette {
+        palettes[lyricLighting.styled(dark: dark).mode] ?? .neutral
+    }
 
     var capsuleLighting: AlbumLighting {
         didSet { lightingChanged(.capsule, from: oldValue, to: capsuleLighting) }
@@ -693,7 +695,7 @@ final class MusicModel {
     }
 
     func setReferencePalette(_ palette: CoverPalette) {
-        for mode in [capsuleLighting.mode, lyricLighting.mode] {
+        for mode in [capsuleLighting.mode, lyricLighting.mode, lyricLighting.styled(dark: true).mode] {
             palettes[mode] = palette
         }
     }
@@ -710,6 +712,14 @@ final class MusicModel {
             }
         }
         if old.mode != new.mode { preparePalette(new.mode) }
+        if surface == .lyrics {
+            let previous = old.styled(dark: true)
+            let next = new.styled(dark: true)
+            if previous.mode != next.mode { preparePalette(next.mode) }
+            if previous.speed != next.speed {
+                nightGlowClock.reanchor(at: ProcessInfo.processInfo.systemUptime, previousSpeed: previous.speed)
+            }
+        }
         new.save(surface, to: defaults)
         onDisplayChange?()
     }
@@ -802,9 +812,11 @@ final class MusicModel {
     @ObservationIgnored private var trackNavigationDeadline: ContinuousClock.Instant?
     @ObservationIgnored private var capsuleClock = LyricGlowClock()
     @ObservationIgnored private var compactGlowClock = CompactLyricGlowClock()
+    @ObservationIgnored private var previewGlowClock = CompactLyricGlowClock()
     @ObservationIgnored private var compactHalo = LyricHalo()
     @ObservationIgnored private var standalonePreviewHalo = LyricHalo()
     @ObservationIgnored private var expandedGlowClock = LyricGlowClock()
+    @ObservationIgnored private var nightGlowClock = LyricGlowClock()
     @ObservationIgnored private var webDurationProbe: Task<Void, Never>?
     @ObservationIgnored private var urgentWebProbePending = false
     @ObservationIgnored private var lastWebDurationProbe: (track: Track, time: Date)?
@@ -861,36 +873,31 @@ final class MusicModel {
         capsuleClock.time(at: ProcessInfo.processInfo.systemUptime, speed: capsuleLighting.speed)
     }
 
-    func compactLyricGlowPhase(animated: Bool) -> TimeInterval? {
+    func compactLyricGlowPhase(animated: Bool, speed: Double) -> TimeInterval? {
         compactGlowClock.phase(at: ProcessInfo.processInfo.systemUptime, animated: animated,
-                               speed: lyricLighting.speed, trackKey: track?.key,
+                               speed: speed, trackKey: track?.key,
                                playing: track?.playing == true, navigating: awaitingTrackNavigation)
     }
 
-    func compactHaloCenters(phase: TimeInterval?, height: CGFloat) -> LyricHalo.Centers {
+    func compactHaloCenters(phase: TimeInterval?, height: CGFloat, preview: Bool = false) -> LyricHalo.Centers {
         guard let phase else { return LyricHalo.stationary }
         let profile = artworkPending || track == nil ? nil : haloProfile
-        // A disabled panel leaves the settings preview on a separate clock.
-        if !notchLyrics.enabled {
+        // Sampling a different palette or speed in Settings must not move the live halo.
+        if preview {
             return standalonePreviewHalo.centers(for: profile, at: phase, height: height)
         }
         return compactHalo.centers(for: profile, at: phase, height: height)
     }
 
-    // Sampling the live clock must not pause or re-anchor the real panel.
-    func previewLyricGlowPhase(animated: Bool) -> TimeInterval? {
-        guard animated else { return nil }
-        let now = ProcessInfo.processInfo.systemUptime
-        if !notchLyrics.enabled {
-            return track?.playing == true ? now * lyricLighting.speed : nil
-        }
-        var clock = compactGlowClock
-        return clock.phase(at: now, animated: true, speed: lyricLighting.speed, trackKey: track?.key,
-                           playing: track?.playing == true, navigating: awaitingTrackNavigation)
+    func previewLyricGlowPhase(animated: Bool, speed: Double) -> TimeInterval? {
+        previewGlowClock.phase(at: ProcessInfo.processInfo.systemUptime, animated: animated,
+                               speed: speed, trackKey: track?.key, playing: track?.playing == true,
+                               navigating: awaitingTrackNavigation)
     }
 
-    func expandedLyricGlowTime() -> TimeInterval {
-        expandedGlowClock.time(at: ProcessInfo.processInfo.systemUptime, speed: lyricLighting.speed)
+    func expandedLyricGlowTime(dark: Bool) -> TimeInterval {
+        let clock = dark ? nightGlowClock : expandedGlowClock
+        return clock.time(at: ProcessInfo.processInfo.systemUptime, speed: lyricLighting.styled(dark: dark).speed)
     }
 
     private var playbackDisplayEnabled: Bool { showMusic || notchLyrics.enabled }

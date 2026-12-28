@@ -96,11 +96,11 @@ struct MusicView: View {
     }
 
     private var lighting: AlbumLighting {
-        capsuleSurface ? model.capsuleLighting : model.lyricLighting
+        capsuleSurface ? model.capsuleLighting : model.lyricLighting.styled(dark: colorScheme == .dark)
     }
 
     private var palette: CoverPalette {
-        capsuleSurface ? model.capsulePalette : model.lyricPalette
+        capsuleSurface ? model.capsulePalette : model.lyricPalette(dark: colorScheme == .dark)
     }
 
     var body: some View {
@@ -377,7 +377,7 @@ struct MusicView: View {
         return GeometryReader { geometry in
             if lighting.tint {
                 TimelineView(.animation(minimumInterval: 1 / 18, paused: !moving)) { _ in
-                    let time = moving ? (capsuleSurface ? model.capsuleGlowTime() : model.expandedLyricGlowTime()) : 0
+                    let time = moving ? (capsuleSurface ? model.capsuleGlowTime() : model.expandedLyricGlowTime(dark: colorScheme == .dark)) : 0
                     let dx = moving ? sin(time * 2 * .pi / 17) * 0.022 : 0
                     let dy = moving ? sin(time * 2 * .pi / 21) * 0.015 : 0
                     let width = geometry.size.width
