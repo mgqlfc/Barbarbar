@@ -9,14 +9,14 @@ struct LyricFrameClock {
 
     init?(track: Track, at date: Date, active: Bool = true) {
         guard active, track.playing, track.playbackRate > 0, track.playbackRate.isFinite else { return nil }
-        let position = track.position(at: date)
+        let position = track.presentationPosition(at: date)
         guard track.duration <= 0 || position < track.duration else { return nil }
         self.track = track
         sampledPosition = position
     }
 
     func elapsed(at date: Date) -> Double {
-        max(0, track.position(at: date) - sampledPosition)
+        max(0, track.presentationPosition(at: date) - sampledPosition)
     }
 }
 
@@ -36,7 +36,7 @@ struct LyricCountdown: Equatable {
     }
 
     static func current(in lyrics: [Lyric], track: Track, position: Double, offset: Double,
-                        firstVocal first: (index: Int, time: Double)) -> Self? {
+                        firstVocal first: (index: Int, time: Double), cues: LyricCueIndex? = nil) -> Self? {
         guard position.isFinite, offset.isFinite else { return nil }
         let isIntro = position < first.time
         let nextIndex: Int
@@ -48,16 +48,16 @@ struct LyricCountdown: Equatable {
             start = offset
             end = first.time
         } else {
+            func vocal(_ i: Int) -> Bool { cues?.isVocal(i) ?? lyrics[i].isVocalLine }
             let upcoming = lyrics.indices.dropFirst(first.index + 1).lazy.compactMap { index -> (index: Int, time: Double)? in
-                let line = lyrics[index]
-                let time = line.vocalStartTime
-                guard time > position, line.isVocalLine else { return nil }
+                let time = cues?.starts[index] ?? lyrics[index].vocalStartTime
+                guard time > position, vocal(index) else { return nil }
                 return (index, time)
             }.first
-            guard let upcoming, let previous = lyrics[first.index..<upcoming.index].last(where: \.isVocalLine) else { return nil }
+            guard let upcoming, let previous = (first.index..<upcoming.index).last(where: vocal) else { return nil }
             nextIndex = upcoming.index
             end = upcoming.time
-            guard let transition = interludeStart(after: previous, before: end, offset: offset,
+            guard let transition = interludeStart(after: lyrics[previous], before: end, offset: offset,
                                                    trackDuration: track.duration) else { return nil }
             start = transition
         }
@@ -82,6 +82,57 @@ struct LyricCountdown: Equatable {
         }.max()
         guard let vocalEnd, end - vocalEnd >= 4, offset < end else { return nil }
         return max(offset, vocalEnd)
+    }
+}
+
+// One immutable lyric snapshot per view. Only text analysis survives a tick:
+// seeks, offsets, interludes and focus changes still use the live playhead.
+final class LyricCueIndex {
+    final class Cache {
+        private var last: LyricCueIndex?
+
+        func index(for lines: [Lyric], track: Track, manual: Bool, compact: Bool) -> LyricCueIndex {
+            let key = Metadata(title: track.title, artist: track.artist, album: track.album,
+                               manualDuration: manual ? track.duration : nil, compact: compact)
+            if let last, last.key == key, last.lines == lines { return last }
+            let result = LyricCueIndex(lines, track: track, key: key)
+            last = result
+            return result
+        }
+    }
+
+    private struct Metadata: Equatable {
+        let title, artist, album: String
+        let manualDuration: Double?
+        let compact: Bool
+    }
+
+    private let key: Metadata
+    private let lines: [Lyric]
+    let first: (index: Int, time: Double)?
+    private(set) lazy var starts = lines.map(\.vocalStartTime)
+    private var vocals: [Bool?]
+
+    private init(_ lines: [Lyric], track: Track, key: Metadata) {
+        self.lines = lines
+        self.key = key
+        first = Lyric.firstVocal(in: lines, for: track, acceptsManualText: key.manualDuration != nil,
+                                 skipsOpeningTrackInfo: key.compact)
+        vocals = Array(repeating: nil, count: lines.count)
+    }
+
+    // Do not run the metadata expressions over an entire song at load time.
+    func isVocal(_ index: Int) -> Bool {
+        if let cached = vocals[index] { return cached }
+        let result = lines[index].isVocalLine
+        vocals[index] = result
+        return result
+    }
+
+    func countdown(track: Track, position: Double, offset: Double) -> LyricCountdown? {
+        guard let first else { return nil }
+        return LyricCountdown.current(in: lines, track: track, position: position, offset: offset,
+                                      firstVocal: first, cues: self)
     }
 }
 

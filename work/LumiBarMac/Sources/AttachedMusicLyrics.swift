@@ -797,7 +797,7 @@ struct AttachedPlaybackProgress: View {
                                          showsThumb: canSeek,
                                          thumbHoverX: thumbHoverX, thumbPressed: dragPosition != nil) {
                 if canSeek {
-                    dragArea(position: track.position(at: now), duration: duration)
+                    dragArea(position: track.presentationPosition(at: now), duration: duration)
                 }
             }
             Group {

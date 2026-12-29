@@ -650,6 +650,7 @@ private struct LyricsPane: View {
     @ViewState private var focusedFrame: CGRect?
     @ViewState private var attachedFocusY: CGFloat?
     @ViewState private var followScroll = FollowScroll()
+    @ViewState private var cueCache = LyricCueIndex.Cache()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum RowID: Hashable {
@@ -699,15 +700,17 @@ private struct LyricsPane: View {
                                         paused: frozen || !track.playing)) { tick in
                     let shift = calibration + offset
                     let position = track.lyricPosition(at: tick.date, offset: shift, frozen: frozen)
-                    let usesVocalTiming = showsCountdown && (!acceptsManualText || lines.contains(where: \.isVocalLine))
-                    let active = lines.lastIndex {
-                        usesVocalTiming ? $0.vocalStartTime <= position && $0.isVocalLine : $0.time <= position
+                    let cues = showsCountdown ? cueCache.index(for: lines, track: track, manual: acceptsManualText,
+                                                               compact: false) : nil
+                    let vocal = cues.flatMap { !acceptsManualText || lines.indices.contains(where: $0.isVocal) ? $0 : nil }
+                    let active = lines.indices.last { index in
+                        if let vocal { return vocal.starts[index] <= position && vocal.isVocal(index) }
+                        return lines[index].time <= position
                     }
-                    let countdown = showsCountdown ? LyricCountdown.current(in: lines, track: track, position: position,
-                                                                            offset: shift, acceptsManualText: acceptsManualText) : nil
+                    let countdown = cues?.countdown(track: track, position: position, offset: shift)
                     let anchor = countdown?.nextIndex ?? active
                     let handoff = attachedStyle != nil && motion
-                        ? rowHandoff(active: active, at: position, countdown: countdown, usesVocalTiming: usesVocalTiming)
+                        ? rowHandoff(active: active, at: position, countdown: countdown, vocal: vocal)
                         : RowHandoff()
                     let line = (anchor ?? lines.indices.first).map { lines[$0] }
                     let focus = ScrollFocus(index: anchor, isCountdown: countdown != nil, cueTime: line?.time, text: line?.text,
@@ -742,7 +745,7 @@ private struct LyricsPane: View {
                                     $0 == index ? 1 : abs($0 - index) <= 2 ? 0.62 : 0.30
                                 } ?? 0.78
                                 lyricRow(line, active: singing, releaseStart: handoff.start(for: index, singing: singing),
-                                         lightStart: usesVocalTiming ? line.vocalStartTime : line.time,
+                                         lightStart: vocal?.starts[index] ?? line.time,
                                          lightRelease: handoff.lightEnd(for: index, singing: singing),
                                          width: geometry.size.width)
                                     .animation(motion ? .easeInOut(duration: 0.52) : nil) { row in
@@ -960,7 +963,7 @@ private struct LyricsPane: View {
     // The row timeline can cross the next cue between two scroll updates.
     // Give it the same boundary before and after the row loses focus.
     private func rowHandoff(active: Int?, at position: Double, countdown: LyricCountdown?,
-                            usesVocalTiming: Bool) -> RowHandoff {
+                            vocal: LyricCueIndex?) -> RowHandoff {
         guard let active else { return RowHandoff() }
         var handoff = RowHandoff()
         let fadeDuration = attachedStyle?.daylight == nil ? LyricEffectsV2Tuning.lineExitFadeDuration
@@ -975,17 +978,17 @@ private struct LyricsPane: View {
             return handoff
         }
         func boundary(from index: Int, to next: Int) -> Double {
-            guard usesVocalTiming else { return lines[next].time }
-            let end = lines[next].vocalStartTime
+            guard let vocal else { return lines[next].time }
+            let end = vocal.starts[next]
             return LyricCountdown.interludeStart(after: lines[index], before: end, offset: calibration + offset,
                                                   trackDuration: track.duration) ?? end
         }
-        if let next = lines.indices.dropFirst(active + 1).first(where: { !usesVocalTiming || lines[$0].isVocalLine }) {
+        if let next = lines.indices.dropFirst(active + 1).first(where: { vocal?.isVocal($0) ?? true }) {
             handoff.activeEnd = boundary(from: active, to: next)
         }
-        let start = usesVocalTiming ? lines[active].vocalStartTime : lines[active].time
+        let start = vocal?.starts[active] ?? lines[active].time
         if position - start < max(AttachedLyricRow.releaseDuration, fadeDuration),
-           let previous = lines[..<active].lastIndex(where: { !usesVocalTiming || $0.isVocalLine }),
+           let previous = (0..<active).last(where: { vocal?.isVocal($0) ?? true }),
            boundary(from: previous, to: active) == start {
             // An interlude has already retired the preceding line.
             handoff.retiringLight = (previous, start)

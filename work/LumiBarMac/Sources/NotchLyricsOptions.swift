@@ -93,6 +93,9 @@ struct NotchLyricsOptions: Codable, Equatable {
     private var lyricWordLift: Bool?
     private var rememberedLift: Bool?
     private var lyricFocusPull: Bool?
+    // Legacy true and a missing switch both select the original high setting.
+    // Keep the level even while the compact effect is temporarily off.
+    private var lowFocusPull: Bool?
 
     enum BlurLevel: String, CaseIterable { case high = "高档", low = "低档" }
     // The optional switch also stores the level. Missing keeps build 268's curve.
@@ -106,11 +109,12 @@ struct NotchLyricsOptions: Codable, Equatable {
     // Build 274 reads the expanded choices. Only store a compact override when
     // it differs. An empty object is meaningful: all effects use defaults.
     private struct CompactEffects: Equatable, Codable {
-        let lyricDispersion, lyricWordGlow, lyricWordLift, lyricFocusPull: Bool?
+        let lyricDispersion, lyricWordGlow, lyricWordLift, lyricFocusPull, lowFocusPull: Bool?
         let rememberedLift, rememberedDispersion, rememberedGlow: Bool?
 
         init(_ source: NotchLyricsOptions) {
             lyricFocusPull = source.lyricFocusPull
+            lowFocusPull = source.lowFocusPull
             lyricDispersion = source.lyricDispersion
             rememberedDispersion = source.rememberedDispersion
             lyricWordGlow = source.lyricWordGlow
@@ -130,7 +134,7 @@ struct NotchLyricsOptions: Codable, Equatable {
         let contextualOpacity: Double?
         let savedCompactTranslationColor: CompactTranslationColor?
         let shadow: Double
-        let lyricDispersion, lyricWordGlow, lyricWordLift, lyricFocusPull, lyricDistanceBlur: Bool?
+        let lyricDispersion, lyricWordGlow, lyricWordLift, lyricFocusPull, lowFocusPull, lyricDistanceBlur: Bool?
         let rememberedLift, rememberedDispersion, rememberedGlow, rememberedBlur: Bool?
         let compactEffects: CompactEffects?
         let systemGlassBorder, coverTintedBorder: Bool?
@@ -149,6 +153,7 @@ struct NotchLyricsOptions: Codable, Equatable {
             lyricWordLift = source.lyricWordLift
             rememberedLift = source.rememberedLift
             lyricFocusPull = source.lyricFocusPull
+            lowFocusPull = source.lowFocusPull
             lyricDistanceBlur = source.lyricDistanceBlur
             rememberedBlur = source.rememberedBlur
             compactEffects = source.compactEffects
@@ -172,6 +177,7 @@ struct NotchLyricsOptions: Codable, Equatable {
             result.lyricWordLift = effects.lyricWordLift
             result.rememberedLift = effects.rememberedLift
             result.lyricFocusPull = effects.lyricFocusPull
+            result.lowFocusPull = effects.lowFocusPull
         }
         result.compactEffects = nil
         return result
@@ -208,6 +214,7 @@ struct NotchLyricsOptions: Codable, Equatable {
         lyricWordLift = style.lyricWordLift
         rememberedLift = style.rememberedLift
         lyricFocusPull = style.lyricFocusPull
+        lowFocusPull = style.lowFocusPull
         lyricDistanceBlur = style.lyricDistanceBlur
         rememberedBlur = style.rememberedBlur
         compactEffects = style.compactEffects
@@ -312,6 +319,11 @@ struct NotchLyricsOptions: Codable, Equatable {
     var usesFocusPull: Bool {
         get { lyricFocusPull ?? true }
         set { lyricFocusPull = newValue ? nil : false }
+    }
+
+    var focusPullLevel: BlurLevel {
+        get { lowFocusPull == true ? .low : .high }
+        set { lowFocusPull = newValue == .low ? true : nil }
     }
 
     var usesDistanceBlur: Bool {
@@ -436,10 +448,28 @@ struct NotchLyricsOptions: Codable, Equatable {
         set { savedCompactTranslationColor = newValue }
     }
 
+    // Keep missing fields in an existing profile on their original tri-state
+    // defaults. Only a new installation starts with these four choices.
+    private static func newInstallation() -> Self {
+        var value = Self()
+        for dark in [false, true] {
+            for compact in [false, true] {
+                var style = value.styled(dark: dark, compact: compact)
+                style.wordGlowStyle = .antigravity
+                style.dispersionStyle = !dark && compact ? .antigravity : .codex
+                style.wordLiftStyle = dark && !compact ? .codex : .antigravity
+                style.usesWordLift = false
+                // Focus (compact) and distance blur (expanded) already default to high.
+                value.setStyle(style, dark: dark, compact: compact)
+            }
+        }
+        return value
+    }
+
     static func load(from defaults: UserDefaults) -> Self {
-        var options = defaults.data(forKey: "music.notchLyrics.options").flatMap {
-            try? JSONDecoder().decode(Self.self, from: $0)
-        } ?? Self()
+        let saved = defaults.data(forKey: "music.notchLyrics.options")
+        var options = saved.map { (try? JSONDecoder().decode(Self.self, from: $0)) ?? Self() }
+            ?? newInstallation()
         options.width = bounded(options.width, in: compactWidthRange, fallback: 196)
         options.fontSize = bounded(options.fontSize, in: 10...20, fallback: 11.5)
         options.verticalPadding = bounded(options.verticalPadding, in: 1...12, fallback: 3)

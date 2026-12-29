@@ -35,7 +35,8 @@ struct LyricInkOptions: Equatable {
     let dispersion: Style?
     let glow: Style?
     let lift: Style?
-    let focusPull: Bool
+    let focusLevel: NotchLyricsOptions.BlurLevel?
+    var focusPull: Bool { focusLevel != nil }
     let playing: Bool
     let motion: Bool
     var cue: LyricLightCue?
@@ -72,7 +73,7 @@ struct LyricInkOptions: Equatable {
         lift = options.usesWordLift && motion ? options.wordLiftStyle : nil
         // A legacy flat key can still supply compact defaults. Never use it
         // for the expanded canvas, even when distance blur is disabled.
-        focusPull = compact && options.usesFocusPull
+        focusLevel = compact && options.usesFocusPull ? options.focusPullLevel : nil
         self.playing = playing
         self.motion = motion
         self.daylight = daylight
@@ -261,17 +262,21 @@ final class LyricInkLine {
             Self.textures.focus.removeObject(forKey: key)
         }
 
-        func drawFocused(_ plane: LyricFocusTexture.Plane, in context: CGContext, size: CGFloat, color: CGColor) {
+        func drawFocused(_ plane: LyricFocusTexture.Plane, in context: CGContext, size: CGFloat, color: CGColor,
+                         level: NotchLyricsOptions.BlurLevel) {
             let cache = Self.textures.focus
-            guard let grid = LyricFocusTexture.Grid(rect: rect, size: size, transform: context.ctm) else {
+            // A deferred AppKit context's CTM can be in points. Its full
+            // device transform includes Retina scale and the clip's subpixel origin.
+            let device = context.userSpaceToDeviceSpaceTransform
+            guard let grid = LyricFocusTexture.Grid(rect: rect, size: size, transform: device) else {
                 context.setFillColor(color)
                 draw(in: context)
                 return
             }
             let texture: LyricFocusTexture
-            if let saved = cache.object(forKey: key), saved.grid == grid, saved.color == color {
+            if let saved = cache.object(forKey: key), saved.grid == grid, saved.level == level, saved.color == color {
                 texture = saved
-            } else if let fresh = LyricFocusTexture(grid: grid, color: color, draw: draw(in:)) {
+            } else if let fresh = LyricFocusTexture(grid: grid, color: color, level: level, draw: draw(in:)) {
                 cache.setObject(fresh, forKey: key, cost: fresh.cost)
                 texture = fresh
             } else {

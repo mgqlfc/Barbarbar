@@ -148,6 +148,33 @@ enum SystemMedia {
                          browserLyricOrigin: origin)
         }
 
+        // Called only for the same recording and player session. Return true
+        // when there was no usable clock sample to cache in this notification.
+        func reconcileClock(of incoming: inout Track, after prior: Track, last: Snapshot, at now: Date) -> Bool {
+            let stale = timestampEpochMicros.flatMap { time in last.timestampEpochMicros.map { time < $0 } } ?? false
+            let missing = incoming.estimatedPosition || stale
+            let sameTime = last.elapsedTimeMicros != nil && last.timestampEpochMicros == timestampEpochMicros
+            let samePosition = elapsedTimeMicros != nil && last.elapsedTimeMicros == elapsedTimeMicros
+            // NetEase first announces play at rate zero, then up to a few
+            // hundred ms later repeats that position with a new timestamp.
+            // The first event already started the clock. Do not start it twice.
+            let rateConfirmation = samePosition && last.playing == true && last.playbackRate == 0
+                && prior.playing && incoming.playing && prior.playbackRate == incoming.playbackRate
+                && (playbackRate ?? 0) > 0 && (0...1.25).contains(now.timeIntervalSince(prior.observedAt))
+            if missing || (sameTime && samePosition) || rateConfirmation {
+                if incoming.playing != prior.playing || incoming.playbackRate != prior.playbackRate {
+                    incoming.setPlaybackPosition(prior.position(at: now), at: now)
+                } else {
+                    incoming.setPlaybackPosition(prior.position, at: prior.observedAt)
+                }
+                if missing { incoming.estimatedPosition = prior.estimatedPosition }
+            } else if sameTime {
+                // Some players seek without updating the timestamp.
+                incoming.setPlaybackPosition(incoming.position, at: now)
+            }
+            return missing
+        }
+
         @MainActor func calibrating(_ current: Track, at date: Date) -> Track? {
             guard let elapsedTimeMicros, elapsedTimeMicros.isFinite, elapsedTimeMicros >= 0,
                   matchesRecording(current), let sample = track(at: date), sample.pid == current.pid,

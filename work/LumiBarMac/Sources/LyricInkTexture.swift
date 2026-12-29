@@ -499,16 +499,25 @@ extension LyricInkTexture {
                     bytes[i] = UInt8(min(255, value.rounded()))
                 }
             }
-            let result = Self.coverageMask(bytes, width: w, height: h)
+            let result = Self.stencil(bytes, width: w, height: h)
             planes[plane] = result
             return result
         }
         guard let image else { return }
         context.saveGState()
-        context.clip(to: rect, mask: image)
         context.setFillColor(color)
-        context.fill(rect)
+        context.draw(image, in: rect)
         context.restoreGState()
+    }
+
+    // Draw a tinted stencil directly through the shared light gradient. Pushing
+    // another image clip and filling it made Quartz resample the parent gradient
+    // for every glyph. A Quartz image mask has inverse alpha semantics, so
+    // reverse its decode range once and keep the original coverage bytes.
+    fileprivate static func stencil(_ bytes: [UInt8], width: Int, height: Int) -> CGImage? {
+        guard let data = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(maskWidth: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
+                       bytesPerRow: width, provider: data, decode: [1, 0], shouldInterpolate: true)
     }
 
     static func coverageMask(_ bytes: [UInt8], width: Int, height: Int) -> CGImage? {
@@ -530,7 +539,16 @@ final class LyricFocusTexture {
         let local: CGAffineTransform
         let sigma: CGFloat
 
-        init?(rect: CGRect, size: CGFloat, transform t: CGAffineTransform) {
+        init?(rect: CGRect, size: CGFloat, transform: CGAffineTransform) {
+            // AppKit's recording context measures device Y upward. A bitmap
+            // may count scanlines down from the top. Keep the same pixel
+            // boundaries in both and rasterize Core Text in Y-up space.
+            var t = transform
+            if t.a * t.d < t.b * t.c {
+                t.b = -t.b
+                t.d = -t.d
+                t.ty = -t.ty
+            }
             let scale = hypot(t.c, t.d)
             guard scale.isFinite, scale > 0, t.a * t.d != t.b * t.c else { return nil }
             let pad = max(4, ceil(size * 0.53))
@@ -550,12 +568,14 @@ final class LyricFocusTexture {
 
     let grid: Grid
     let color: CGColor
+    let level: NotchLyricsOptions.BlurLevel
     private let half, full: CGImage
     var cost: Int { grid.width * grid.height * 2 }
 
-    init?(grid: Grid, color: CGColor, draw: (CGContext) -> Void) {
+    init?(grid: Grid, color: CGColor, level: NotchLyricsOptions.BlurLevel, draw: (CGContext) -> Void) {
         self.grid = grid
         self.color = color
+        self.level = level
         let w = grid.width, h = grid.height
         guard let rgb = CGColorSpace(name: CGColorSpace.sRGB),
               let bitmap = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -570,13 +590,16 @@ final class LyricFocusTexture {
         draw(bitmap)
         let pixels = data.assumingMemoryBound(to: UInt8.self)
         let raw = (0..<(w * h)).map { pixels[4 * $0 + 3] }
+        // Halve the soft contribution, not the kernel radius. A smaller
+        // kernel would round down to a sharp glyph on a 1x display.
+        let mix = level == .low ? 0.37 : 0.74
         func plane(_ sigma: CGFloat) -> CGImage? {
             var bytes = LyricInkTexture.gaussian(raw, w, h, sigma: sigma)
             for i in bytes.indices {
-                let value = 0.26 * Double(raw[i]) + 0.74 * Double(bytes[i])
+                let value = (1 - mix) * Double(raw[i]) + mix * Double(bytes[i])
                 bytes[i] = UInt8(value.rounded())
             }
-            return LyricInkTexture.coverageMask(bytes, width: w, height: h)
+            return LyricInkTexture.stencil(bytes, width: w, height: h)
         }
         guard let half = plane(grid.sigma * LightAEDTuning.midBlurRatio),
               let full = plane(grid.sigma) else { return nil }
@@ -588,9 +611,8 @@ final class LyricFocusTexture {
         let rect = CGRect(x: 0, y: 0, width: grid.width, height: grid.height)
         context.saveGState()
         context.concatenate(grid.local.inverted())
-        context.clip(to: rect, mask: plane == .half ? half : full)
         context.setFillColor(color)
-        context.fill(rect)
+        context.draw(plane == .half ? half : full, in: rect)
         context.restoreGState()
     }
 }

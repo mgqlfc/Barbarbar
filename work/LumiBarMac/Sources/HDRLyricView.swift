@@ -68,13 +68,19 @@ final class HDRLyricView: NSView {
         drawingOnScreen?()
     }
 
-    func render(size: CGSize, contentHeadroom: Float, drawing: (CGContext) -> Void) {
+    func render(size: CGSize, contentHeadroom: Float, alignToBacking: Bool = false,
+                drawing: (CGContext) -> Void) {
         guard let window, let screen = window.screen, screen.maximumPotentialExtendedDynamicRangeColorComponentValue > 1,
               size.width > 0, size.height > 0 else { clearPixels(); return }
         let scale = window.backingScaleFactor
-        let pixelWidth = ceil(size.width * scale)
-        let pixelHeight = ceil(size.height * scale)
-        guard pixelWidth.isFinite, pixelHeight.isFinite, pixelWidth * pixelHeight <= 2_000_000 else {
+        // The compact panel can start partway through a backing pixel. Match
+        // its native ink grid without stretching a rounded bitmap over the
+        // fractional view or rounding any glyph advances or animation poses.
+        let rect = CGRect(origin: .zero, size: size)
+        let canvas = alignToBacking ? backingAlignedRect(rect, options: .alignAllEdgesOutward) : rect
+        let pixelWidth = alignToBacking ? (canvas.width * scale).rounded() : ceil(size.width * scale)
+        let pixelHeight = alignToBacking ? (canvas.height * scale).rounded() : ceil(size.height * scale)
+        guard pixelWidth > 0, pixelHeight > 0, pixelWidth * pixelHeight <= 2_000_000 else {
             clearPixels()
             return
         }
@@ -84,6 +90,7 @@ final class HDRLyricView: NSView {
                                       bitsPerComponent: 16, bytesPerRow: 0, space: Self.linearRGB, bitmapInfo: bitmap)
         else { clearPixels(); return }
         context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -canvas.minX, y: -canvas.minY)
         drawing(context)
         guard let frame = context.makeImage(),
               let image = CGImageCreateCopyWithContentHeadroom(contentHeadroom, frame) else {
@@ -92,7 +99,7 @@ final class HDRLyricView: NSView {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        inkLayer.frame = CGRect(origin: .zero, size: size)
+        inkLayer.frame = canvas
         inkLayer.contentsScale = scale
         inkLayer.contents = image
         CATransaction.commit()

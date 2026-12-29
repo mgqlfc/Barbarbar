@@ -589,7 +589,7 @@ struct SettingsView: View {
             ("lyrics.expandedProfile", "展开配置", "展开歌词 文字光效"),
             ("lyrics.wordGlow", "光学炫光", "发光 高亮 " + LyricInkNames.glow.aliases),
             ("lyrics.dispersion", "边缘色散", "彩虹 逐字 逐行 " + LyricInkNames.dispersion.aliases),
-            ("lyrics.focusPull", "镜头拉焦", "待唱柔化 柔焦 磨砂显影 跟焦 景深 清晰度"),
+            ("lyrics.focusPull", "镜头拉焦", "待唱柔化 柔焦 磨砂显影 跟焦 景深 清晰度 高档 低档"),
             ("lyrics.distanceBlur", "歌词虚化", "距离虚化 展开歌词 上下文 模糊 高档 低档"),
             ("lyrics.wordLift", "逐字轻抬", "逐字联动轻抬 相邻字衔接 上浮 放大 弹性 " + LyricInkNames.lift.aliases),
             ("lyrics.shadow", "文字柔影", "阴影"),
@@ -1555,8 +1555,8 @@ struct SettingsView: View {
                     .modifier(settingAnchor("lyrics.distanceBlur"))
                     .help("离正唱句越远的歌词越模糊。")
             } else {
-                SettingsSwitch("镜头拉焦", isOn: effects.usesFocusPull)
-                    .frame(minHeight: 29)
+                LyricEffectSetting(title: "镜头拉焦", enabled: effects.usesFocusPull,
+                                   style: effects.focusPullLevel, selectionLabel: "强度")
                     .modifier(settingAnchor("lyrics.focusPull"))
                     .help("当前行的待唱字稍微柔化，唱到时变清晰。")
             }

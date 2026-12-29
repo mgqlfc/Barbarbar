@@ -883,12 +883,12 @@ final class NotchLyricsPanel {
 
     fileprivate static func lyrics(_ lyrics: [Lyric], track: Track, playbackPosition: Double, offset: Double,
                                options: NotchLyricsOptions,
-                               acceptsManualText: Bool, loading: Bool) -> (items: [NotchTextRow], countdown: LyricCountdown?) {
+                               acceptsManualText: Bool, loading: Bool,
+                               cache: LyricCueIndex.Cache = .init()) -> (items: [NotchTextRow], countdown: LyricCountdown?) {
         let position = playbackPosition + offset
-        let firstVocal = Lyric.firstVocal(in: lyrics, for: track, acceptsManualText: acceptsManualText, skipsOpeningTrackInfo: true)
-        let countdown = options.showCountdown ? firstVocal.flatMap {
-            LyricCountdown.current(in: lyrics, track: track, position: position, offset: offset, firstVocal: $0)
-        } : nil
+        let cues = cache.index(for: lyrics, track: track, manual: acceptsManualText, compact: true)
+        let firstVocal = cues.first
+        let countdown = options.showCountdown ? cues.countdown(track: track, position: position, offset: offset) : nil
         let interlude = countdown.flatMap { $0.isIntro ? nil : $0 }
         if let first = firstVocal {
             let firstVocal = first.time
@@ -896,19 +896,20 @@ final class NotchLyricsPanel {
             // Allow for rounding when applying the playback and lyric offsets.
             let shortIntro = firstVocal - offset <= 2.000_001
             if !awaitingVocal || shortIntro {
-                let usesVocalTiming = options.showCountdown && lyrics[first.index].isVocalLine
-                func displaysCue(_ lyric: Lyric) -> Bool {
-                    usesVocalTiming ? lyric.isVocalLine : !Lyric.isCreditText(lyric.text)
+                let usesVocalTiming = options.showCountdown && cues.isVocal(first.index)
+                func displaysCue(_ index: Int) -> Bool {
+                    usesVocalTiming ? cues.isVocal(index) : !Lyric.isCreditText(lyrics[index].text)
                 }
-                let current = interlude?.nextIndex ?? (awaitingVocal ? first.index : lyrics[first.index...].lastIndex {
-                    let start = usesVocalTiming ? $0.vocalStartTime : $0.time
-                    return start <= position && displaysCue($0)
+                func start(_ index: Int) -> Double {
+                    usesVocalTiming ? cues.starts[index] : lyrics[index].time
+                }
+                let current = interlude?.nextIndex ?? (awaitingVocal ? first.index : lyrics.indices.dropFirst(first.index).last {
+                    start($0) <= position && displaysCue($0)
                 } ?? first.index)
                 let line = lyrics[current]
-                let upcoming = lyrics.dropFirst(current + 1)
-                let nextCue = upcoming.first(where: displaysCue)
-                let lineStart = usesVocalTiming ? line.vocalStartTime : line.time
-                let lineEnd = nextCue.map { usesVocalTiming ? $0.vocalStartTime : $0.time } ?? max(track.duration, lineStart + 1)
+                let next = lyrics.indices.dropFirst(current + 1).first(where: displaysCue)
+                let lineStart = start(current)
+                let lineEnd = next.map(start) ?? max(track.duration, lineStart + 1)
                 var rows = [NotchTextRow(text: line.text, words: line.words,
                                          kind: awaitingVocal || interlude != nil ? .following : .current,
                                          start: lineStart, end: lineEnd, countdownProgress: interlude?.progress,
@@ -916,9 +917,10 @@ final class NotchLyricsPanel {
                 if options.showTranslation, let translation = line.translation, !translation.isEmpty,
                    !Lyric.isCreditText(translation) {
                     rows.append(NotchTextRow(text: translation, kind: .translation, start: lineStart, end: lineEnd))
-                } else if let nextCue {
+                } else if let next {
+                    let nextCue = lyrics[next]
                     rows.append(NotchTextRow(text: nextCue.text, words: nextCue.words, kind: .following,
-                                             start: usesVocalTiming ? nextCue.vocalStartTime : nextCue.time))
+                                             start: lineEnd))
                 }
                 return (rows, interlude)
             }
@@ -1422,6 +1424,7 @@ private struct NotchTextLayout {
     }
 
     private var cache: [Key: CachedLine] = [:]
+    private let cueCache = LyricCueIndex.Cache()
 
     static func rowHeights(for font: NSFont, chineseFont: NSFont) -> (row: CGFloat, text: CGFloat) {
         func height(of text: String) -> CGFloat {
@@ -1441,10 +1444,10 @@ private struct NotchTextLayout {
                                             options: NotchLyricsOptions, font: NSFont, chineseFont: NSFont,
                                             textWidth: CGFloat) -> (lines: [VisibleRow], scale: CGFloat, label: String) {
         let offset = music.playbackCalibration + music.offset
-        let position = track.position(at: time)
+        let position = track.presentationPosition(at: time)
         let rows = NotchLyricsPanel.lyrics(music.lyrics, track: track, playbackPosition: position, offset: offset,
                                            options: options, acceptsManualText: music.lyricsAreLocal,
-                                           loading: music.lyricsLoading)
+                                           loading: music.lyricsLoading, cache: cueCache)
         let scale = 1 + options.firstLineExtraSize / font.pointSize
         let lines = compactRows(rows.items, font: font, chineseFont: chineseFont, width: max(1, textWidth),
                                 firstLineScale: scale, position: position + offset, split: options.splitLongLines,
@@ -2017,7 +2020,7 @@ private final class NotchLyricsView: NSView {
                 // During the transition both tints may contribute to a single HDR frame.
                 let headroom = max(sungInk?.components?.prefix(3).max().map(Float.init) ?? 0,
                                    titleInk?.components?.prefix(3).max().map(Float.init) ?? 0)
-                hdrInk.render(size: bounds.size, contentHeadroom: headroom) { cg in
+                hdrInk.render(size: bounds.size, contentHeadroom: headroom, alignToBacking: true) { cg in
                     drawChange(from: previous, to: current, blend: blend, shiftsVertically: shiftsVertically,
                                style: style, in: cg, opacity: 1, hdrColors: colors)
                 }

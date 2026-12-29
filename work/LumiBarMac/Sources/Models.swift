@@ -1247,28 +1247,8 @@ final class MusicModel {
             let timestamp = snapshot.timestampEpochMicros
             if reference?.elapsedTimeMicros != nil, !incoming.estimatedPosition,
                let timestamp, let latest = reference?.timestampEpochMicros, timestamp < latest { return }
-            let clockPredatesProbe = timestamp.flatMap { time in last.timestampEpochMicros.map { time < $0 } } ?? false
-            if sameTrack, incoming.estimatedPosition || clockPredatesProbe {
-                // A stream event can update playback state without supplying a
-                // usable elapsed anchor. Keep the already verified clock.
-                if incoming.playing != previous.playing || incoming.playbackRate != previous.playbackRate {
-                    incoming.setPlaybackPosition(previous.position(at: now), at: now)
-                } else {
-                    incoming.setPlaybackPosition(previous.position, at: previous.observedAt)
-                }
-                incoming.estimatedPosition = previous.estimatedPosition
-                preservesTimeline = true
-            } else if sameTrack, last.elapsedTimeMicros != nil, last.timestampEpochMicros == snapshot.timestampEpochMicros {
-                if last.elapsedTimeMicros == snapshot.elapsedTimeMicros {
-                    if incoming.playing != previous.playing || incoming.playbackRate != previous.playbackRate {
-                        incoming.setPlaybackPosition(previous.position(at: now), at: now)
-                    } else {
-                        incoming.setPlaybackPosition(previous.position, at: previous.observedAt)
-                    }
-                } else {
-                    // Some players change elapsed time on seek without supplying a new timestamp.
-                    incoming.setPlaybackPosition(incoming.position, at: now)
-                }
+            if sameTrack {
+                preservesTimeline = snapshot.reconcileClock(of: &incoming, after: previous, last: last, at: now)
             }
             next = incoming
         }
@@ -1917,7 +1897,9 @@ final class MusicModel {
         } else {
             ignoredWebTrack = nil
         }
-        let next = ignoresCurrentWebPlayback ? nil : incoming
+        var next = ignoresCurrentWebPlayback ? nil : incoming
+        let seeking = confirmingPlaybackSeeks > 0 || (playbackCommand != nil && playbackCommand != .playPause)
+        next?.updatePresentation(after: previous, at: .now, seeking: seeking)
         if let manual = manuallySearchedTrack {
             if let next, next.lyricMediaKind == .uncertain, next.pid == manual.pid,
                next.key == manual.key || (next.webDurationVerified && AppleMusicWebPlayback.sameTrack(next, manual)) {

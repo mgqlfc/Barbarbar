@@ -88,6 +88,15 @@ struct Track: Equatable, Sendable {
     var webDurationVerified = false
     var lyricMediaKind: LyricMediaKind = .music
     var browserLyricOrigin: BrowserLyricOrigin?
+    // Only the displayed playhead has continuity. Transport, editing and
+    // seek confirmation must always be able to read the player's raw time.
+    struct PlaybackTransition: Equatable, Sendable {
+        let toggledAt: Date
+        let sampledAt: Date
+        let error: Double
+        let duration: TimeInterval
+    }
+    private(set) var playbackTransition: PlaybackTransition?
     var key: String {
         if player == .netease, let catalogID { return player.rawValue + "|" + catalogID }
         return [player.rawValue, title, artist, album, String(Int(duration))].joined(separator: "|")
@@ -125,18 +134,49 @@ struct Track: Equatable, Sendable {
         return min(duration > 0 ? duration : .infinity, max(0, elapsed))
     }
 
+    func presentationPosition(at now: Date) -> Double {
+        let raw = position(at: now)
+        guard let transition = playbackTransition, transition.error != 0 else { return raw }
+        let t = playing ? max(0, now.timeIntervalSince(transition.sampledAt)) / transition.duration : 0
+        guard t < 1 else { return raw }
+        let remaining = (1 - t) * (1 - t) * (1 + 2 * t)
+        return min(duration > 0 ? duration : .infinity, max(0, raw + transition.error * remaining))
+    }
+
+    mutating func updatePresentation(after prior: Track?, at now: Date, seeking: Bool) {
+        playbackTransition = nil
+        guard !seeking, let prior, sharesPlayer(with: prior), key == prior.key else { return }
+        let changed = playing != prior.playing
+        let raw = position(at: now)
+        if !changed, playbackRate == prior.playbackRate, abs(raw - prior.position(at: now)) < 0.000_001 {
+            // A duplicate notification must not restart a correction in flight.
+            playbackTransition = prior.playbackTransition
+            return
+        }
+        let toggle = changed ? now : prior.playbackTransition?.toggledAt
+        guard let toggle, (0...1.25).contains(now.timeIntervalSince(toggle)) else { return }
+        let error = prior.presentationPosition(at: now) - raw
+        // A second pause report can arrive after the decoder drains. Keep
+        // the ink still, then absorb the small difference only during play.
+        guard abs(error) <= 0.32, !(playing && duration > 0 && raw >= duration) else { return }
+        let rate = max(0.01, playbackRate)
+        let span = playing ? max(0.24, 6 * abs(error) / rate) : 1
+        playbackTransition = PlaybackTransition(toggledAt: toggle, sampledAt: now, error: error, duration: span)
+    }
+
     func displayPosition(at now: Date = .now, calibration: Double, frozen: Bool = false) -> Double {
         let position = lyricPosition(at: now, offset: calibration, frozen: frozen)
         return min(duration > 0 ? duration : .infinity, max(0, position))
     }
 
     func lyricPosition(at now: Date = .now, offset: Double, frozen: Bool = false) -> Double {
-        (frozen ? position : position(at: now)) + offset
+        (frozen ? position : presentationPosition(at: now)) + offset
     }
 
     mutating func setPlaybackPosition(_ seconds: Double, at now: Date = .now) {
         position = min(duration > 0 ? duration : .infinity, max(0, seconds))
         observedAt = now
+        playbackTransition = nil
     }
 }
 

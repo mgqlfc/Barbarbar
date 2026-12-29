@@ -52,7 +52,7 @@ extension LyricInkFrame {
     // The native foreground and its shadow own every sung pixel. Soft masks
     // are combined separately, on the pending side only, with no duplicate shadow.
     func drawFocus(in context: CGContext, color: CGColor, clips: [CGRect]?, applyShadow: () -> Void) -> Bool {
-        guard compact, options.focusPull, line.line != nil, opacity > 0, let span, !span.isEmpty else { return false }
+        guard compact, let level = options.focusLevel, line.line != nil, opacity > 0, let span, !span.isEmpty else { return false }
         let em = line.pointSize, sign = direction
         let head: CGFloat
         let entry: Double
@@ -116,7 +116,7 @@ extension LyricInkFrame {
                     }
                     context.saveGState()
                     pose.transform(context)
-                    pose.group.drawFocused(plane, in: context, size: em, color: color)
+                    pose.group.drawFocused(plane, in: context, size: em, color: color, level: level)
                     context.restoreGState()
                 }
             } else {
@@ -250,6 +250,7 @@ extension LyricInkFrame {
         let last = sign > 0 ? span.upperBound : span.lowerBound
         let parts = whole ? [LyricLightSpan(words: [], start: cue?.start ?? -1, end: release, origin: first, limit: last, final: true)]
                           : phrases
+        let current = parts.last { $0.start <= reading }
         let cast = light.projection(ink: rgb, compact: compact, neutral: palette.isNeutral)
         let drift = LightAEDTuning.postPhraseDriftDuration
         // A whole-line cue can use translucent ink. Punch out its native
@@ -270,7 +271,7 @@ extension LyricInkFrame {
 
         // Both projections accumulate in one continuous, stable footprint.
         // A rest holds the existing shadow and never opens a seam inside it.
-        if !retiring, opacity > 0, let part = parts.last(where: { $0.start <= reading }) {
+        if !retiring, opacity > 0, let part = current {
             let head = whole ? last : part.front(reading)
             let start = parts.first?.origin ?? first
             let enter = whole ? lyricSmoothStep((reading - part.start)/0.36) : 1
@@ -299,21 +300,26 @@ extension LyricInkFrame {
             }
         }
         guard !options.suppressGlare, options.hasTrailingLight else { return }
+        // Countdown dots have no CTLine. A compact intro title has no lyric cue.
+        // An expanded lyric can still be timed with its animation clock disabled.
+        let sustain = !whole && options.dispersion == .antigravity && line.line != nil &&
+            (!compact || options.cue != nil)
+        let scale = referenceScale
         for part in parts {
             let age = reading - part.start
             let lead = !whole && part.words.startIndex == 0 ? 0.05 : 0
             guard age >= -lead else { continue }
             let over = max(0, clock - min(part.end, release))
             let duration = whole ? 0.58 : (part.final ? drift : 0.16)
-            guard over < duration else { continue }
-            let tail = over / duration
+            let holdsInk = sustain && current?.words.startIndex == part.words.startIndex
+            guard over < duration || holdsInk else { continue }
+            let tail = min(1, over / duration)
             let fade = pow(1-tail, 1.75) * (clock >= release ? 1 : opacity)
             let entry = whole ? lyricSmoothStep((age-0.06)/0.50) : easeOut((age+lead)/0.42)
             let elapsed = whole && release.isFinite ? release-part.start : 3.28
             let sweep = cue == nil ? 0.5 : lyricSmoothStep((age-0.06)/max(0.01,elapsed-0.08))
-            let head = whole ? first + (last-first)*sweep : part.ribbonFront(reading)
-            let motion = whole ? (x: head, speed: 0.0) : part.smoothFront(reading)
-            let scale = referenceScale
+            let ribbon = whole ? first + (last-first)*sweep : part.ribbonFront(reading)
+            let motion = whole ? (x: ribbon, speed: 0.0) : part.smoothFront(reading)
             if options.glow == .antigravity, entry * fade > 0.008 {
                 let travel = part.final ? easeOut(tail) : 0
                 let shift = ((compact ? 17.0 : 34.0) * travel) * scale
@@ -335,22 +341,35 @@ extension LyricInkFrame {
                 // The lab's vein phase is measured in the full scene rather
                 // than from the beginning of the first text run.
                 let phaseX = compact ? 101 + (center - (first + last)/2)/scale : 28 + center/scale
+                let strength = compact ? LightAEDTuning.compactCausticStrength : LightAEDTuning.expandedCausticStrength
                 CausticRibbonDrawer.draw(in: context, center: CGPoint(x: center, y: em * 0.34),
                                          radiusX: radiusX, radiusY: radiusY, palette: palette,
-                                         intensity: LightAEDTuning.defaultCausticStrength * entry * fade,
+                                         intensity: strength * entry * fade,
                                          compact: compact, scale: scale, clockSeconds: cue?.time ?? reading,
                                          phaseX: phaseX, lineMode: whole)
             }
-            if options.dispersion == .antigravity, entry * fade > 0.008 {
+            let drawsPrism = sustain ? holdsInk : entry * fade > 0.008
+            if options.dispersion == .antigravity, drawsPrism {
+                // Only a change of focus releases ink already reached. A rest
+                // within this line just settles the moving crest into the field.
+                let exposure: Double
+                if holdsInk {
+                    exposure = clock >= release ? pow(max(0, 1 - (clock-release)/drift), 1.75) : opacity
+                } else {
+                    exposure = fade
+                }
+                guard exposure > 0 else { continue }
                 context.saveGState()
                 defer { context.restoreGState() }
                 if whole {
                     let reach = max(1, abs(last-first)*0.56)
                     ramp(context, xRange(first - sign*em, last + sign*em)) { x in
-                        let distance = abs(x-head) / reach
+                        let distance = abs(x-ribbon) / reach
                         return distance < 1 ? 1 - 0.78*distance : max(0.14, 0.22 - 0.06*(distance-1))
                     }
                 } else {
+                    let head = holdsInk ? part.front(reading) : ribbon
+                    if holdsInk && (head - first) * sign <= 0 { continue }
                     let anchor = motion.x * 0.45 + head * 0.55
                     let tailWidth = (compact ? 62.0 : 132.0) * scale * (1 + 0.35 * tail)
                     let peak = (compact ? 8.0 : 16.0) * scale
@@ -358,22 +377,28 @@ extension LyricInkFrame {
                     let back = (head-anchor) * sign
                     let end = max(peak + 0.02, back + tailWidth)
                     let mid = min(end-0.01, max(peak+0.01, back + 0.44*tailWidth))
-                    // Only letters already reached can emit light. Their
-                    // trailing gradient keeps the lab's full, soft reach.
-                    ramp(context, xRange(head - sign*end, head + sign*tip)) { x in
+                    let origin = holdsInk ? first - sign*em : head - sign*end
+                    let crest = 1 - lyricSmoothStep(over / 0.16)
+                    ramp(context, xRange(origin, head + sign*tip)) { x in
                         let distance = (head-x)*sign
                         let weight: Double
                         if distance > mid { weight = 0.50 * (end-distance) / (end-mid) }
                         else if distance > peak { weight = 0.5 + 0.5 * (mid-distance) / (mid-peak) }
                         else if distance > 0.5*scale { weight = 1 - 0.16*(peak-distance)/(peak-0.5*scale) }
                         else { weight = 0.84 * (distance+tip)/(tip+0.5*scale) }
-                        return weight
+                        guard holdsInk else { return weight }
+                        let front = min(1, (distance+tip)/(tip+0.5*scale))
+                        // Keep the established 60% peak and colour pair. An old
+                        // phrase never lights a second time when the next begins.
+                        let onset = part.words.startIndex == 0 ? 1 : lyricSmoothStep((x-part.origin)*sign/peak)
+                        let held = LightAEDTuning.sungPrismFraction
+                        return held * front + (1-held) * max(0, weight) * crest * onset
                     }
                 }
                 let shift = compact ? LightAEDTuning.compactPrismShift : LightAEDTuning.expandedPrismShift
                 let strength = LightAEDTuning.defaultPrismStrength * (compact ? 0.74 : 0.78)
-                let level = strength * fade * (whole ? entry : 1)
-                let sources = whole ? nil : part.start...max(part.start, min(reading, part.end))
+                let level = strength * exposure * (whole ? entry : 1)
+                let sources = whole ? nil : (holdsInk ? -.infinity : part.start)...max(part.start, min(reading, part.end))
                 for side: CGFloat in [-1, 1] {
                     let offset = CGSize(width: side * shift.width * scale, height: -side * shift.height * scale)
                     silhouettes(in: context, plane: .prism, offset: offset,

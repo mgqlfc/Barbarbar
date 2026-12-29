@@ -4,8 +4,10 @@ import simd
 
 // Antigravity’s A/E/D reference, in baseline-local points. Motion follows the real word slices.
 enum LightAEDTuning {
-    static let defaultCausticStrength: Double = 0.36
+    static let compactCausticStrength: Double = 0.50
+    static let expandedCausticStrength: Double = 0.36
     static let defaultPrismStrength: Double = 0.60
+    static let sungPrismFraction: Double = 0.68
     static let defaultFocusPullStrength: Double = 0.50
 
     // Geometry at 26 pt expanded and 13 pt compact.
