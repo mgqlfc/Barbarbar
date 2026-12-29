@@ -1,0 +1,193 @@
+name: Mac 0.2.4 preview 283
+on:
+  push:
+    branches: [codex/macos-preview-283]
+concurrency:
+  group: macos-preview-283
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  SOURCE: 74d7413f9af8092e15d5cb3067fee4a579c26e00
+  IMAGE: Barbarbar-0.2.4-283-macOS-Universal.dmg
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Compile both media adapter slices
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          xcrun --sdk macosx --show-sdk-version
+          mc="$RUNNER_TEMP/media-control"
+          git clone --quiet --depth 1 --branch v0.7.6 https://github.com/ungive/media-control.git "$mc"
+          test "$(git -C "$mc" rev-parse HEAD)" = 815bcb5fb514da137e75ca5b866ffb2fb72f224e
+          test "$(git -C "$mc" config --file .gitmodules submodule.mediaremote-adapter.url)" = https://github.com/ungive/mediaremote-adapter
+          git -C "$mc" submodule update --init --depth=1 -- mediaremote-adapter
+          test "$(git -C "$mc/mediaremote-adapter" rev-parse HEAD)" = 3ac3d4bdf862c7b5399b4fba4df5689f5c38609a
+          if ! command -v cmake >/dev/null; then brew install cmake; fi
+          cmake -S "$mc" -B "$RUNNER_TEMP/obj" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/media-universal" -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          cmake --build "$RUNNER_TEMP/obj" --parallel 4
+          cmake --install "$RUNNER_TEMP/obj"
+      - name: Build and verify the Universal Mac preview
+        shell: bash
+        env:
+          LUMIBAR_UNIVERSAL: '1'
+          LUMIBAR_SIGN_IDENTITY: '-'
+          LUMIBAR_MEDIA_CONTROL_ROOT: ${{ runner.temp }}/media-universal
+        run: |
+          set -euo pipefail
+          bash work/LumiBarMac/build.sh "$RUNNER_TEMP/build"
+          app="$RUNNER_TEMP/build/Barbarbar.app"
+          test "$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist")" = Barbarbar
+          bash -s "$app" <<'VERIFY'
+          #!/bin/bash
+          set -euo pipefail
+          app="${1:?Pass the path to Barbarbar.app}"
+          contents="$app/Contents"
+          info="$contents/Info.plist"
+          media="$contents/Resources/media-control"
+          framework="$media/Frameworks/MediaRemoteAdapter.framework"
+          helper="$media/lib/media-control/MediaRemoteAdapterTestClient"
+          name="Barbarbar"
+          test "$(basename "$app")" = "$name.app"
+          for key in CFBundleName CFBundleDisplayName; do
+            test "$(plutil -extract "$key" raw "$info")" = "$name"
+          done
+          test "$(plutil -extract CFBundleExecutable raw "$info")" = LumiBar
+          test "$(plutil -extract CFBundleIdentifier raw "$info")" = com.lumibar.macos
+          test "$(plutil -extract LSMinimumSystemVersion raw "$info")" = 26.0
+          test "$(plutil -extract CFBundleVersion raw "$info")" = 283
+          test "$(plutil -extract CFBundleShortVersionString raw "$info")" = 0.2.4
+          test -x "$media/bin/media-control"
+          test -f "$media/lib/media-control/mediaremote-adapter.pl"
+          for resource in Assets.car LumiBar.icns BarbarbarTray.png WeatherMoonTexture.png Weather/LICENSE.txt \
+            Geist-VariableFont_wght.ttf Geist-OFL.txt Reference/reference-cover.png media-control/LICENSE QQMusicDES-LICENSE.txt; do
+            test -s "$contents/Resources/$resource" || { echo "Missing $resource" >&2; exit 1; }
+          done
+          for item in "$app" "$framework" "$helper"; do
+            codesign --verify --deep --strict --all-architectures "$item"
+          done
+          for executable in "$contents/MacOS/LumiBar" "$framework/MediaRemoteAdapter" "$helper"; do
+            test -x "$executable"
+            slices="$(xcrun lipo -archs "$executable")"
+            for arch in arm64 x86_64; do
+              [[ " $slices " == *" $arch "* ]]
+              load="$(xcrun vtool -arch "$arch" -show-build "$executable")"
+              grep -Eq 'platform[[:space:]]+MACOS$' <<< "$load"
+              grep -Eq 'minos[[:space:]]+26\.0([.]0)?$' <<< "$load"
+              libraries="$(xcrun otool -arch "$arch" -L "$executable" | sed 1d)"
+              if grep -Eq '^[[:space:]]+(/opt/|/usr/local/|/Users/|/private/|/tmp/|.*ActivityKit[.])' <<< "$libraries"; then
+                echo "Unexpected dependency in $executable ($arch)" >&2
+                exit 1
+              fi
+              echo "$(basename "$executable") $arch minos 26.0 OK"
+            done
+          done
+          echo "Bundle, resources and ad-hoc signatures OK"
+
+          signature="$(codesign -dv "$app" 2>&1)"
+          grep -q '^Signature=adhoc$' <<< "$signature"
+          python3 - "$contents/MacOS/LumiBar" "work/LumiBarMac/Sources/Appearance.swift" <<'PY'
+          import sys, subprocess
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          # Swift may inline short strings into instructions. Check the actual labels
+          # in the pinned source and each matching long help string in both slices.
+          source = Path(sys.argv[2]).read_text()
+          effects = {
+              '逐字轻抬': '前字缓落，后字提前抬起，自然衔接',
+              '边缘色散': '细彩边跟着点亮的笔画向前移动',
+              '光学炫光': '已唱文字下方浮起一层柔和的投影',
+              '歌词虚化': '离正唱句越远的歌词越模糊。',
+          }
+          assert 'let effects = lyricOptions(compact: !editExpanded)' in source
+          assert 'if editExpanded {' in source.split('settingAnchor("lyrics.wordGlow")')[1].split('LyricEffectSetting(title: "歌词虚化"')[0]
+          for label in ['收起配置','展开配置','落光柔影','焦散光带','错位字影','背光棱镜','流萤色散','逐字联动轻抬']:
+              assert label in source, label
+          card = source.split('SettingsSectionCard(title: "文字光效"', 1)[1].split('settingsSection("文字明暗")', 1)[0]
+          positions = [card.index('settingAnchor("lyrics.' + key + '")') for key in
+                       ['wordGlow','dispersion','distanceBlur','focusPull','wordLift']]
+          assert positions == sorted(positions) and 'SettingsSwitch("镜头拉焦"' in card
+          assert 'LyricEffectSetting(title: "逐字联动轻抬"' not in card
+          settings = source.split('LyricEffectSetting(title: "')[1:]
+          for label, marker in effects.items():
+              assert any(row.startswith(label + '"') and marker in row for row in settings), label
+          with TemporaryDirectory() as tmp:
+              for arch in ['arm64','x86_64']:
+                  dest = Path(tmp,arch)
+                  subprocess.run(['xcrun','lipo',sys.argv[1],'-thin',arch,'-output',str(dest)], check=True)
+                  blob = dest.read_bytes()
+                  for t in ('Barbarbar 设置', 'LumiBar.settings.about.permissions', '权限管理', '未检测到声音',
+                            'Barbarbar.settings.lyricEffectScope', '编辑收起歌词的文字光效', '编辑展开歌词的文字光效',
+                            '当前行的待唱字稍微柔化，唱到时变清晰。',
+                            '深色模式下，支持 HDR 的屏幕可提亮当前歌词、歌名进度和间奏点。', *effects.values()):
+                      assert t.encode() in blob, (arch, t)
+                  assert 'Barbarbar Universal 设置'.encode() not in blob
+                  print(arch, 'Barbarbar 设置 / 权限管理 / 未检测到声音 / 文字光效及歌词虚化 OK')
+          PY
+          VERIFY
+          bash work/LumiBarMac/package.sh "$RUNNER_TEMP/build" "$RUNNER_TEMP/$IMAGE"
+          hdiutil verify "$RUNNER_TEMP/$IMAGE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-283
+          path: ${{ runner.temp }}/${{ env.IMAGE }}
+          if-no-files-found: error
+          retention-days: 3
+  prerelease:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-283
+      - name: Publish Mac pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view macos-v0.2.4-preview.283 >/dev/null 2>&1; then
+            echo "Preview 283 already exists. Leaving it unchanged."
+            exit 0
+          fi
+          refs="$(gh api "repos/$GH_REPO/git/matching-refs/tags/macos-v0.2.4-preview.283" --jq '.[].ref')"
+          test -z "$refs"
+          sha256sum "$IMAGE" > "$IMAGE.sha256"
+          cat > notes.md <<'NOTES'
+          ## Barbarbar(Universal Serial Bars) · Mac 0.2.4（283）
+
+          **[下载 Mac 通用安装包（DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.283/Barbarbar-0.2.4-283-macOS-Universal.dmg)** · [SHA-256](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.283/Barbarbar-0.2.4-283-macOS-Universal.dmg.sha256) · [源代码](https://github.com/mgqlfc/Barbarbar/commit/74d7413f9af8092e15d5cb3067fee4a579c26e00)
+
+          适用于 macOS 26.0 及以上版本，同时支持 Apple 芯片和 Intel。安装后的应用名为 **Barbarbar**。
+
+          ### 歌词 Bar
+
+          - **浅色光效**　光学炫光可选「落光柔影」或「焦散光带」，边缘色散可选「错位字影」或「背光棱镜」。两组可以混搭，也能单独关闭。收起保留专辑字色，展开保留黑字。
+          - **光影和排版**　焦散光带沿字背连续移动。落光柔影在收起时轻柔细薄，展开时中间加厚、两端渐细。柔影可以延伸到译文或下一句背后，原有行距和字距保持不变。
+          - **镜头拉焦**　收起时，待唱字稍微柔化，唱到时原地变清晰。修复了部分字号下，点亮时文字像往下跳一下的问题。展开保留歌词虚化。
+          - **文字光效设置**　浅色、深色都可以分别编辑收起和展开配置。「逐字轻抬」统一放在最后一行，旧名称仍能搜到。升级保留已有选择。
+
+          ### 其他调整
+
+          - 播控条沿用音乐胶囊的封面配色。打开设置时可以在 Dock 中找到 Barbarbar，关闭设置后继续在菜单栏运行。
+
+          ### 安装与升级
+
+          1. 先退出旧版并保留备份。若用过 LumiBar 或 265 独立测试版，请一并退出旧应用，避免同时启动。
+          2. 打开 DMG，将 `Barbarbar.app` 拖入「应用程序」，同名时选择替换。推出磁盘映像后，从「应用程序」启动。原有设置和歌词库可继续使用。
+          3. 右键点击菜单栏胶囊，选择「Barbarbar 设置…」。按 ⌘5 打开「关于」，确认版本为 **0.2.4（283）**。
+
+          此预发布包使用临时签名，未经 Apple 公证。首次打开可能受系统拦截，更新后也可能需要重新授权。尚未在 Intel 和 macOS 26 实机上验证。[安装与使用指南](https://github.com/mgqlfc/Barbarbar/blob/codex/macos-port/MACOS_HANDOFF.md) · [反馈问题](https://github.com/mgqlfc/Barbarbar/issues)
+          NOTES
+          gh release create macos-v0.2.4-preview.283 "$IMAGE" "$IMAGE.sha256" --target "$SOURCE" --title "Barbarbar for Mac 0.2.4 · Preview 283 · Universal" --prerelease --latest=false --notes-file notes.md
