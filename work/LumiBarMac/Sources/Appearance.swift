@@ -587,10 +587,11 @@ struct SettingsView: View {
             ("lyrics.darkProfile", LyricEditingMode.night.rawValue, "夜间配置"),
             ("lyrics.compactProfile", "收起配置", "收起歌词 文字光效"),
             ("lyrics.expandedProfile", "展开配置", "展开歌词 文字光效"),
-            ("lyrics.wordLift", "逐字联动轻抬", "逐字轻抬 相邻字衔接 上浮 放大 弹性 " + LyricInkNames.lift.aliases),
+            ("lyrics.wordGlow", "光学炫光", "发光 高亮 " + LyricInkNames.glow.aliases),
             ("lyrics.dispersion", "边缘色散", "彩虹 逐字 逐行 " + LyricInkNames.dispersion.aliases),
-            ("lyrics.wordGlow", "光学炫光", "发光 高亮 镜头 " + LyricInkNames.glow.aliases),
+            ("lyrics.focusPull", "镜头拉焦", "待唱柔化 柔焦 磨砂显影 跟焦 景深 清晰度"),
             ("lyrics.distanceBlur", "歌词虚化", "距离虚化 展开歌词 上下文 模糊 高档 低档"),
+            ("lyrics.wordLift", "逐字轻抬", "逐字联动轻抬 相邻字衔接 上浮 放大 弹性 " + LyricInkNames.lift.aliases),
             ("lyrics.shadow", "文字柔影", "阴影"),
             ("lyrics.lightShadow", "浅色模式减弱文字阴影", "阴影 柔影"),
             ("lyrics.coverColor", "歌词颜色跟随封面", "封面 取色 染色"),
@@ -648,7 +649,7 @@ struct SettingsView: View {
         switch result.id {
         case "lyrics.lightProfile", "lyrics.lightShadow": expandedPreview.display.editingMode = .day
         case "lyrics.darkProfile", "lyrics.hdr": expandedPreview.display.editingMode = .night
-        case "lyrics.compactProfile": editExpanded = false
+        case "lyrics.compactProfile", "lyrics.focusPull": editExpanded = false
         case "lyrics.expandedProfile", "lyrics.distanceBlur": editExpanded = true
         default: break
         }
@@ -1530,33 +1531,39 @@ struct SettingsView: View {
         }
         lightingSection(.lyrics, editingLighting)
         SettingsSectionCard(title: "文字光效", trailing: scopePicker, followsTitle: true) {
-            LyricEffectSetting(title: "逐字联动轻抬", enabled: effects.usesWordLift,
-                               style: effects.wordLiftStyle, caption: LyricInkNames.lift.label(in: editingMode),
-                               tooltip: { $0 == .codex ? "前字缓落，后字提前抬起，自然衔接" : "左右相邻的字跟着轻抬，略微倾斜" })
-                .modifier(settingAnchor("lyrics.wordLift"))
-            LyricEffectSetting(title: "边缘色散", enabled: effects.usesLyricDispersion,
-                               style: effects.dispersionStyle, caption: LyricInkNames.dispersion.label(in: editingMode),
-                               tooltip: { [day = !editingMode.dark] style in
-                                   if style == .codex { return "细彩边跟着点亮的笔画向前移动" }
-                                   return day ? "彩光从深色笔画下方透出" : "细微的彩光留在笔画内"
-                               })
-                .modifier(settingAnchor("lyrics.dispersion"))
             LyricEffectSetting(title: "光学炫光", enabled: effects.usesWordGlow,
                                style: effects.wordGlowStyle, caption: LyricInkNames.glow.label(in: editingMode),
-                               tooltip: { [day = !editingMode.dark, editExpanded] style in
+                               tooltip: { [day = !editingMode.dark] style in
                                    if day {
-                                       if style == .antigravity { return "一抹珍珠白的反光掠过已唱笔画" }
-                                       return editExpanded ? "已唱笔画内晕开专辑主色的深墨" : "沿歌词原色提亮已唱笔画"
+                                       return style == .codex ? "已唱文字下方浮起一层柔和的投影" : "专辑色光带沿字背滑过，句尾轻轻散开"
                                    }
                                    return style == .codex ? "逐字辉光从前一个字平缓过渡到下一个字" : "柔白辉光带一线横向微光"
                                })
                 .modifier(settingAnchor("lyrics.wordGlow"))
+            LyricEffectSetting(title: "边缘色散", enabled: effects.usesLyricDispersion,
+                               style: effects.dispersionStyle, caption: LyricInkNames.dispersion.label(in: editingMode),
+                               tooltip: { [day = !editingMode.dark] style in
+                                   if day {
+                                       return style == .codex ? "在已唱文字的右下方留一层淡淡的同形字影" : "两束晶莹的彩光从已唱笔画背后透出"
+                                   }
+                                   return style == .codex ? "细彩边跟着点亮的笔画向前移动" : "细微的彩光留在笔画内"
+                               })
+                .modifier(settingAnchor("lyrics.dispersion"))
             if editExpanded {
                 LyricEffectSetting(title: "歌词虚化", enabled: profile.usesDistanceBlur,
                                    style: profile.distanceBlurLevel, selectionLabel: "强度")
                     .modifier(settingAnchor("lyrics.distanceBlur"))
                     .help("离正唱句越远的歌词越模糊。")
+            } else {
+                SettingsSwitch("镜头拉焦", isOn: effects.usesFocusPull)
+                    .frame(minHeight: 29)
+                    .modifier(settingAnchor("lyrics.focusPull"))
+                    .help("当前行的待唱字稍微柔化，唱到时变清晰。")
             }
+            LyricEffectSetting(title: "逐字轻抬", enabled: effects.usesWordLift,
+                               style: effects.wordLiftStyle, caption: LyricInkNames.lift.label(in: editingMode),
+                               tooltip: { $0 == .codex ? "前字缓落，后字提前抬起，自然衔接" : "左右相邻的字跟着轻抬，略微倾斜" })
+                .modifier(settingAnchor("lyrics.wordLift"))
         }
         .id("ink-\(editingMode.rawValue)-\(editExpanded)")
         settingsSection("文字明暗") {
@@ -1797,10 +1804,10 @@ private struct LyricInkNames {
     var nightAlias = ""
 
     static let lift = Self(day: ("水波轻漾", "紧致柔连"), night: ("水波轻漾", "紧致柔连"))
-    static let dispersion = Self(day: ("棱镜色散", "水晶焦散"), night: ("棱镜色散", "流萤色散"),
-                                 dayAlias: "宝石棱镜", nightAlias: "笔画内色散")
-    static let glow = Self(day: ("水墨炫光", "釉面微光"), night: ("月晕柔光", "夜航白光"),
-                           nightAlias: "逐字辉光")
+    static let dispersion = Self(day: ("错位字影", "背光棱镜"), night: ("棱镜色散", "流萤色散"),
+                                 dayAlias: "水晶焦散 宝石棱镜", nightAlias: "笔画内色散")
+    static let glow = Self(day: ("落光柔影", "焦散光带"), night: ("月晕柔光", "夜航白光"),
+                           dayAlias: "孔雀墨光 釉面微光 水墨炫光", nightAlias: "逐字辉光")
 
     var aliases: String {
         [day.codex, day.antigravity, dayAlias, night.codex, night.antigravity, nightAlias, "Codex Antigravity"].joined(separator: " ")
@@ -1828,28 +1835,18 @@ private struct LyricEffectSetting<Choice: CaseIterable & Hashable & RawRepresent
     var selectionLabel = "风格"
     var caption: (Choice) -> String = { $0.rawValue }
     var tooltip: ((Choice) -> String)? = nil
-    @ViewState private var lastSelection: Choice?
 
     var body: some View {
-        let toggle = Binding(get: { enabled }, set: { value in
-            if value {
-                if let lastSelection, lastSelection != style { style = lastSelection }
-                else { enabled = true }
-            } else {
-                lastSelection = style
-                enabled = false
-            }
-        })
         HStack(spacing: 12) {
             Text(title).font(.system(size: 13)).accessibilityHidden(true)
-                .onTapGesture { toggle.wrappedValue.toggle() }
+                .onTapGesture { enabled.toggle() }
             Spacer(minLength: 4)
             if enabled {
                 LibraryGlassSegments(selection: $style, choices: Array(Choice.allCases), stretches: true, tooltip: tooltip, title: caption)
                     .frame(width: 136)
                     .accessibilityElement(children: .contain).accessibilityLabel(title + selectionLabel)
             }
-            SettingsSwitch(title, isOn: toggle, showsLabel: false)
+            SettingsSwitch(title, isOn: $enabled, showsLabel: false)
         }
         .frame(minHeight: 29)
     }

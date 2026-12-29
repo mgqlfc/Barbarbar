@@ -243,12 +243,16 @@ struct AttachedLyricsSources: View {
 
 extension LyricDaylight {
     @MainActor
-    init?(music: MusicModel, dark: Bool, primary: Color? = nil) {
+    init?(music: MusicModel, dark: Bool, primary: Color? = nil, secondary: Color? = nil) {
         guard !dark else { return nil }
-        let palette = music.artwork != nil && primary == nil ? music.lyricPalette(dark: false) : nil
-        let cover = music.artwork == nil ? nil : primary ?? palette?.colors.first
-        self.init(cover: cover.flatMap { NSColor($0).usingColorSpace(.sRGB)?.cgColor },
-                  useAlbumInk: palette != .neutral)
+        guard music.artwork != nil else { self.init(); return }
+        let palette = music.lyricPalette(dark: false)
+        guard palette != .neutral else { self.init(); return }
+        func pigment(_ color: Color?) -> CGColor? {
+            color.flatMap { NSColor($0).usingColorSpace(.sRGB)?.cgColor }
+        }
+        self.init(cover: pigment(primary ?? palette.colors.first),
+                  secondary: pigment(secondary ?? palette.colors.dropFirst().first))
     }
 }
 
@@ -379,6 +383,8 @@ struct AttachedLyricRow: View {
     let active: Bool
     let releaseStart: Double?
     let frozen: Bool
+    let lightStart: Double
+    let lightRelease: Double?
     @ViewState private var originalLayout = AttachedLyricLayoutCache()
     @ViewState private var translationLayout = AttachedLyricLayoutCache()
     @ViewState private var centerY: CGFloat?
@@ -394,9 +400,20 @@ struct AttachedLyricRow: View {
         let showsHighlight = active || releaseStart != nil
         let tracksWords = showsHighlight && style.options.karaoke && original.hasWordTiming
         let leaving = !active && releaseStart != nil
-        let samplesPosition = tracksWords || leaving
-        let moving = samplesPosition && track.playing && !frozen &&
-            (leaving || track.lyricPosition(offset: calibration + offset) < original.effectEnd)
+        let lighting = LyricInkOptions(style.options, motion: lyricFocus.animated, playing: track.playing && !frozen,
+                                       daylight: style.daylight)
+        let timed = style.options.karaoke && original.hasWordTiming
+        let trails = lighting.hasTrailingLight
+        let lightClock = lighting.needsLineClock && (active || (trails && lightRelease != nil)
+            || (leaving && lighting.glow == .codex))
+            && (!timed || trails)
+        let samplesPosition = tracksWords || leaving || lightClock
+        let moving: Bool = {
+            guard samplesPosition && track.playing && !frozen else { return false }
+            if leaving || !active { return true }
+            let now = track.lyricPosition(offset: calibration + offset)
+            return timed ? now < original.effectEnd : lighting.animatesLine(at: now - lightStart)
+        }()
 
         // Keep the Canvas and its layout alive when the singing row changes.
         return TimelineView(.animation(paused: !moving)) { tick in
@@ -410,12 +427,13 @@ struct AttachedLyricRow: View {
             } else {
                 active ? 1.0 : 0
             }
+            let cue = lightClock ? playhead.map { LyricLightCue(time: $0, start: lightStart, release: lightRelease, timed: timed) } : nil
             let sungInk = tracksWords ? releasing(style.sung, fraction: highlight) : style.original
             let remainingInk = tracksWords ? releasing(style.unsung, fraction: highlight) : nil
             let translationProgress = (position.map { original.sungFraction(at: $0) } ?? 1) * highlight
             VStack(alignment: .leading, spacing: 4) {
                 row(original, color: sungInk, unsung: remainingInk, focus: position,
-                    fullLineHighlight: showsHighlight && !tracksWords, highlightOpacity: highlight)
+                    fullLineHighlight: showsHighlight && !tracksWords, highlightOpacity: highlight, cue: cue)
                 if let translated {
                     row(translated, color: style.translationInk(sungFraction: translationProgress))
                 }
@@ -443,12 +461,13 @@ struct AttachedLyricRow: View {
 
     private func row(_ drawing: AttachedLyricDrawing, color: NSColor, unsung: NSColor? = nil,
                      focus: Double? = nil, fullLineHighlight: Bool = false,
-                     highlightOpacity: Double = 1) -> some View {
+                     highlightOpacity: Double = 1, cue: LyricLightCue? = nil) -> some View {
         let radius = active ? 0
             : lyricFocus.radius(at: centerY, fontSize: style.font.pointSize) * style.options.distanceBlurScale
-        let effects = (fullLineHighlight || focus != nil)
+        var effects = (fullLineHighlight || focus != nil || cue != nil)
             ? LyricInkOptions(style.options, motion: lyricFocus.animated, playing: track.playing && !frozen,
                               daylight: style.daylight) : nil
+        effects?.cue = cue
         let transition = Animation.timingCurve(1.0 / 3, 0, 2.0 / 3, 1, duration: active ? 0.15 : 0.68)
         return LyricInkCanvas(drawing: drawing, color: color, unsung: unsung, position: focus,
                               shadow: style.shadow, highlightOpacity: highlightOpacity, effects: effects)
@@ -510,7 +529,7 @@ struct LyricInkCanvas: View {
     let effects: LyricInkOptions?
 
     var body: some View {
-        let space = LyricInkTexture.lightOutset(size: drawing.pointSize, style: position == nil ? nil : effects?.glow,
+        let space = LyricInkTexture.lightOutset(size: drawing.pointSize, style: effects?.glow,
                                                ink: drawing.inkInset(effects) > 0, daylight: effects?.daylight != nil)
         Canvas { context, _ in
             context.withCGContext { cg in
@@ -633,12 +652,17 @@ struct AttachedLyricDrawing {
                 fragment.slices.compactMap { $0.clip(at: time, y: y - baseline - inset, height: fragment.height + 2 * inset) }
             }
             let frame = effects.flatMap {
-                fragment.effects.frame(slices: fragment.slices, position: position, options: $0,
+                // The tail can contain light only. Never bring back
+                // the sung foreground or a new whole-line effect on a timed cue.
+                let tailTime = strength == 0 && $0.cue?.timed == true ? $0.cue?.release : nil
+                return fragment.effects.frame(slices: fragment.slices, position: position ?? tailTime, options: $0,
                                        compact: false, opacity: strength)
             }
             context.saveGState()
             context.translateBy(x: 0, y: baseline)
             let paper = position != nil && !fragment.slices.isEmpty ? unsung ?? base : base
+            // Fragments draw in reading order, then the translation draws
+            // in front. A projection never claims space in the layout.
             LyricInkFrame.paint(in: context, line: fragment.line, frame: frame, base: paper,
                                 ink: ink, clips: clips, shadow: shadow)
             context.restoreGState()

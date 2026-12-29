@@ -33,15 +33,14 @@ final class LyricInkTexture {
         let tilt: CGFloat
     }
     private var cached: (key: PrismKey, image: CGImage)?
-    private var dayCache: (key: DayKey, layers: DayLayers)?
+    private var planes: [Plane: CGImage] = [:]
     private struct Light {
         let near, mid, far: [UInt8]
     }
     private var fullLight: Light?
-    // Account for two 4x masks, column data, the last prism and 2x trail maps.
+    // The two focus planes have their own, device-resolution budget.
     var cost: Int { w * h * 4 + w * 16 + stampWidth * stampHeight * 4 }
-    // Include the second daylight surface and its 3 pt refraction margins.
-    var daylightCost: Int { w * h * 4 + w * 16 + (stampWidth + 24) * (stampHeight + 24) * 8 }
+    var daylightCost: Int { w * h * 4 + w * 16 }
 
     // Three box passes, each on a 2x mask. Reserve their complete support plus
     // one transparent pixel, including for tiny dots and for rounded kernels.
@@ -64,11 +63,10 @@ final class LyricInkTexture {
         let config = LyricTextEffectConfig.quietGlint
         let blur = blurOutset(size)
         if daylight && style == .antigravity {
-            let radius = DayGlint.radius
-            return CGSize(width: ceil(max(blur, radius.width * size / 26)) + motion,
-                          height: ceil(max(blur, radius.height * size / 26)) + motion)
+            let reach = LightAEDTuning.recommendedHorizontalOutset(pointSize: size, compact: false)
+            return CGSize(width: max(blur, reach) + motion, height: max(blur, ceil(size * 1.25)) + motion)
         }
-        let streak = style == .antigravity ? streakRadius(config.glare.glareStrength) * size / 26 : 0
+        let streak = style == .antigravity ? 1.55 * streakRadius(config.glare.glareStrength) * size / 26 : 0
         return CGSize(width: ceil(max(blur, streak)) + motion, height: blur + motion)
     }
 
@@ -249,20 +247,17 @@ final class LyricInkTexture {
         [0.88, 0.11, 0.28], [0.85, 0.47, 0.02], [0.02, 0.59, 0.41], [0.01, 0.52, 0.78], [0.49, 0.23, 0.93]
     ]
 
-    /// Feather the optical streak using the ink intersected by the moving front.
-    func glare(in context: CGContext, color: CGColor, x: CGFloat, compact: Bool, energy: CGFloat) {
-        guard energy > 0 else { return }
-        let edge = (x - rect.minX) * Self.density
-        let density = 0.25 * (coverage(at: edge - 1).y + 2 * coverage(at: edge).y + coverage(at: edge + 1).y)
+    /// The caller supplies final optical energy. Applying the legacy 0.42
+    /// gain again would dim both the word envelope and every tiled emitter.
+    func glare(in context: CGContext, color: CGColor, x: CGFloat, compact: Bool, energy: CGFloat,
+               stretch: CGFloat = 1) {
+        guard energy > 0.004 else { return }
         let strength = LyricTextEffectConfig.quietGlint.glare.effectiveGlare(compact: compact)
         let ink = components(color)
-        let dim = max(ink.x, ink.y, ink.z) < 0.5
-        let intensity = strength * energy * lyricSmoothStep(density / 0.31) * (dim ? 0.60 : 0.95)
-        guard intensity > 0.004 else { return }
         let scale = size / 26
-        context.setBlendMode(dim ? .normal : .screen)
+        context.setBlendMode(.screen)
         func bloom(_ dx: CGFloat, _ rx: CGFloat, _ ry: CGFloat, _ rgb: SIMD3<Double>, _ amount: CGFloat) {
-            let a = CGFloat(intensity) * amount
+            let a = energy * amount
             let alphas: [CGFloat] = [a, 0.50 * a, 0.13 * a, 0]
             let colors = alphas.map {
                 CGColor(red: rgb.x, green: rgb.y, blue: rgb.z, alpha: $0)
@@ -270,21 +265,27 @@ final class LyricInkTexture {
             guard let gradient = CGGradient(colorsSpace: Self.rgb, colors: colors as CFArray,
                                            locations: [0, 0.32, 0.66, 1]) else { return }
             context.saveGState()
-            context.translateBy(x: x + dx * scale, y: centerY)
-            context.scaleBy(x: rx * scale, y: ry * scale)
+            context.translateBy(x: x + dx * scale * stretch, y: centerY)
+            context.scaleBy(x: rx * scale * stretch, y: ry * scale)
             context.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0,
                                        endCenter: .zero, endRadius: 1, options: [])
             context.restoreGState()
         }
-        let core = dim ? SIMD3<Double>(0.27, 0.39, 0.57) : SIMD3<Double>(1, 0.99, 0.96)
+        let core = SIMD3<Double>(1, 0.99, 0.96)
         // Let only the two outer lobes pick up the compact line's tint.
         let tint = compact ? 0.15 * lyricSmoothStep((ink.max() - ink.min() - 0.015) / 0.16) : 0
         let rose = SIMD3<Double>(0.98, 0.57, 0.63), sky = SIMD3<Double>(0.49, 0.83, 0.99)
-        bloom(-7, 22, 13, rose + (ink - rose) * tint, 0.14)
-        bloom(8, 22, 13, sky + (ink - sky) * tint, 0.16)
-        bloom(0, Self.streakRadius(strength), 6 + strength * 4, core, 0.24)
-        bloom(0, 12, 9, core, 0.34)
-        bloom(0, 25, 1.3, core, 0.12)
+        bloom(-7, 22, compact ? 10 : 13, rose + (ink - rose) * tint, 0.14)
+        bloom(8, 22, compact ? 10 : 13, sky + (ink - sky) * tint, 0.16)
+        if compact {
+            bloom(0, 54, 5.2, core, 0.28)
+            bloom(0, 10, 5.4, core, 0.30)
+            bloom(0, 42, 1.05, core, 0.24)
+        } else {
+            bloom(0, Self.streakRadius(strength), 6 + strength * 4, core, 0.24)
+            bloom(0, 12, 9, core, 0.34)
+            bloom(0, 25, 1.3, core, 0.12)
+        }
     }
 
     private static let spectrum: [SIMD3<Double>] = {
@@ -338,9 +339,9 @@ final class LyricInkTexture {
         // a crop by a quarter point changes the resampling phase at both 1x and 2x.
         var pixels = [UInt8](repeating: 0, count: stampWidth * stampHeight * 4)
         let tangent = tan(tilt)
-        // Give the image resampler half a point of edge samples. The native
-        // progress clip in paint() owns the final fractional display pixel.
-        let apron = density * 0.5
+        // The inset style still uses the native foreground clip. Codex's
+        // outer contour owns its fractional pixel, including on RTL runs.
+        let apron = quiet ? density * 0.5 : 0
         // Antigravity's five wavelength taps run on the same glyph coverage used
         // by AppKit and both HDR layers. Only a small active cluster is sampled.
         let colors = high < 0.5 ? Self.darkInk : Self.lightInk
@@ -446,365 +447,150 @@ final class LyricInkTexture {
     }
 }
 
-// MARK: - Light glass
+// MARK: - Cached coverage for focus and backlighting
 
 extension LyricInkTexture {
-    private typealias RGB = LyricDaylight.RGB
-    private typealias Style = LyricInkOptions.Style
+    enum Plane: Hashable { case offset, prism }
 
-    // The compact daylight study changed layer opacity only, not the optical
-    // strength used for refraction distances, sweep width or motion.
-    private static let compactDayGain = 1.40
-
-    private struct DayKey: Equatable {
-        let light: LyricDaylight
-        let pigment: LyricDaylight.Pigment
-        let compact: Bool
-        let whole: Bool
-        let width: Double
-        let glow, dispersion: Style?
-        let edge, tangent, direction: Double
-        let trail, flash, edgeAlpha: Double
-        var glazeGain: Double { compact && glow == .antigravity ? LyricInkTexture.compactDayGain : 1 }
-    }
-
-    struct DayLayers {
-        let bounds: CGRect
-        let haloBounds: CGRect
-        var halo, jewel, face: CGImage?
-        var glint: DayGlint?
-
-        func under(in context: CGContext) {
-            if let halo { context.draw(halo, in: haloBounds) }
-            if let jewel { context.draw(jewel, in: bounds) }
-            glint?.draw(in: context)
+    // A rounded box kernel can collapse the two stages to the same mask at 12 pt.
+    // Convolve once per glyph and plane. No image filtering in the moving window.
+    fileprivate static func gaussian(_ raw: [UInt8], _ w: Int, _ h: Int, sigma: CGFloat) -> [UInt8] {
+        let radius = Int(ceil(3 * sigma))
+        guard radius > 0, 2 * radius + 1 < min(w, h) else { return raw }
+        let kernel = (-radius...radius).map { i in
+            Int16((1024 * exp(-Double(i * i) / (2 * sigma * sigma))).rounded())
         }
-    }
-
-    // Only the expanded surface gets the two refracted spots. Their support
-    // also sets the drawing margin, independently of the line's layout box.
-    struct DayGlint {
-        private static let strength = LyricTextEffectConfig.quietGlint.glare.glareStrength
-        private static let coolX = (34 + strength * 18) * 1.55
-        private static let coolY = (8 + strength * 4) * 1.55
-        static let radius = CGSize(width: max(coolX, 8 + 30), height: max(coolY, 30))
-        let position: CGPoint
-        let flash, scale, angle, direction: Double
-
-        func draw(in context: CGContext) {
-            context.saveGState()
-            defer { context.restoreGState() }
-            context.translateBy(x: position.x, y: position.y)
-            context.rotate(by: -angle)
-            context.scaleBy(x: scale * direction, y: scale)
-            func spot(_ point: CGPoint, _ rx: Double, _ ry: Double, _ tint: SIMD3<Double>, _ gain: Double) {
-                let stops = [1.0, 0.79, 0.38, 0.10, 0.014, 0].map {
-                    CGColor(red: tint.x, green: tint.y, blue: tint.z, alpha: gain * flash * $0)
-                }
-                guard let gradient = CGGradient(colorsSpace: LyricInkTexture.rgb, colors: stops as CFArray,
-                                               locations: [0, 0.20, 0.40, 0.62, 0.84, 1]) else { return }
-                context.saveGState()
-                context.translateBy(x: point.x, y: point.y)
-                context.scaleBy(x: rx, y: ry)
-                context.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0,
-                                           endCenter: .zero, endRadius: 1, options: [])
-                context.restoreGState()
-            }
-            spot(.zero, Self.coolX, Self.coolY, [0.22, 0.74, 0.97], 0.14)
-            spot(CGPoint(x: -8, y: 0), 30, 30, [0.96, 0.45, 0.71], 0.10)
-        }
-    }
-
-    /// A two-times coverage field for illumination only. The actual foreground
-    /// is still the original Core Text run. No foreground RGB enters the blur.
-    private struct DayField {
-        let near, far: [UInt8]
-        let width: Int
-
-        func sample(_ values: [UInt8], _ x: Double, _ y: Double) -> Double {
-            let u = max(0, min(x, Double(width - 1)))
-            let v = max(0, min(y, Double(values.count / width - 1)))
-            let i = Int(u), j = Int(v), k = j * width + i
-            let f = u - Double(i), g = v - Double(j)
-            let right = i + 1 < width ? 1 : 0
-            let bottom = k + width < values.count ? width : 0
-            let a = Double(values[k]) * (1 - f) + Double(values[k + right]) * f
-            let b = Double(values[k + bottom]) * (1 - f) + Double(values[k + bottom + right]) * f
-            return (a + (b - a) * g) / 255
-        }
-    }
-
-    private func dayField(_ key: DayKey) -> DayField {
-        let width = w / 2, height = h / 2
-        var mask = [UInt8](repeating: 0, count: width * height)
-        for y in (startY / 2)..<((startY + stampHeight) / 2) {
-            let edge = dayEdge(key, y: Double(y * 2) + 1) / 2
-            for x in (startX / 2)..<((startX + stampWidth) / 2) {
-                let fill = Self.unit((edge - Double(x) - 0.5) * key.direction + 0.5)
-                if fill <= 0 { continue }
-                let i = 2 * (y * w + x)
-                let sum = Int(raw[i]) + Int(raw[i+1]) + Int(raw[i+w]) + Int(raw[i+w+1])
-                mask[y * width + x] = UInt8((Double(sum) * 0.25 * fill).rounded())
+        let divisor = kernel.reduce(Int32(0)) { $0 + Int32($1) }
+        let d = UInt32(kernel.count), flags = vImage_Flags(kvImageEdgeExtend)
+        var a = raw, b = [UInt8](repeating: 0, count: raw.count)
+        let ok = a.withUnsafeMutableBytes { p in
+            b.withUnsafeMutableBytes { q in
+                var src = vImage_Buffer(data: p.baseAddress, height: UInt(h), width: UInt(w), rowBytes: w)
+                var dst = vImage_Buffer(data: q.baseAddress, height: UInt(h), width: UInt(w), rowBytes: w)
+                return vImageConvolve_Planar8(&src, &dst, nil, 0, 0, kernel, 1, d, divisor, 0, flags) == kvImageNoError &&
+                       vImageConvolve_Planar8(&dst, &src, nil, 0, 0, kernel, d, 1, divisor, 0, flags) == kvImageNoError
             }
         }
-        return DayField(near: Self.blur(mask, width, height, diameter: max(3, Int(size * 0.13))),
-                        far: Self.blur(mask, width, height, diameter: max(3, Int(size * 0.58))),
-                        width: width)
+        return ok ? a : raw
     }
 
-    private func dayEdge(_ key: DayKey, y: Double) -> Double {
-        key.edge + ((rect.maxY - centerY) * Self.density - y) * key.tangent
-    }
-
-    private static func unit(_ t: Double) -> Double { min(1, max(0, t)) }
-
-    private func dayHalo(_ key: DayKey, field: DayField, strength: Double) -> CGImage? {
-        let compact = key.compact
-        let width = w / 2, height = h / 2
-        let lacquer = key.glow == .antigravity
-        let radius = (compact ? 2.4 : 4.2) * min(1.25, max(0.7, size / (compact ? 12.5 : 26)))
-        let r = Int((radius * 2).rounded()), diagonal = Int((radius * 1.44).rounded())
-        let color = lacquer ? (key.pigment.compactInk ?? key.light.caustic) : key.pigment.light
-        let gain = (compact ? 0.24 : 0.30) * (0.35 + 0.85 * strength) * key.glazeGain
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        for y in 0..<height {
-            let edge = dayEdge(key, y: Double(y * 2) + 1) / 2
-            for x in 0..<width {
-                let i = y * width + x
-                let d = (edge - Double(x) - 0.5) * key.direction * 0.5
-                let alpha: Double
-                if lacquer {
-                    // Eight light samples, not eight offset copies of the text.
-                    let a = field.near
-                    func tap(_ dx: Int, _ dy: Int) -> Int {
-                        guard x + dx >= 0, x + dx < width, y + dy >= 0, y + dy < height else { return 0 }
-                        return Int(a[i + dx + dy * width])
-                    }
-                    let axes = tap(r, 0) + tap(-r, 0) + tap(0, r) + tap(0, -r)
-                    let upper = tap(diagonal, -diagonal) + tap(-diagonal, -diagonal)
-                    let lower = tap(diagonal, diagonal) + tap(-diagonal, diagonal)
-                    let halo = Double(axes + upper + lower) / (8 * 255)
-                    alpha = gain * (halo * 0.75 + Double(field.far[i]) / 255 * 0.25) * Self.unit((4 + d) / 10)
-                } else {
-                    let x = d / size - 0.092
-                    let zone = 0.32 + 0.68 * exp(-8 * x * x)
-                    alpha = (0.07 * Double(field.near[i]) + 0.027 * Double(field.far[i])) * zone / 255
-                }
-                if alpha > 0 { Self.put(&pixels, 4*i, color, key.trail * alpha, rounding: 0.5) }
+    // Each shaping belongs to one display size. Store coverage alone so cover,
+    // text colour, playback and the four independent switches never stale it.
+    func draw(_ plane: Plane, in context: CGContext, compact: Bool, color: CGColor) {
+        let image = cacheLock.withLock { () -> CGImage? in
+            if let cached = planes[plane] { return cached }
+            let scale = Self.density * size / (compact ? 13 : 26)
+            let blur = compact ? LightAEDTuning.compactFocusMaxBlur : LightAEDTuning.expandedFocusMaxBlur
+            let r = blur * LightAEDTuning.defaultFocusPullStrength
+            let sigma: CGFloat
+            let weights: (Double, Double)
+            switch plane {
+            case .prism:
+                sigma = (compact ? LightAEDTuning.compactPrismBlur : LightAEDTuning.expandedPrismBlur) * 0.52
+                weights = (0.88, 0.39)
+            case .offset:
+                sigma = r * LightAEDTuning.midBlurRatio
+                weights = (0.92, 0.08)
             }
-        }
-        return Self.image(pixels, w: width, h: height)
-    }
-
-    func dayLayers(light: LyricDaylight, pigment: LyricDaylight.Pigment, pose: LyricInkFrame.Pose,
-                   compact: Bool, glow: LyricInkOptions.Style?, dispersion: LyricInkOptions.Style?,
-                   width: CGFloat, whole: Bool, opacity: CGFloat) -> DayLayers {
-        let end = pose.backwards ? pose.group.rect.minX : pose.group.rect.maxX
-        let x = pose.front ?? end
-        let edge = (x - rect.minX) * Self.density
-        let density = (coverage(at: edge - 1).y + 2 * coverage(at: edge).y + coverage(at: edge + 1).y) / 4
-        let flash = pose.energy * pose.edgeExposure * lyricSmoothStep(density / 0.31)
-        // Attenuate only the jewel layer's alpha, preserving its refraction distances.
-        let edgeGain = compact && dispersion == .antigravity
-            ? Self.compactDayGain * (pigment.compactInk == nil ? 1 : 0.75) : 1
-        let key = DayKey(light: light, pigment: pigment, compact: compact, whole: whole, width: width,
-                         glow: glow, dispersion: dispersion, edge: edge, tangent: tan(pose.angle),
-                         direction: pose.backwards ? -1 : 1, trail: pose.glow, flash: flash,
-                         edgeAlpha: opacity * pose.edgeExposure * edgeGain)
-        if let cached = cacheLock.withLock({ dayCache.flatMap { $0.key == key ? $0.layers : nil } }) { return cached }
-
-        // The under-ink prism needs room for the furthest shifted wavelength.
-        // The crop stays fixed when the head moves between subpixels.
-        let margin = dispersion == .antigravity ? 3 : 0
-        let bounds = stamp.insetBy(dx: -CGFloat(margin), dy: -CGFloat(margin)).intersection(rect)
-        var layers = DayLayers(bounds: bounds, haloBounds: rect)
-        let field = glow == nil ? nil : dayField(key)
-        let strength = LyricTextEffectConfig.quietGlint.glare.effectiveGlare(compact: compact)
-        if let field {
-            layers.halo = dayHalo(key, field: field, strength: strength)
-            if glow == .antigravity, !compact, flash > 0 {
-                layers.glint = DayGlint(position: CGPoint(x: x, y: centerY), flash: strength * flash * key.trail,
-                                        scale: size / 26, angle: pose.angle, direction: key.direction)
+            var bytes = Self.gaussian(raw, w, h, sigma: scale * sigma)
+            if weights.0 > 0 {
+                for i in bytes.indices {
+                    let value = Double(raw[i]) * weights.0 + Double(bytes[i]) * weights.1
+                    bytes[i] = UInt8(min(255, value.rounded()))
+                }
             }
+            let result = Self.coverageMask(bytes, width: w, height: h)
+            planes[plane] = result
+            return result
         }
-        dayInk(&layers, key: key, field: field, strength: strength)
-        cacheLock.withLock { dayCache = (key, layers) }
-        return layers
+        guard let image else { return }
+        context.saveGState()
+        context.clip(to: rect, mask: image)
+        context.setFillColor(color)
+        context.fill(rect)
+        context.restoreGState()
     }
 
-    // Horizontal taps are evaluated at the fractional head coordinate. They
-    // never jump an entire mask pixel as playback crosses a cache boundary.
-    private func dayTap(_ x: Double, row: Int) -> Double {
-        let u = max(0, min(x, Double(w - 1)))
-        let i = Int(u), a = Double(soft[row + i])
-        guard i + 1 < w else { return a / 255 }
-        return (a + (Double(soft[row + i + 1]) - a) * (u - Double(i))) / 255
+    static func coverageMask(_ bytes: [UInt8], width: Int, height: Int) -> CGImage? {
+        guard let data = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+                       provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
+}
 
-    private struct Jewel {
-        let split, band, amount: Double
+/// Focus belongs to the foreground ink. Core Text rounds a glyph differently
+/// at a fixed 4x texture scale than it does at the window's actual baseline.
+/// Rasterize the original shaped run on that same pixel grid before softening.
+final class LyricFocusTexture {
+    enum Plane { case half, full }
 
-        init(_ key: DayKey, size: Double) {
-            let compact = key.compact
-            amount = LyricTextEffectConfig.quietGlint.dispersion.effectiveStrength(compact: compact)
-            let scale = min(1.25, max(0.70, size / (compact ? 12.5 : 26)))
-            let radius = (compact ? 0.72 : 1.05) + amount * (compact ? 0.65 : 1.15)
-            let offset = key.whole ? (compact ? 0.65 : 0.85) * amount : radius * scale
-            split = offset * LyricInkTexture.density * key.direction
-            band = (compact ? 14 : 22) + amount * (compact ? 8 : 14)
+    struct Grid: Equatable {
+        let width, height: Int
+        let local: CGAffineTransform
+        let sigma: CGFloat
+
+        init?(rect: CGRect, size: CGFloat, transform t: CGAffineTransform) {
+            let scale = hypot(t.c, t.d)
+            guard scale.isFinite, scale > 0, t.a * t.d != t.b * t.c else { return nil }
+            let pad = max(4, ceil(size * 0.53))
+            let device = rect.insetBy(dx: -pad, dy: -pad).applying(t).integral
+            guard device.width > 0, device.height > 0, device.width <= 1024, device.height <= 768 else { return nil }
+            width = Int(device.width)
+            height = Int(device.height)
+            // Ignore whole-pixel translations. Fractional alignment, scale and
+            // any intentional lift/rotation are part of the cached glyph.
+            var local = t
+            local.tx -= device.minX
+            local.ty -= device.minY
+            self.local = local
+            sigma = scale * size / 13 * LightAEDTuning.compactFocusMaxBlur * LightAEDTuning.defaultFocusPullStrength
         }
     }
 
-    // Antigravity: refracted light sits below a sharp run. Normalize color
-    // separately from coverage, so the output is always premultiplied.
-    private func jewel(_ optics: Jewel, key: DayKey, x: Int, row: Int, a: Double,
-                       distance: Double, contact: Double) -> (RGB, Double)? {
-        let split = optics.split
-        let palette = Self.darkInk
-        if key.whole {
-            let left = dayTap(Double(x) - split, row: row)
-            let right = dayTap(Double(x) + split, row: row)
-            let edge = max(left, right) - 0.65 * a
-            guard edge > 0 else { return nil }
-            let rgb = (palette[0] * left + palette[3] * right) / (left + right)
-            return (rgb, edge * 0.22 * optics.amount * key.edgeAlpha)
-        }
-        let behind = distance * Self.density + 0.5
-        let fill = Self.unit(behind)
-        guard fill > 0, contact > 0 else { return nil }
-        // Test the source as well as the destination. Otherwise the red
-        // wavelength can preview an unlit stroke on the far side of a gap.
-        let red = dayTap(Double(x) + split, row: row) * Self.unit(behind - abs(split))
-        let gold = dayTap(Double(x) + split * 0.28, row: row) * Self.unit(behind - abs(split) * 0.28)
-        let mint = dayTap(Double(x) - split * 0.24, row: row)
-        let cyan = dayTap(Double(x) - split * 0.85, row: row)
-        let violet = dayTap(Double(x) - split * 1.35, row: row)
-        let silhouette = max(red, gold, mint, cyan, violet)
-        guard silhouette > 0 else { return nil }
-        let warm = palette[0] * (red * 0.60) + palette[1] * (gold * 0.40)
-        let cool = palette[2] * (mint * 0.34) + palette[3] * (cyan * 0.58) + palette[4] * (violet * 0.44)
-        let total = red * 0.60 + gold * 0.40 + mint * 0.34 + cyan * 0.58 + violet * 0.44
-        let d = distance / optics.band
-        let gain = 0.46 * optics.amount * exp(-0.5 * d * d) * contact * key.edgeAlpha
-        return ((warm + cool) / total, silhouette * gain * fill)
-    }
+    let grid: Grid
+    let color: CGColor
+    private let half, full: CGImage
+    var cost: Int { grid.width * grid.height * 2 }
 
-    private static let daylightPrism: [RGB] = [
-        [254, 114, 175], [255, 134, 119], [255, 197, 91], [130, 228, 180],
-        [58, 209, 234], [88, 147, 254], [164, 122, 254]
-    ].map { $0 / 255 }
-
-    private static func prismColor(_ phase: Double, tint: RGB?) -> RGB {
-        let u = unit(phase) * Double(daylightPrism.count - 1)
-        let i = min(Int(u), daylightPrism.count - 2)
-        let c = daylightPrism[i] + (daylightPrism[i+1] - daylightPrism[i]) * (u - Double(i))
-        return tint.map { c * 0.80 + $0 * 0.20 } ?? c
-    }
-
-    // Codex: the rainbow bends with the stroke normal. A row with a counter or
-    // a space has no uniform colored line across it. Independent of the wash.
-    private func prismStrike(head: Double, row: Int, step: Double) -> (contact: Double, touch: Double) {
-        let a = dayTap(head, row: row), b = dayTap(head - step, row: row)
-        let c = dayTap(head + step, row: row), d = dayTap(head - 2 * step, row: row)
-        let strike = 1.30 * (0.34 * a + 0.29 * b + 0.18 * c + 0.19 * d)
-        let contact = (a + 2 * b + d) * 0.25
-        return (contact, Self.unit(0.53 * strike + 0.78 * contact))
-    }
-
-    private func prismFace(_ key: DayKey, index: Int, r: Int, t: Double, alpha: Double,
-                           phase: Double, contact: Double, touch: Double) -> (RGB, Double) {
-        let gx = (Double(soft[index - r]) - Double(soft[index + r])) * key.direction / 255
-        let gy = (Double(soft[index - r * w]) - Double(soft[index + r * w])) / 255
-        let length = sqrt(gx * gx + gy * gy)
-        let nx = gx / (length + 0.15), ny = gy / (length + 0.15)
-        let back = max(0, -nx)
-        let normal = Self.unit(1.32 * length) * (key.whole ? 1 : 1 - 0.86 * back * back)
-        let gain: Double
-        if key.whole {
-            gain = 1.24 * normal * (key.compact ? 0.288 : 0.267)
-        } else {
-            let hit = (0.30 + 0.70 * lyricSmoothStep(contact * 2.16)) * (0.73 + 0.27 * Self.unit(touch * 1.27))
-            let pulse = exp(-t * t * 20.75) * touch
-            let band = (0.82 + 0.07 * (nx * 0.42 - ny * 0.91)) * normal
-            let tint = band + 0.71 * pulse + 0.21 * exp(-t * t * 10.4)
-            gain = Self.unit((1 - lyricSmoothStep(t)) * hit * tint * (key.compact ? 1.12 : 1))
-        }
-        let hue = phase + 0.069 * nx + 0.259 * ny + 0.266 * t
-        let color = Self.prismColor(hue, tint: key.pigment.prismTint)
-        return (color, gain * alpha * key.edgeAlpha)
-    }
-
-    private func wash(_ key: DayKey, field: DayField, x: Double, y: Double, v: Double,
-                      phase: Double, wave: Double, d: Double, alpha: Double) -> (RGB, Double) {
-        let near = field.sample(field.near, x, y) * key.trail
-        let far = field.sample(field.far, x, y) * key.trail
-        let side = field.sample(field.near, x + size * 0.024 * key.direction, y - size * 0.042) * key.trail
-        let drift = d + v * 0.095 - 0.092
-        let corridor = exp(-8 * drift * drift)
-        let zone = 0.32 + 0.68 * corridor
-        let crest = v + 0.20 * sin(3.4 * d + phase * 0.65) + 0.075
-        let star = exp(-27 * crest * crest) * Self.unit(0.8 * near + 0.85 * far) * (0.72 + 0.28 * corridor)
-        let trace = Self.unit((near - 0.84 * side) * 2.6)
-        let lake = Self.unit(0.58 - 0.84 * v + 0.11 * wave)
-        let p = key.pigment
-        let ink = p.shade + (p.body - p.shade) * lake + (p.light - p.body) * (0.42 * star + 0.19 * trace)
-        let coverage = (0.38 * key.trail * alpha + 0.86 * near + 0.52 * far) * zone
-        return (simd_clamp(ink, RGB.zero, RGB(repeating: 1)), Self.unit(coverage * (key.compact ? 1.12 : 1)) * alpha)
-    }
-
-    private func dayInk(_ layers: inout DayLayers, key: DayKey, field: DayField?, strength: Double) {
-        let scale = Self.density
-        let ox = Int((layers.bounds.minX - rect.minX) * scale)
-        let oy = Int((rect.maxY - layers.bounds.maxY) * scale)
-        let ww = Int(layers.bounds.width * scale), hh = Int(layers.bounds.height * scale)
-        let optics = key.dispersion == .antigravity ? Jewel(key, size: size) : nil
-        let prism = key.dispersion == .codex
-        let face = prism || field != nil
-        var under = [UInt8](repeating: 0, count: optics == nil ? 0 : ww * hh * 4)
-        var over = [UInt8](repeating: 0, count: face ? ww * hh * 4 : 0)
-        let r = max(1, Int((0.019 * size * scale).rounded()))
-        let contact = lyricSmoothStep(coverage(at: key.edge).x * 2)
-        let phase = key.whole ? 0 : (rect.minX + key.edge / scale) / size
-        let sweep = (key.compact ? 14 : 24) + strength * (key.compact ? 7 : 14)
-        let pearl = min(0.82, 0.16 + 0.55 * strength) * Self.unit(0.55 + 0.45 * key.flash)
-            * key.trail * key.pigment.pearlGain * key.glazeGain
-        for y in oy..<(oy + hh) {
-            let row = y * w
-            let head = dayEdge(key, y: Double(y) + 0.5) - 0.5
-            let dy = (Double(y) + 0.5) / scale - (rect.maxY - centerY)
-            let v = dy / size + 0.065
-            let wave = sin(v * 9.25 + phase * 1.5)
-            let hue = 0.99 * Self.unit(0.48 + 0.80 * v + 0.083 * wave) + 0.071 * wave
-            let strike = prism && !key.whole ? prismStrike(head: head, row: row, step: Double(r) * key.direction) : (0.0, 0.0)
-            for x in ox..<(ox + ww) {
-                let i = row + x, k = ((y - oy) * ww + x - ox) * 4
-                let a = Double(raw[i]) / 255
-                let d = (head - Double(x)) * key.direction / scale
-                if let optics, let (color, gain) = jewel(optics, key: key, x: x, row: row, a: a, distance: d, contact: contact) {
-                    Self.put(&under, k, color, gain, rounding: 0.5)
-                }
-                guard face, a > 0 else { continue }
-                var color = RGB.zero, gain = 0.0
-                if key.glow == .antigravity {
-                    let diag = (-d + dy * 0.42) / sweep
-                    color = [0.91, 0.95, 1.0]
-                    gain = a * pearl * exp(-3.8 * diag * diag)
-                } else if let field {
-                    (color, gain) = wash(key, field: field, x: Double(x) * 0.5 - 0.25, y: Double(y) * 0.5 - 0.25,
-                                         v: v, phase: phase, wave: wave, d: d / size, alpha: a)
-                }
-                let t = key.whole ? 0 : Self.unit(d / key.width)
-                if prism, t < 1, x >= r, x + r < w, y >= r, y + r < h {
-                    let (tint, split) = prismFace(key, index: i, r: r, t: t, alpha: a,
-                                                  phase: hue, contact: strike.0, touch: strike.1)
-                    let retained = gain * (1 - split)
-                    gain = retained + split
-                    if gain > 0 { color = (tint * split + color * retained) / gain }
-                }
-                if gain > 0 { Self.put(&over, k, color, gain, rounding: 0.5) }
+    init?(grid: Grid, color: CGColor, draw: (CGContext) -> Void) {
+        self.grid = grid
+        self.color = color
+        let w = grid.width, h = grid.height
+        guard let rgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let bitmap = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                     space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = bitmap.data else { return nil }
+        bitmap.concatenate(grid.local)
+        bitmap.textMatrix = .identity
+        // Core Text's antialiasing depends on the ink, even in the alpha
+        // channel. Match its RGB and apply opacity once at composition.
+        guard let ink = color.copy(alpha: 1) else { return nil }
+        bitmap.setFillColor(ink)
+        draw(bitmap)
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        let raw = (0..<(w * h)).map { pixels[4 * $0 + 3] }
+        func plane(_ sigma: CGFloat) -> CGImage? {
+            var bytes = LyricInkTexture.gaussian(raw, w, h, sigma: sigma)
+            for i in bytes.indices {
+                let value = 0.26 * Double(raw[i]) + 0.74 * Double(bytes[i])
+                bytes[i] = UInt8(value.rounded())
             }
+            return LyricInkTexture.coverageMask(bytes, width: w, height: h)
         }
-        if optics != nil { layers.jewel = Self.image(under, w: ww, h: hh) }
-        if face { layers.face = Self.image(over, w: ww, h: hh) }
+        guard let half = plane(grid.sigma * LightAEDTuning.midBlurRatio),
+              let full = plane(grid.sigma) else { return nil }
+        self.half = half
+        self.full = full
+    }
+
+    func draw(_ plane: Plane, in context: CGContext) {
+        let rect = CGRect(x: 0, y: 0, width: grid.width, height: grid.height)
+        context.saveGState()
+        context.concatenate(grid.local.inverted())
+        context.clip(to: rect, mask: plane == .half ? half : full)
+        context.setFillColor(color)
+        context.fill(rect)
+        context.restoreGState()
     }
 }

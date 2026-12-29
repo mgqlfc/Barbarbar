@@ -34,10 +34,8 @@ struct MusicCapsuleFlyout: View {
             let usesInfoTint = returnStage == .revealingHover || !phase.isCompact
             let shape = RoundedRectangle(cornerRadius: min(height / 2, followsWindow ? 15 : (phase.isCompact ? 17 : 15)))
             let x = followsWindow ? width / 2 : max(width / 2, min(layout.anchorX, geometry.size.width - width / 2))
-            let tint = model.capsulePalette.colors.first ?? .accentColor
             ZStack {
-                RadialGradient(colors: [tint.opacity(0.46), .clear], center: .top,
-                               startRadius: 1, endRadius: 61)
+                MusicTransportTint(palette: model.capsulePalette, lighting: model.capsuleLighting)
                     .opacity(usesInfoTint ? 0 : 1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -62,6 +60,36 @@ struct MusicCapsuleFlyout: View {
             .glassEffect(.regular, in: shape)
             .modifier(InactiveGlassCompensation(shape: shape))
             .position(x: x, y: height / 2)
+        }
+    }
+}
+
+/// Keep the wide controls tinted all the way to the ends, without driving a
+/// second animation clock when the music capsule opens.
+struct MusicTransportTint: View {
+    let palette: CoverPalette
+    let lighting: AlbumLighting
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if lighting.tint {
+            let light = colorScheme == .light
+            let strength = lighting.opacity
+            let pair = palette.colors.count >= 2 ? palette.colors : CoverPalette.neutral.colors
+            // The frosted surface already lightens the ink. Keep the midtone
+            // chroma here and tune coverage for each appearance instead.
+            let colors = pair.prefix(2).map {
+                softenCoverLight($0, saturation: lighting.saturation, light: false)
+            }
+            // Color varies across the strip. Light still enters from the
+            // original top center and tapers to a soft tint at both ends.
+            LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+                .mask {
+                    RadialGradient(colors: [.black, .black.opacity(0.24)], center: .top,
+                                   startRadius: 1, endRadius: 46)
+                        .scaleEffect(x: 1.55, y: 1, anchor: .top)
+                }
+                .opacity(strength * (light ? 0.90 : 0.84))
         }
     }
 }

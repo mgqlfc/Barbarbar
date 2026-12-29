@@ -393,14 +393,14 @@ final class NotchLyricsPanel {
         let displayed = compactTint.resolve(target: usesCover && music.artworkPending ? nil : target,
                                              fallback: fallback, time: CACurrentMediaTime(),
                                              animates: panel.isVisible && usesCover && appearance.animation && !reduceMotion)
-        let daylight = LyricDaylight(music: music, dark: dark, primary: displayed.primary)
+        let daylight = LyricDaylight(music: music, dark: dark, primary: displayed.primary, secondary: displayed.secondary)
         let inputs = CompactStyleInputs(options: snapshot, lighting: lighting, dark: dark,
                                         primary: displayed.primary,
                                         secondary: displayed.secondary,
                                         translationAccent: snapshot.useCoverColors ? displayed.translation : nil,
                                         density: appearance.glassDensity,
                                         effects: LyricInkOptions(snapshot, motion: appearance.animation && !reduceMotion,
-                                                                 playing: music.track?.playing == true, daylight: daylight))
+                                                                 playing: music.track?.playing == true, daylight: daylight, compact: true))
         let style: NotchLyricsStyle
         if let compactStyle, compactStyle.inputs == inputs {
             style = compactStyle.style
@@ -1265,7 +1265,7 @@ private struct NotchLyricsStyle: Equatable {
         } else {
             translation = self.secondary
         }
-        unsung = current.withAlphaComponent(0.58)
+        unsung = current.withAlphaComponent(dark ? 0.58 : 0.50)
         shadows = options.textShadow(dark: dark)
         hdr = dark && options.usesHDRLyricHighlights
         hdrBrightness = options.hdrBrightness
@@ -1346,6 +1346,7 @@ private struct NotchTextLayout {
         var slices: [LyricWordSlice] = []
         var effectPosition: Double?
         var effectEnd: Double?
+        var lightCue: LyricLightCue?
 
         var hasMovingInk: Bool {
             if let progress = countdownProgress ?? intro?.progress {
@@ -1356,8 +1357,10 @@ private struct NotchTextLayout {
         }
 
         func advanced(by elapsed: Double) -> Self {
-            guard elapsed > 0, hasMovingInk else { return self }
+            guard elapsed > 0 else { return self }
             var result = self
+            result.lightCue?.time += elapsed
+            guard hasMovingInk else { return result }
             if let progress = countdownProgress {
                 result.countdownProgress = min(1, progress + elapsed / progressDuration)
             } else if let progress = intro?.progress {
@@ -1535,6 +1538,16 @@ private struct NotchTextLayout {
                              previousFragment: index > 0 ? shapes[index - 1] : nil,
                              nextFragment: shapes.indices.contains(index + 1) ? shapes[index + 1] : nil,
                              countdownProgress: item.countdownProgress, progressDuration: item.progressDuration)
+        if item.kind == .current {
+            var start = item.start, end = item.end
+            if words.isEmpty && shapes.count > 1 {
+                // Follow the existing width-based page boundaries, including on seeks.
+                let perPoint = max(0.2, item.end - item.start) / max(1, shapes.reduce(0) { $0 + $1.width })
+                start += perPoint * shapes.prefix(index).reduce(0) { $0 + $1.width }
+                end = start + perPoint * shaped.width
+            }
+            row.lightCue = LyricLightCue(time: position, start: start, release: end)
+        }
         guard !words.isEmpty, karaoke, item.kind != .following else { return row }
         row.slices = LyricWordSlice.make(words, line: shaped.line, range: shaped.range, width: shaped.width)
         row.activeMarks = row.slices.compactMap { slice in
@@ -1702,11 +1715,11 @@ struct CompactLyricSettingsPreview: View {
             let tint = context.coordinator.tint.resolve(target: music.artworkPending ? nil : target,
                                                        fallback: .init(colors: neutralCoverColors, border: .clear),
                                                        time: CACurrentMediaTime(), animates: animated && track.playing)
-            let daylight = LyricDaylight(music: music, dark: dark, primary: tint.primary)
+            let daylight = LyricDaylight(music: music, dark: dark, primary: tint.primary, secondary: tint.secondary)
             let style = NotchLyricsStyle(options: options, lighting: lighting, dark: dark, primary: tint.primary,
                                          secondary: tint.secondary, density: density,
                                          effects: LyricInkOptions(options, motion: animated, playing: track.playing,
-                                                                  daylight: daylight),
+                                                                  daylight: daylight, compact: true),
                                          translationAccent: tint.translation)
             let phase = music.previewLyricGlowPhase(animated: animated && lighting.animates, speed: lighting.speed)
             view.update(style: style, lines: rows.lines, rowHeight: rowHeight, padding: padding, textCeiling: textCeiling,
@@ -1764,6 +1777,15 @@ private final class NotchLyricsView: NSView {
     private var trackKey: String?
     private var caption = ""
     private var fade: Fade?
+    // The text crossfade lasts 110 ms. Keep only the optical source after
+    // that, on the playback clock, without retaining or repainting old ink.
+    private struct RetiringLight {
+        let placement: PositionedRow
+        let start: Double
+        let duration: Double
+        let travel: CGFloat
+    }
+    private var retiringLight: RetiringLight?
     private var inkDisplayLink: CADisplayLink?
     private var playbackClock: LyricFrameClock?
     private var presentationDate: Date?
@@ -1776,7 +1798,30 @@ private final class NotchLyricsView: NSView {
                 padding: CGFloat, textCeiling: CGFloat?, spacing: CGFloat, firstLineScale: CGFloat,
                 halo: LyricHalo.Centers, trackKey: String? = nil, animatesChanges: Bool, label: String,
                 clock: LyricFrameClock? = nil) {
-        let sampledClock = lines.contains(where: \.hasMovingInk) ? clock : nil
+        func animatingLine(_ row: NotchTextLayout.VisibleRow) -> Bool {
+            guard row.effectPosition == nil, let cue = row.lightCue else { return false }
+            return style.effects.animatesLine(at: cue.elapsed)
+        }
+        let wholeLight = lines.contains(where: animatingLine)
+        if !style.effects.hasTrailingLight || !animatesChanges || self.trackKey != trackKey || self.textCeiling != textCeiling ||
+            self.spacing != spacing || self.rowHeight != rowHeight || self.padding != padding {
+            retiringLight = nil
+        } else if let next = lines.first?.lightCue, let old = self.lines.first, let cue = old.lightCue {
+            if !old.showsSameText(as: lines[0]), next.start > cue.start, next.elapsed >= 0,
+               next.elapsed < 0.5, abs(next.time - cue.time) < 0.5,
+               let placement = positionedRows(presentedRows()).first {
+                let shifts = self.lines.count == 2 && self.lines[1].kind == .following &&
+                    !lines.contains { $0.kind == .translation } && self.lines[1].showsSameText(as: lines[0])
+                let duration = style.effects.daylight != nil ? LightAEDTuning.postPhraseDriftDuration
+                    : (old.effectPosition == nil ? LyricEffectsV2Tuning.lineExitFadeDuration : LyricEffectsV2Tuning.wordLineEndRelease)
+                retiringLight = RetiringLight(placement: placement, start: next.start, duration: duration,
+                                              travel: shifts ? 2 : 0)
+            }
+            if let tail = retiringLight, next.time < tail.start || next.time >= tail.start + tail.duration {
+                retiringLight = nil
+            }
+        } else { retiringLight = nil }
+        let sampledClock = (wholeLight || retiringLight != nil || lines.contains(where: \.hasMovingInk)) ? clock : nil
         defer {
             playbackClock = sampledClock
             updateDisplayLink()
@@ -1789,6 +1834,7 @@ private final class NotchLyricsView: NSView {
         let sameLines = self.lines.count == lines.count && zip(self.lines, lines).allSatisfy { old, new in
             old.shaping.line === new.shaping.line && old.kind == new.kind && old.activeMarks == new.activeMarks &&
                 old.cueStart == new.cueStart && old.effectPosition == new.effectPosition &&
+                ((!wholeLight && !animatingLine(old) && retiringLight == nil) || old.lightCue == new.lightCue) &&
                 old.progressDuration == new.progressDuration && old.slices == new.slices &&
                 old.intro?.progress == new.intro?.progress && old.intro?.viewportWidth == new.intro?.viewportWidth &&
                 old.countdownProgress == new.countdownProgress && old.layoutScale == new.layoutScale
@@ -1850,6 +1896,7 @@ private final class NotchLyricsView: NSView {
     }
 
     func suspendAnimation() {
+        retiringLight = nil
         cancelFade()
         playbackClock = nil
         updateDisplayLink()
@@ -1949,6 +1996,9 @@ private final class NotchLyricsView: NSView {
         let progress = fade.map { min(1, max(0, (CACurrentMediaTime() - $0.startedAt) / Self.fadeDuration)) } ?? 1
         let blend = CGFloat(progress * progress * (3 - 2 * progress))
         let shiftsVertically = fade?.shiftsVertically == true
+        if let tail = retiringLight, let now = sampled.first?.lightCue?.time {
+            drawRetiringLight(tail, time: now, blend: blend, style: style, in: context)
+        }
         drawChange(from: previous, to: current, blend: blend, shiftsVertically: shiftsVertically,
                    style: style, in: context, opacity: lyricsOpacity)
         if let hdrInk {
@@ -2026,25 +2076,62 @@ private final class NotchLyricsView: NSView {
                                      scale: first.scale * (1 - blend), opacity: 1 - blend)
             context.saveGState()
             context.setAlpha(opacity)
-            for index in current.indices.reversed() {
+            for i in current.indices {
+                let index = style.effects.daylight == nil ? current.count - 1 - i : i
                 let placement = current[index].interpolated(from: previous[index], fraction: blend)
                 drawRow(placement, style: style, in: context, hdrColors: hdrColors, departing: index == 0 ? dots : nil)
             }
             context.restoreGState()
             return
         }
-        func draw(_ placement: PositionedRow, opacity amount: CGFloat, offset: CGFloat = 0) {
-            guard amount > 0 else { return }
-            let shifted = PositionedRow(row: placement.row, baseline: placement.baseline + offset, scale: placement.scale)
+        func draw(_ rows: ArraySlice<PositionedRow>, opacity amount: CGFloat, offset: CGFloat) {
+            guard amount > 0, !rows.isEmpty else { return }
             context.saveGState()
             context.setAlpha(amount * opacity)
-            drawRow(shifted, style: style, in: context, hdrColors: hdrColors,
-                    scrollCeiling: shiftsVertically ? textCeiling : nil)
+            for placement in rows.reversed() {
+                let shifted = PositionedRow(row: placement.row, baseline: placement.baseline + offset, scale: placement.scale)
+                drawRow(shifted, style: style, in: context, hdrColors: hdrColors,
+                        scrollCeiling: shiftsVertically ? textCeiling : nil)
+            }
             context.restoreGState()
         }
         let travel: CGFloat = shiftsVertically ? 2 : 0
-        for row in previous.reversed() { draw(row, opacity: 1 - blend, offset: travel * blend) }
-        for row in current.reversed() { draw(row, opacity: blend, offset: -travel * (1 - blend)) }
+        let oldOffset = travel * blend, newOffset = -travel * (1 - blend)
+        if style.effects.daylight != nil {
+            // Paint both originals before either lower line. Their projections
+            // can overlap the lower ink, even during a crossfade, without
+            // moving a single baseline or slicing off the soft edge.
+            draw(previous.prefix(1), opacity: 1 - blend, offset: oldOffset)
+            draw(current.prefix(1), opacity: blend, offset: newOffset)
+            draw(previous.dropFirst(), opacity: 1 - blend, offset: oldOffset)
+            draw(current.dropFirst(), opacity: blend, offset: newOffset)
+        } else {
+            draw(previous[...], opacity: 1 - blend, offset: oldOffset)
+            draw(current[...], opacity: blend, offset: newOffset)
+        }
+    }
+
+    private func drawRetiringLight(_ tail: RetiringLight, time: Double, blend: CGFloat,
+                                   style: NotchLyricsStyle, in context: CGContext) {
+        let old = tail.placement, row = old.row
+        guard let start = row.lightCue?.start, time >= tail.start, time < tail.start + tail.duration,
+              old.scale > 0 else { return }
+        var optics = style.effects
+        optics.cue = LyricLightCue(time: time, start: start, release: tail.start)
+        guard let frame = row.shaping.effects.frame(slices: row.slices, position: row.effectPosition,
+                                                     options: optics, compact: true, opacity: 1 - blend) else { return }
+        context.saveGState()
+        context.setAlpha(lyricsOpacity)
+        if let textCeiling { LyricInkFrame.clipLight(in: context, ceiling: textCeiling) }
+        context.translateBy(x: bounds.midX - row.shaping.width * old.scale / 2,
+                            y: old.baseline + tail.travel * blend)
+        context.scaleBy(x: old.scale, y: old.scale)
+        if let light = optics.daylight {
+            frame.drawDaylight(in: context, light: light, ink: style.current.cgColor, retiring: true)
+        } else {
+            frame.nightGlare(in: context, color: style.current.cgColor)
+        }
+        context.restoreGState()
     }
 
     private func drawRow(_ placement: PositionedRow, style: NotchLyricsStyle, in context: CGContext,
@@ -2068,7 +2155,7 @@ private final class NotchLyricsView: NSView {
                                    origin: CGPoint(x: dotsX, y: y),
                                    scale: dotScale, progress: progress, ink: dotsInk, highlightOnly: hdrColors != nil,
                                    duration: departing?.duration ?? row.progressDuration, layout: dotLayout,
-                                   options: style.effects, compact: true)
+                                   options: style.effects, compact: true, lightCeiling: textCeiling)
         }
         let origin = CGPoint(x: left + (rightToLeft ? 0 : prefix),
                              y: placement.baseline)
@@ -2093,8 +2180,13 @@ private final class NotchLyricsView: NSView {
         }
         guard scale > 0, hdrColors == nil || (row.hasLyricHighlight && hdrColors?.lyric != nil) else { return }
         let strength = 1 - (departing?.opacity ?? 0)
+        var optics = style.effects
+        optics.cue = row.lightCue
+        if let tail = retiringLight, row.lightCue?.start == tail.placement.row.lightCue?.start {
+            optics.suppressGlare = true
+        }
         let frame = row.kind == .current
-            ? row.shaping.effects.frame(slices: row.slices, position: row.effectPosition, options: style.effects,
+            ? row.shaping.effects.frame(slices: row.slices, position: row.effectPosition, options: optics,
                                         compact: true, opacity: strength) : nil
         context.saveGState()
         context.translateBy(x: origin.x, y: origin.y)
@@ -2110,7 +2202,8 @@ private final class NotchLyricsView: NSView {
             CGRect(x: -origin.x / scale, y: -origin.y / scale, width: bounds.width / scale, height: $0 / scale)
         }
         LyricInkFrame.paint(in: context, line: line, frame: frame, base: base, ink: highlight,
-                            clips: clips, shadow: style.shadows, compact: true, textViewport: viewport)
+                            clips: clips, shadow: style.shadows, compact: true, textViewport: viewport,
+                            lightCeiling: textCeiling.map { ($0 - origin.y) / scale })
         context.restoreGState()
     }
 
@@ -2162,7 +2255,9 @@ private final class NotchLyricsView: NSView {
             [CGRect(x: fillStart / scale, y: -baseline / scale, width: titleFill / scale, height: bounds.height / scale)]
         }
         LyricInkFrame.paint(in: context, line: row.shaping.line, frame: frame, base: base, ink: hdrInk ?? ink.cgColor,
-                            clips: clips, shadow: style.shadows, compact: true, textViewport: titleViewport)
+                            clips: clips, shadow: style.shadows, compact: true, textViewport: titleViewport,
+                            lightCeiling: textCeiling.map { ($0 - baseline) / scale },
+                            focusAllowed: false)
         context.restoreGState()
     }
 

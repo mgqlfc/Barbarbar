@@ -2129,20 +2129,45 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
                                        parentWindow: { [weak window] in window },
                                        openLyricLibrary: { [weak self] in self?.showLyricLibrary() })
             installGlassContent(content, in: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(settingsWillClose(_:)),
+                                                   name: NSWindow.willCloseNotification, object: window)
             window.center()
             settings = window
         }
         guard let settings else { return }
         let opening = !settings.isVisible && !settings.isMiniaturized
+        if !preview, reference == nil, !checkMenuBar, NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
         NSApp.activate()
         if settings.isMiniaturized { settings.deminiaturize(nil) }
         settings.makeKeyAndOrderFront(nil)
         if opening { settings.makeFirstResponder(nil) }
     }
 
+    @objc private func settingsWillClose(_ notification: Notification) {
+        if NSApp.activationPolicy() == .regular { NSApp.setActivationPolicy(.accessory) }
+    }
+
     @objc private func showLyricLibraryFromMenu() {
-        settings?.orderOut(nil)
+        let switching = NSApp.activationPolicy() == .regular && NSApp.isActive
+        if let settings, settings.isVisible || settings.isMiniaturized { settings.close() }
         showLyricLibrary()
+        // Only an explicit menu handoff can lose its activation to the pending
+        // policy change. Never refocus after a normal close or subsequent input.
+        guard switching, let editor = lyricLibraryWindow else { return }
+        let start = ProcessInfo.processInfo.systemUptime
+        Task { @MainActor [weak editor] in
+            try? await Task.sleep(for: .milliseconds(80))
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            guard let editor, editor.isVisible, !editor.isMiniaturized,
+                  !NSApp.isActive, !NSApp.isHidden, NSApp.activationPolicy() == .accessory,
+                  [CGEventType.leftMouseDown, .rightMouseDown, .keyDown].allSatisfy({
+                      CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) > elapsed
+                  }) else { return }
+            NSApp.activate()
+            editor.makeKeyAndOrderFront(nil)
+        }
     }
 
     private func showLyricLibrary(selecting track: Track? = nil) {

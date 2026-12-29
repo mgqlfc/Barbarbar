@@ -140,7 +140,7 @@ struct LyricGlyphPose: Equatable, Sendable {
     static let identity = Self(offsetY: 0, scale: 1, rotationRadians: 0, normalizedLift: 0)
 }
 
-/// Critically damped neighbor-coupled spring-damper physics for Barbarbar's「逐字联动轻抬」.
+/// Critically damped neighbor-coupled spring-damper physics for Barbarbar's「逐字轻抬」.
 struct LyricWavePhysics: Sendable {
     private struct SpringState: Sendable {
         var lift: Double = 0

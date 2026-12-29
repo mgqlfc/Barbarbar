@@ -87,26 +87,36 @@ struct NotchLyricsOptions: Codable, Equatable {
     // new default, explicit true keeps Codex, and false disables the effect.
     enum InkStyle: String, CaseIterable { case codex = "Codex", antigravity = "Antigravity" }
     private var lyricDispersion: Bool?
+    private var rememberedDispersion: Bool?
     private var lyricWordGlow: Bool?
+    private var rememberedGlow: Bool?
     private var lyricWordLift: Bool?
+    private var rememberedLift: Bool?
+    private var lyricFocusPull: Bool?
 
     enum BlurLevel: String, CaseIterable { case high = "高档", low = "低档" }
     // The optional switch also stores the level. Missing keeps build 268's curve.
     private var lyricDistanceBlur: Bool?
+    private var rememberedBlur: Bool?
     private var savedHDRBrightness: String?
     private var systemGlassBorder: Bool?
     private var coverTintedBorder: Bool?
     private var savedBorderIntensity: Double?
 
     // Build 274 reads the expanded choices. Only store a compact override when
-    // it differs. An empty object is meaningful: all three styles use defaults.
+    // it differs. An empty object is meaningful: all effects use defaults.
     private struct CompactEffects: Equatable, Codable {
-        let lyricDispersion, lyricWordGlow, lyricWordLift: Bool?
+        let lyricDispersion, lyricWordGlow, lyricWordLift, lyricFocusPull: Bool?
+        let rememberedLift, rememberedDispersion, rememberedGlow: Bool?
 
         init(_ source: NotchLyricsOptions) {
+            lyricFocusPull = source.lyricFocusPull
             lyricDispersion = source.lyricDispersion
+            rememberedDispersion = source.rememberedDispersion
             lyricWordGlow = source.lyricWordGlow
+            rememberedGlow = source.rememberedGlow
             lyricWordLift = source.lyricWordLift
+            rememberedLift = source.rememberedLift
         }
     }
     private var compactEffects: CompactEffects?
@@ -120,7 +130,8 @@ struct NotchLyricsOptions: Codable, Equatable {
         let contextualOpacity: Double?
         let savedCompactTranslationColor: CompactTranslationColor?
         let shadow: Double
-        let lyricDispersion, lyricWordGlow, lyricWordLift, lyricDistanceBlur: Bool?
+        let lyricDispersion, lyricWordGlow, lyricWordLift, lyricFocusPull, lyricDistanceBlur: Bool?
+        let rememberedLift, rememberedDispersion, rememberedGlow, rememberedBlur: Bool?
         let compactEffects: CompactEffects?
         let systemGlassBorder, coverTintedBorder: Bool?
         let savedBorderIntensity: Double?
@@ -132,9 +143,14 @@ struct NotchLyricsOptions: Codable, Equatable {
             savedCompactTranslationColor = source.savedCompactTranslationColor
             shadow = source.shadow
             lyricDispersion = source.lyricDispersion
+            rememberedDispersion = source.rememberedDispersion
             lyricWordGlow = source.lyricWordGlow
+            rememberedGlow = source.rememberedGlow
             lyricWordLift = source.lyricWordLift
+            rememberedLift = source.rememberedLift
+            lyricFocusPull = source.lyricFocusPull
             lyricDistanceBlur = source.lyricDistanceBlur
+            rememberedBlur = source.rememberedBlur
             compactEffects = source.compactEffects
             systemGlassBorder = source.systemGlassBorder
             coverTintedBorder = source.coverTintedBorder
@@ -150,8 +166,12 @@ struct NotchLyricsOptions: Codable, Equatable {
         if dark, let nightStyle { result.apply(nightStyle) }
         if compact, let effects = result.compactEffects {
             result.lyricDispersion = effects.lyricDispersion
+            result.rememberedDispersion = effects.rememberedDispersion
             result.lyricWordGlow = effects.lyricWordGlow
+            result.rememberedGlow = effects.rememberedGlow
             result.lyricWordLift = effects.lyricWordLift
+            result.rememberedLift = effects.rememberedLift
+            result.lyricFocusPull = effects.lyricFocusPull
         }
         result.compactEffects = nil
         return result
@@ -159,7 +179,7 @@ struct NotchLyricsOptions: Codable, Equatable {
 
     mutating func setStyle(_ value: Self, dark: Bool, compact: Bool = false) {
         // Snapshot the other surface before the first edit, including its nils.
-        // Compact edits can only change the three ink effects, never blur or color.
+        // Compact edits never change the expanded context blur or shared colors.
         var expanded = compact ? styled(dark: dark) : value
         let effects = CompactEffects(compact ? value : styled(dark: dark, compact: true))
         expanded.compactEffects = effects == CompactEffects(expanded) ? nil : effects
@@ -182,9 +202,14 @@ struct NotchLyricsOptions: Codable, Equatable {
         savedCompactTranslationColor = style.savedCompactTranslationColor
         shadow = Self.bounded(style.shadow, in: 0...1, fallback: 0.6)
         lyricDispersion = style.lyricDispersion
+        rememberedDispersion = style.rememberedDispersion
         lyricWordGlow = style.lyricWordGlow
+        rememberedGlow = style.rememberedGlow
         lyricWordLift = style.lyricWordLift
+        rememberedLift = style.rememberedLift
+        lyricFocusPull = style.lyricFocusPull
         lyricDistanceBlur = style.lyricDistanceBlur
+        rememberedBlur = style.rememberedBlur
         compactEffects = style.compactEffects
         systemGlassBorder = style.systemGlassBorder
         coverTintedBorder = style.coverTintedBorder
@@ -241,44 +266,62 @@ struct NotchLyricsOptions: Codable, Equatable {
         set { hdrLyricHighlights = newValue }
     }
 
+    // Keep the legacy tri-state intact. Only an off, non-default choice needs
+    // extra storage, scoped to the same surface and appearance as the switch.
+    private static func toggle(_ enabled: Bool, state: inout Bool?, remembered: inout Bool?) {
+        guard enabled != (state ?? true) else { return }
+        if enabled {
+            state = remembered
+            remembered = nil
+        } else {
+            remembered = state
+            state = false
+        }
+    }
+
     var usesWordLift: Bool {
         get { lyricWordLift ?? true }
-        set { if newValue != usesWordLift { lyricWordLift = newValue ? nil : false } }
+        set { Self.toggle(newValue, state: &lyricWordLift, remembered: &rememberedLift) }
     }
 
     var wordLiftStyle: InkStyle {
-        get { lyricWordLift == true ? .codex : .antigravity }
-        set { lyricWordLift = newValue == .codex ? true : nil }
+        get { (lyricWordLift == true || rememberedLift == true) ? .codex : .antigravity }
+        set { lyricWordLift = newValue == .codex ? true : nil; rememberedLift = nil }
     }
 
     var usesLyricDispersion: Bool {
         get { lyricDispersion ?? true }
-        set { if newValue != usesLyricDispersion { lyricDispersion = newValue ? nil : false } }
+        set { Self.toggle(newValue, state: &lyricDispersion, remembered: &rememberedDispersion) }
     }
 
     var dispersionStyle: InkStyle {
-        get { lyricDispersion == true ? .codex : .antigravity }
-        set { lyricDispersion = newValue == .codex ? true : nil }
+        get { (lyricDispersion == true || rememberedDispersion == true) ? .codex : .antigravity }
+        set { lyricDispersion = newValue == .codex ? true : nil; rememberedDispersion = nil }
     }
 
     var usesWordGlow: Bool {
         get { lyricWordGlow ?? true }
-        set { if newValue != usesWordGlow { lyricWordGlow = newValue ? nil : false } }
+        set { Self.toggle(newValue, state: &lyricWordGlow, remembered: &rememberedGlow) }
     }
 
     var wordGlowStyle: InkStyle {
-        get { lyricWordGlow == true ? .codex : .antigravity }
-        set { lyricWordGlow = newValue == .codex ? true : nil }
+        get { (lyricWordGlow == true || rememberedGlow == true) ? .codex : .antigravity }
+        set { lyricWordGlow = newValue == .codex ? true : nil; rememberedGlow = nil }
+    }
+
+    var usesFocusPull: Bool {
+        get { lyricFocusPull ?? true }
+        set { lyricFocusPull = newValue ? nil : false }
     }
 
     var usesDistanceBlur: Bool {
         get { lyricDistanceBlur ?? true }
-        set { if newValue != usesDistanceBlur { lyricDistanceBlur = newValue ? nil : false } }
+        set { Self.toggle(newValue, state: &lyricDistanceBlur, remembered: &rememberedBlur) }
     }
 
     var distanceBlurLevel: BlurLevel {
-        get { lyricDistanceBlur == true ? .low : .high }
-        set { lyricDistanceBlur = newValue == .low ? true : nil }
+        get { (lyricDistanceBlur == true || rememberedBlur == true) ? .low : .high }
+        set { lyricDistanceBlur = newValue == .low ? true : nil; rememberedBlur = nil }
     }
 
     var distanceBlurScale: CGFloat {

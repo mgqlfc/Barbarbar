@@ -742,6 +742,8 @@ private struct LyricsPane: View {
                                     $0 == index ? 1 : abs($0 - index) <= 2 ? 0.62 : 0.30
                                 } ?? 0.78
                                 lyricRow(line, active: singing, releaseStart: handoff.start(for: index, singing: singing),
+                                         lightStart: usesVocalTiming ? line.vocalStartTime : line.time,
+                                         lightRelease: handoff.lightEnd(for: index, singing: singing),
                                          width: geometry.size.width)
                                     .animation(motion ? .easeInOut(duration: 0.52) : nil) { row in
                                         row.opacity(opacity)
@@ -942,6 +944,13 @@ private struct LyricsPane: View {
         var activeEnd: Double?
         var leaving: (index: Int, start: Double)?
 
+        var retiringLight: (index: Int, start: Double)?
+
+        func lightEnd(for index: Int, singing: Bool) -> Double? {
+            if singing { return activeEnd }
+            return retiringLight?.index == index ? retiringLight?.start : nil
+        }
+
         func start(for index: Int, singing: Bool) -> Double? {
             if singing { return activeEnd }
             return leaving?.index == index ? leaving?.start : nil
@@ -954,7 +963,12 @@ private struct LyricsPane: View {
                             usesVocalTiming: Bool) -> RowHandoff {
         guard let active else { return RowHandoff() }
         var handoff = RowHandoff()
+        let fadeDuration = attachedStyle?.daylight == nil ? LyricEffectsV2Tuning.lineExitFadeDuration
+            : LightAEDTuning.postPhraseDriftDuration
         if let countdown {
+            if !countdown.isIntro && position - countdown.start < fadeDuration {
+                handoff.retiringLight = (active, countdown.start)
+            }
             if !countdown.isIntro && position - countdown.start < AttachedLyricRow.releaseDuration {
                 handoff.leaving = (active, countdown.start)
             }
@@ -970,22 +984,25 @@ private struct LyricsPane: View {
             handoff.activeEnd = boundary(from: active, to: next)
         }
         let start = usesVocalTiming ? lines[active].vocalStartTime : lines[active].time
-        if position - start < AttachedLyricRow.releaseDuration,
+        if position - start < max(AttachedLyricRow.releaseDuration, fadeDuration),
            let previous = lines[..<active].lastIndex(where: { !usesVocalTiming || $0.isVocalLine }),
            boundary(from: previous, to: active) == start {
             // An interlude has already retired the preceding line.
-            handoff.leaving = (previous, start)
+            handoff.retiringLight = (previous, start)
+            if position - start < AttachedLyricRow.releaseDuration { handoff.leaving = (previous, start) }
         }
         return handoff
     }
 
     @ViewBuilder
-    private func lyricRow(_ line: Lyric, active: Bool, releaseStart: Double?, width: CGFloat) -> some View {
+    private func lyricRow(_ line: Lyric, active: Bool, releaseStart: Double?, lightStart: Double,
+                          lightRelease: Double?, width: CGFloat) -> some View {
         if let attachedStyle {
             AttachedLyricRow(line: line, track: track, offset: offset, calibration: calibration,
                              width: max(1, width), style: attachedStyle,
                              lyricFocus: ExpandedLyricFocus(centerY: attachedFocusY, animated: motion),
-                             active: active, releaseStart: releaseStart, frozen: frozen)
+                             active: active, releaseStart: releaseStart, frozen: frozen,
+                             lightStart: lightStart, lightRelease: lightRelease)
         } else {
             appearance.styledText(LyricDisplayText(line.text).string, size: appearance.lyricsSize, weight: .semibold)
         }

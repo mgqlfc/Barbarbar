@@ -6,103 +6,26 @@ import CoreText
 struct LyricDaylight: Equatable, Sendable {
     typealias RGB = SIMD3<Double>
     private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
-    static let sky = RGB(0.23, 0.51, 0.96)
-    let caustic: RGB
-    private let hasAlbumColor: Bool
-    var albumInk: RGB? { hasAlbumColor ? caustic : nil }
+    let primary: RGB
+    let secondary: RGB
 
-    private static func rgb(_ color: CGColor) -> RGB? {
+    static func rgb(_ color: CGColor) -> RGB? {
         guard let c = color.converted(to: space, intent: .relativeColorimetric, options: nil)?.components,
               c.count == 4, c[3] > 0 else { return nil }
         return RGB(c[0], c[1], c[2])
     }
 
-    init(cover: CGColor? = nil, useAlbumInk: Bool = true) {
-        guard let color = cover.flatMap(Self.rgb), color.max() - color.min() > 0.025 else {
-            caustic = Self.sky
-            hasAlbumColor = false
-            return
-        }
-        hasAlbumColor = useAlbumInk
-        // Keep the hue of a dark or pale cover, with enough chroma on glass.
-        let hue = (color - color.min()) / (color.max() - color.min())
-        let floor = min(0.35, max(0.13, color.min()))
-        let sun = floor + hue * (max(0.86, color.max()) - floor)
-        let luma = 0.2126 * sun.x + 0.7152 * sun.y + 0.0722 * sun.z
-        caustic = sun * min(1, 0.78 / luma)
+    init(cover: CGColor? = nil, secondary: CGColor? = nil) {
+        primary = cover.flatMap(Self.rgb) ?? RGB(repeating: 0.65)
+        self.secondary = secondary.flatMap(Self.rgb) ?? primary
     }
 
-    struct Pigment: Equatable {
-        let shade: RGB
-        let body: RGB
-        let light: RGB
-        let prismTint: RGB?
-        let compactInk: RGB?
-        let pearlGain: Double
-
-        init(ink: CGColor, compact: Bool, watercolor: Bool = true, album: RGB? = nil) {
-            guard let color = compact ? LyricDaylight.rgb(ink) : album, color.max() - color.min() > 0.015 else {
-                shade = RGB(27, 33, 78) / 255
-                body = RGB(9, 105, 143) / 255
-                light = RGB(28, 157, 174) / 255
-                prismTint = nil
-                compactInk = nil
-                pearlGain = 1
-                return
-            }
-            // Never use the cover hue to recolor the prism or the small lettering.
-            compactInk = compact ? color : nil
-            func linear(_ x: Double) -> Double { x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
-            let r = linear(color.x), g = linear(color.y), b = linear(color.z)
-            let l = cbrt(0.412221471*r + 0.536332536*g + 0.051445993*b)
-            let m = cbrt(0.211903498*r + 0.680699545*g + 0.107396957*b)
-            let s = cbrt(0.088302462*r + 0.281718838*g + 0.629978701*b)
-            let level = 0.210454255*l + 0.793617785*m - 0.004072047*s
-            // Keep a trace of the glaze even on very pale lettering.
-            pearlGain = compact ? 1 - 0.9 * lyricSmoothStep(level) : 1
-            guard watercolor else {
-                shade = color
-                body = color
-                light = color
-                prismTint = nil
-                return
-            }
-            // Watercolor uses one OKLCH hue. Reduce chroma at the sRGB
-            // boundary instead of clipping one channel to white.
-            let a = 1.977998495*l - 2.428592205*m + 0.450593710*s
-            let y = 0.025904037*l + 0.782771766*m - 0.808675766*s
-            let unit = SIMD2(a, y) / max(0.0001, hypot(a, y))
-            func srgb(_ x: Double) -> Double { x <= 0.0031308 ? 12.92*x : 1.055*pow(x, 1/2.4) - 0.055 }
-            func tint(_ target: Double, _ chroma: Double) -> RGB {
-                // Expanded black lettering needs the same ink depth even on pale covers.
-                let value = compact ? max(level, target) : target
-                var amount = chroma
-                for _ in 0..<42 {
-                    let u = unit.x * amount, v = unit.y * amount
-                    let v0 = value + 0.396337777*u + 0.215803757*v
-                    let v1 = value - 0.105561346*u - 0.063854173*v
-                    let v2 = value - 0.089484178*u - 1.291485548*v
-                    let l = v0*v0*v0, m = v1*v1*v1, s = v2*v2*v2
-                    let rgb = RGB(4.076741662*l - 3.307711592*m + 0.230969929*s,
-                                  -1.268438005*l + 2.609757401*m - 0.341319397*s,
-                                  -0.004196086*l - 0.703418615*m + 1.707614701*s)
-                    if rgb.min() >= 0, rgb.max() <= 1 { return RGB(srgb(rgb.x), srgb(rgb.y), srgb(rgb.z)) }
-                    amount *= compact ? 0.93 : 0.91
-                }
-                return compact ? color : RGB(repeating: srgb(value))
-            }
-            if !compact {
-                shade = tint(0.254, 0.105)
-                body = tint(0.452, 0.164)
-                light = tint(0.656, 0.160)
-                prismTint = nil
-                return
-            }
-            shade = tint(0.448, 0.137)
-            body = tint(0.582, 0.145)
-            light = tint(0.781, 0.161)
-            prismTint = tint(0.75, 0.17)
-        }
+    func projection(ink: RGB, compact: Bool, neutral: Bool) -> RGB {
+        if neutral { return RGB(repeating: 82.0 / 255) }
+        let hi = primary.max(), delta = hi - primary.min()
+        let vivid = hi - (hi - primary) * min(1.33, hi / max(delta, 0.0001))
+        let base = compact ? ink : RGB(repeating: 98.0 / 255)
+        return base + (vivid - base) * (compact ? 0.48 : 0.255)
     }
 }
 
@@ -112,15 +35,46 @@ struct LyricInkOptions: Equatable {
     let dispersion: Style?
     let glow: Style?
     let lift: Style?
+    let focusPull: Bool
     let playing: Bool
+    let motion: Bool
+    var cue: LyricLightCue?
+    var suppressGlare = false
+    private static let lineGlowRise = 0.36
+    var hasTrailingLight: Bool {
+        glow == .antigravity || (daylight != nil && dispersion == .antigravity)
+    }
+
+    var needsLineClock: Bool {
+        motion && (glow != nil || hasTrailingLight || focusPull || (daylight != nil && dispersion != nil))
+    }
+
+    func animatesLine(at elapsed: Double) -> Bool {
+        needsLineClock && (hasTrailingLight || elapsed < (focusPull ? 0.66 : Self.lineGlowRise))
+    }
+
+    // The host already fades the retiring row. Hold the entrance at the
+    // handoff so even a very short line cannot grow brighter while leaving.
+    var lineGlow: CGFloat {
+        guard daylight == nil, glow == .codex else { return 0 }
+        let level = 0.26
+        guard motion, let cue else { return level }
+        let age = min(cue.time, cue.release ?? cue.time) - cue.start
+        return level * lyricSmoothStep(age / Self.lineGlowRise)
+    }
     // Appearance is explicit. A custom dark lyric on dark glass is still night ink.
     let daylight: LyricDaylight?
 
-    init(_ options: NotchLyricsOptions, motion: Bool, playing: Bool, daylight: LyricDaylight? = nil) {
+    init(_ options: NotchLyricsOptions, motion: Bool, playing: Bool, daylight: LyricDaylight? = nil,
+         compact: Bool = false) {
         dispersion = options.usesLyricDispersion ? options.dispersionStyle : nil
         glow = options.usesWordGlow ? options.wordGlowStyle : nil
         lift = options.usesWordLift && motion ? options.wordLiftStyle : nil
+        // A legacy flat key can still supply compact defaults. Never use it
+        // for the expanded canvas, even when distance blur is disabled.
+        focusPull = compact && options.usesFocusPull
         self.playing = playing
+        self.motion = motion
         self.daylight = daylight
     }
 }
@@ -231,19 +185,34 @@ struct LyricGlyphTiming {
 
 final class LyricInkLine {
     let line: CTLine?
+    let inkBounds: CGRect
+    var inkBottom: CGFloat { inkBounds.minY }
     let pointSize: CGFloat
     private let text: String
     private let lock = NSLock()
     private var cached: (slices: [LyricWordSlice], groups: [Group])?
+    private var phrases: [LyricLightSpan] = []
+    private var projection: LyricProjection?
+
+    func projectedInk(compact: Bool) -> LyricProjection {
+        lock.withLock {
+            if let projection, projection.compact == compact { return projection }
+            let value = LyricProjection(line: self, compact: compact)
+            projection = value
+            return value
+        }
+    }
 
     init(_ line: CTLine, text: String, size: CGFloat) {
         self.line = line
+        inkBounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         pointSize = size
         self.text = text
     }
 
     init(compactDots: Bool) {
         line = nil
+        inkBounds = .zero
         text = ""
         pointSize = compactDots ? 12.5 : 10
     }
@@ -259,9 +228,12 @@ final class LyricInkLine {
         // A song can have thousands of shaped clusters. Keep only a short working set.
         private final class Textures: @unchecked Sendable {
             let cache = NSCache<NSObject, LyricInkTexture>()
+            let focus = NSCache<NSObject, LyricFocusTexture>()
             init() {
                 cache.countLimit = 128
                 cache.totalCostLimit = 18 * 1024 * 1024
+                focus.countLimit = 128
+                focus.totalCostLimit = 2 * 1024 * 1024
             }
         }
         private static let textures = Textures()
@@ -286,6 +258,28 @@ final class LyricInkLine {
             // A discarded shaping cannot reuse its private key. Do not keep
             // its light maps until an unrelated stroke evicts them.
             Self.textures.cache.removeObject(forKey: key)
+            Self.textures.focus.removeObject(forKey: key)
+        }
+
+        func drawFocused(_ plane: LyricFocusTexture.Plane, in context: CGContext, size: CGFloat, color: CGColor) {
+            let cache = Self.textures.focus
+            guard let grid = LyricFocusTexture.Grid(rect: rect, size: size, transform: context.ctm) else {
+                context.setFillColor(color)
+                draw(in: context)
+                return
+            }
+            let texture: LyricFocusTexture
+            if let saved = cache.object(forKey: key), saved.grid == grid, saved.color == color {
+                texture = saved
+            } else if let fresh = LyricFocusTexture(grid: grid, color: color, draw: draw(in:)) {
+                cache.setObject(fresh, forKey: key, cost: fresh.cost)
+                texture = fresh
+            } else {
+                context.setFillColor(color)
+                draw(in: context)
+                return
+            }
+            texture.draw(plane, in: context)
         }
 
         func stencil(size: CGFloat, daylight: Bool = false) -> LyricInkTexture? {
@@ -367,13 +361,17 @@ final class LyricInkLine {
         }
         physics = metrics.isEmpty ? nil : LyricWavePhysics(metrics: metrics)
         previousTime = nil
+        phrases = LyricLightSpan.split(slices)
         cached = (slices, groups)
         return groups
     }
 
     func frame(slices: [LyricWordSlice], position: Double?, options: LyricInkOptions,
                compact: Bool, opacity: CGFloat = 1) -> LyricInkFrame? {
-        guard opacity > 0, options.dispersion != nil || (position != nil && (options.lift != nil || options.glow != nil)) else { return nil }
+        guard opacity > 0 || (options.hasTrailingLight && options.cue != nil),
+              options.dispersion != nil || options.glow != nil ||
+                (compact && options.focusPull && line != nil && (position != nil || options.cue != nil)) ||
+                (position != nil && options.lift != nil) else { return nil }
         if let position, slices.isEmpty || !position.isFinite { return nil }
         return lock.withLock {
             let groups = layout(position == nil ? [] : slices)
@@ -403,8 +401,9 @@ final class LyricInkLine {
                 return LyricInkFrame.Pose(group: group, time: position, size: pointSize, options: options,
                                           opacity: opacity, wave: pose, mirrored: backwards)
             }
-            return LyricInkFrame(line: self, poses: poses, compact: compact, opacity: opacity,
-                                 options: options, whole: position == nil)
+            return LyricInkFrame(line: self, poses: poses, slices: slices, phrases: phrases,
+                                 compact: compact, opacity: opacity,
+                                 options: options, whole: position == nil, position: position)
         }
     }
 }
@@ -425,7 +424,9 @@ struct LyricInkFrame {
              wave: LyricGlyphPose?, mirrored: Bool) {
             self.group = group
             guard let time, let slice = group.slice, let timing = group.timing else {
-                lift = 0; zoom = 1; angle = 0; energy = 0; edgeExposure = 1; glow = 0; front = nil; backwards = false
+                lift = 0; zoom = 1; angle = 0; energy = 0; edgeExposure = 1
+                glow = time == nil ? opacity * options.lineGlow : 0
+                front = nil; backwards = false
                 return
             }
             let level = options.lift == .codex ? timing.elevation(time) * opacity : 0
@@ -457,10 +458,13 @@ struct LyricInkFrame {
 
     let line: LyricInkLine
     let poses: [Pose]
+    let slices: [LyricWordSlice]
+    let phrases: [LyricLightSpan]
     let compact: Bool
     let opacity: CGFloat
     let options: LyricInkOptions
     let whole: Bool
+    let position: Double?
 
     var width: CGFloat { compact ? (whole ? 3 : 4.5) : 6 }
 
@@ -509,18 +513,69 @@ struct LyricInkFrame {
             context.saveGState()
             pose.transform(context)
             mask.glow(in: context, color: color, amount: pose.glow, front: pose.front, backwards: pose.backwards)
-            if options.glow == .antigravity, let front = pose.front {
-                // The emitter follows the lifted stroke, with its lens streak
-                // remaining horizontal while the letter tilts underneath it.
-                if pose.angle != 0 {
-                    let y = pose.group.rect.midY
-                    context.translateBy(x: front, y: y)
-                    context.rotate(by: -pose.angle)
-                    context.translateBy(x: -front, y: -y)
-                }
-                mask.glare(in: context, color: color, x: front, compact: compact,
-                           energy: pose.energy * pose.glow * pose.edgeExposure)
+            context.restoreGState()
+        }
+        if options.glow == .antigravity && !options.suppressGlare { nightGlare(in: context, color: color) }
+    }
+
+    var span: ClosedRange<CGFloat>? {
+        guard let first = poses.first else { return nil }
+        var left = first.group.rect.minX, right = first.group.rect.maxX
+        for pose in poses.dropFirst() {
+            left = min(left, pose.group.rect.minX)
+            right = max(right, pose.group.rect.maxX)
+        }
+        return left...right
+    }
+
+    func nightGlare(in context: CGContext, color: CGColor) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        let cue = options.motion ? options.cue : nil
+        guard let position else {
+            guard let span, let mask = poses.first?.group.stencil(size: line.pointSize) else { return }
+            let envelope = cue?.lineEnvelope ?? (light: Double(opacity), expand: 1.0)
+            let emitters = LineNightGlareLayout.emitters(
+                centerX: (span.lowerBound + span.upperBound) / 2, totalWidth: span.upperBound - span.lowerBound,
+                scale: line.pointSize / 26, compact: compact,
+                level: LyricEffectsV2Tuning.lineNightGlareLevel * envelope.light, expandProgress: envelope.expand)
+            for emitter in emitters {
+                // Continuous across spaces. The glyph supplies the baseline and lens, not a density gate.
+                mask.glare(in: context, color: color, x: emitter.centerX, compact: compact,
+                           energy: emitter.weight, stretch: emitter.horizontalStretch)
             }
+            return
+        }
+
+        // One lens per timed syllable, even for a many-letter word or a ligature.
+        let release = LyricEffectsV2Tuning.wordLineEndRelease
+        var previous: NSRange?
+        for pose in poses {
+            guard let slice = pose.group.slice, slice.range != previous, slice.width > 0,
+                  slice.duration > 0 else { continue }
+            previous = slice.range
+            let end = slice.time + slice.duration
+            let final = cue?.release.map { end >= $0 - 0.10 } ?? false
+            guard let light = WordGlareEnvelope.evaluate(
+                time: cue?.time ?? position, start: slice.time, end: end, left: slice.left, right: slice.right,
+                afterglow: final ? release : LyricEffectsV2Tuning.wordAfterglowDuration),
+                light.intensity > 0, position >= slice.time else { continue }
+            let x = light.anchorX
+            // Anchor spaces at the closest ink-bearing cluster. No extra flare
+            // fires as the front crosses a letter boundary within the token.
+            func distance(_ p: Pose) -> CGFloat {
+                max(0, max(p.group.rect.minX - x, x - p.group.rect.maxX))
+            }
+            let anchor = poses.lazy.filter { $0.group.slice?.range == slice.range }
+                .min { distance($0) < distance($1) } ?? pose
+            guard let mask = anchor.group.stencil(size: line.pointSize) else { continue }
+            let rect = anchor.group.rect
+            let resting = min(rect.maxX, max(rect.minX, x))
+            let strength = cue?.releaseGain(duration: release) ?? Double(opacity)
+            context.saveGState()
+            context.translateBy(x: 0, y: anchor.lift)
+            mask.glare(in: context, color: color, x: resting, compact: compact,
+                       energy: light.intensity * strength)
             context.restoreGState()
         }
     }
@@ -538,30 +593,22 @@ struct LyricInkFrame {
         }
     }
 
-    private func daylightLayers(_ light: LyricDaylight, ink: CGColor) -> [(Pose, LyricInkTexture.DayLayers)] {
-        guard options.glow != nil || options.dispersion != nil else { return [] }
-        let watercolor = options.glow == .codex || options.dispersion == .codex
-        let palette = LyricDaylight.Pigment(ink: ink, compact: compact, watercolor: watercolor,
-                                            album: options.glow == .codex && !whole ? light.albumInk : nil)
-        return poses.compactMap { pose in
-            let dispersion = whole || pose.front != nil ? options.dispersion : nil
-            let glow = !whole && pose.glow > 0 ? options.glow : nil
-            guard dispersion != nil || glow != nil,
-                  let texture = pose.group.stencil(size: line.pointSize, daylight: true) else { return nil }
-            let layers = texture.dayLayers(light: light, pigment: palette, pose: pose, compact: compact,
-                                           glow: glow, dispersion: dispersion, width: width,
-                                           whole: whole, opacity: opacity)
-            return (pose, layers)
-        }
-    }
 }
 
 extension LyricInkFrame {
+    // Never use the horizontal text viewport to crop the wings of a lens.
+    static func clipLight(in context: CGContext, ceiling: CGFloat) {
+        var rect = context.boundingBoxOfClipPath
+        rect.size.height = max(0, min(rect.maxY, ceiling) - rect.minY)
+        context.clip(to: rect)
+    }
+
     /// All passes draw in the original, Y-up baseline coordinates. A nil base
     /// is the HDR highlight pass. A nil clip list denotes a whole-line cue.
     static func paint(in context: CGContext, line: CTLine?, frame: Self?, base: CGColor?, ink: CGColor,
                       clips: [CGRect]?, shadow: CGFloat = 0, compact: Bool = false, dots: [CGRect] = [],
-                      textViewport: CGRect? = nil) {
+                      textViewport: CGRect? = nil, lightCeiling: CGFloat? = nil,
+                      focusAllowed: Bool = true) {
         context.saveGState()
         defer { context.restoreGState() }
         context.textMatrix = .identity
@@ -574,47 +621,44 @@ extension LyricInkFrame {
         }
         // Only the ink scrolls inside a text viewport. Its light can travel
         // beyond the first and last visible letters, including next to notes.
-        // All daylight surfaces use the same lifted masks as the native run.
-        // Paint the colored light underneath, then shade only the sung face.
-        let light = base == nil ? nil : frame?.options.daylight
-        let passes = light.flatMap { frame?.daylightLayers($0, ink: ink) } ?? []
-        if light != nil {
-            for (pose, layers) in passes {
-                context.saveGState()
-                pose.transform(context)
-                layers.under(in: context)
-                context.restoreGState()
+        // Keep the entire daylight pass under the original Core Text ink.
+        if let frame, base != nil {
+            context.saveGState()
+            if let lightCeiling { clipLight(in: context, ceiling: lightCeiling) }
+            if let light = frame.options.daylight {
+                frame.drawDaylight(in: context, light: light, ink: ink)
+            } else {
+                frame.glow(in: context, color: ink)
             }
-        } else if base != nil {
-            frame?.glow(in: context, color: ink)
+            context.restoreGState()
         }
         if let textViewport { context.clip(to: textViewport) }
         if let base {
             context.saveGState()
-            if shadow > 0 {
+            func applyShadow() {
+                guard shadow > 0 else { return }
                 context.setShadow(offset: CGSize(width: 0, height: -1), blur: (compact ? 4 : 5) * shadow,
                                   color: CGColor(gray: 0, alpha: (compact ? 0.48 : 0.42) * shadow))
             }
-            draw(base)
+            let focused = focusAllowed && frame?.drawFocus(in: context, color: base, clips: clips, applyShadow: applyShadow) == true
+            if !focused || clips?.isEmpty == false {
+                if focused, let clips { context.clip(to: clips) }
+                applyShadow()
+                draw(base)
+            }
             context.restoreGState()
         }
-        if let clips {
-            guard !clips.isEmpty else { return }
-            // Apply the timing boundary once to both pigment layers. The
-            // separately drawn glow remains free to fall off beyond the text.
-            context.clip(to: clips)
-        }
-        if base == nil || clips != nil { draw(ink) }
-        if light != nil {
-            for (pose, layers) in passes {
-                guard let face = layers.face else { continue }
-                context.saveGState()
-                pose.transform(context)
-                context.draw(face, in: layers.bounds)
-                context.restoreGState()
-            }
-        } else {
-            frame?.prism(in: context, color: ink)
+        // A progress rectangle has two vertical ends. Only the moving end
+        // belongs to the prism. Let the native alpha outline define the other
+        // end (especially the curved left edge of the countdown dots).
+        let freePrism = frame?.options.daylight == nil && frame?.options.dispersion == .codex && clips != nil
+        if clips?.isEmpty != true {
+            context.saveGState()
+            if let clips { context.clip(to: clips) }
+            if base == nil || clips != nil { draw(ink) }
+            if frame?.options.daylight == nil && !freePrism { frame?.prism(in: context, color: ink) }
+            context.restoreGState()
+            if freePrism { frame?.prism(in: context, color: ink) }
         }
     }
 }
