@@ -434,7 +434,7 @@ struct AttachedLyricRow: View {
         let timed = style.options.karaoke && original.hasWordTiming
         let trails = lighting.hasTrailingLight
         let lightClock = lighting.needsLineClock && (active || (trails && lightRelease != nil)
-            || (leaving && lighting.glow == .codex))
+            || (leaving && (lighting.glow == .codex || lighting.summerShadow)))
             && (!timed || trails)
         let samplesPosition = tracksWords || leaving || lightClock
         let moving: Bool = {

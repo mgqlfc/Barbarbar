@@ -40,7 +40,7 @@ final class LyricInkTexture {
     private var fullLight: Light?
     // The two focus planes have their own, device-resolution budget.
     var cost: Int { w * h * 4 + w * 16 + stampWidth * stampHeight * 4 }
-    var daylightCost: Int { w * h * 4 + w * 16 }
+    var daylightCost: Int { w * h * 5 + w * 16 }
 
     // Three box passes, each on a 2x mask. Reserve their complete support plus
     // one transparent pixel, including for tiny dots and for rounded kernels.
@@ -450,7 +450,7 @@ final class LyricInkTexture {
 // MARK: - Cached coverage for focus and backlighting
 
 extension LyricInkTexture {
-    enum Plane: Hashable { case offset, prism }
+    enum Plane: Hashable { case zenithShadow, sunRim, prism }
 
     // A rounded box kernel can collapse the two stages to the same mask at 12 pt.
     // Convolve once per glyph and plane. No image filtering in the moving window.
@@ -480,22 +480,26 @@ extension LyricInkTexture {
         let image = cacheLock.withLock { () -> CGImage? in
             if let cached = planes[plane] { return cached }
             let scale = Self.density * size / (compact ? 13 : 26)
-            let blur = compact ? LightAEDTuning.compactFocusMaxBlur : LightAEDTuning.expandedFocusMaxBlur
-            let r = blur * LightAEDTuning.defaultFocusPullStrength
             let sigma: CGFloat
-            let weights: (Double, Double)
             switch plane {
             case .prism:
                 sigma = (compact ? LightAEDTuning.compactPrismBlur : LightAEDTuning.expandedPrismBlur) * 0.52
-                weights = (0.88, 0.39)
-            case .offset:
-                sigma = r * LightAEDTuning.midBlurRatio
-                weights = (0.92, 0.08)
+            case .zenithShadow: sigma = compact ? 0.25 : 0.56
+            case .sunRim: sigma = compact ? 0.55 : 0.98
             }
             var bytes = Self.gaussian(raw, w, h, sigma: scale * sigma)
-            if weights.0 > 0 {
+            if plane == .prism {
                 for i in bytes.indices {
-                    let value = Double(raw[i]) * weights.0 + Double(bytes[i]) * weights.1
+                    let value = Double(raw[i]) * 0.88 + Double(bytes[i]) * 0.39
+                    bytes[i] = UInt8(min(255, value.rounded()))
+                }
+            } else if plane == .sunRim {
+                // Canvas shadows inherit the alpha of the source text. Cache
+                // its source-over halo once, independently of colour and time.
+                let alpha = SummerNoon.rimAlpha(compact: compact)
+                for i in bytes.indices {
+                    let core = Double(raw[i]) * 0.82
+                    let value = core + Double(bytes[i]) * (alpha * 0.82) * (1 - core * alpha / 255)
                     bytes[i] = UInt8(min(255, value.rounded()))
                 }
             }

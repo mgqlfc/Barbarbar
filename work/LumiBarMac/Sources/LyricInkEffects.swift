@@ -69,13 +69,15 @@ struct LyricInkOptions: Equatable {
     var hasTrailingLight: Bool {
         glow == .antigravity || (daylight != nil && dispersion == .antigravity)
     }
+    var summerShadow: Bool { daylight != nil && dispersion == .codex }
 
     var needsLineClock: Bool {
         motion && (glow != nil || hasTrailingLight || focusPull || (daylight != nil && dispersion != nil))
     }
 
     func animatesLine(at elapsed: Double) -> Bool {
-        needsLineClock && (hasTrailingLight || elapsed < (focusPull ? 0.66 : Self.lineGlowRise))
+        let rise = summerShadow ? SummerNoon.entryEnd : Self.lineGlowRise
+        return needsLineClock && (hasTrailingLight || elapsed < (focusPull ? 0.66 : rise))
     }
 
     // The host already fades the retiring row. Hold the entrance at the
@@ -677,11 +679,16 @@ extension LyricInkFrame {
         // Only the ink scrolls inside a text viewport. Its light can travel
         // beyond the first and last visible letters, including next to notes.
         // Keep the entire daylight pass under the original Core Text ink.
-        if let frame, base != nil {
+        if let frame, let base {
             context.saveGState()
             if let lightCeiling { clipLight(in: context, ceiling: lightCeiling) }
             if let light = frame.options.daylight {
-                frame.drawDaylight(in: context, light: light, ink: ink, caustic: caustic)
+                // The canvas lab replaces its default shadow under sung ink.
+                // Keep the user's independent text shadow and account for that
+                // coverage in the short projection, without splitting the ink.
+                let existing = (compact ? 0.48 : 0.42) * shadow * base.alpha
+                frame.drawDaylight(in: context, light: light, ink: ink, caustic: caustic,
+                                   existingShadow: existing)
             } else {
                 frame.glow(in: context, color: ink)
             }

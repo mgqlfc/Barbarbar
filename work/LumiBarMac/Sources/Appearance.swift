@@ -589,8 +589,8 @@ struct SettingsView: View {
             ("lyrics.expandedProfile", "展开配置", "展开歌词 文字光效"),
             ("lyrics.wordGlow", "光学炫光", "发光 高亮 " + LyricInkNames.glow.aliases),
             ("lyrics.dispersion", "边缘色散", "彩虹 逐字 逐行 " + LyricInkNames.dispersion.aliases),
-            ("lyrics.focusPull", "镜头拉焦", "待唱柔化 柔焦 磨砂显影 跟焦 景深 清晰度 高档 低档"),
-            ("lyrics.distanceBlur", "歌词虚化", "距离虚化 展开歌词 上下文 模糊 高档 低档"),
+            ("lyrics.focusPull", LyricInkNames.focusPull, "镜头拉焦 收起歌词 待唱柔化 柔焦 磨砂显影 跟焦 景深 清晰度 高档 低档"),
+            ("lyrics.distanceBlur", LyricInkNames.distanceBlur, "歌词虚化 距离虚化 展开歌词 上下文 模糊 高档 低档"),
             ("lyrics.wordLift", "逐字轻抬", "逐字联动轻抬 相邻字衔接 上浮 放大 弹性 " + LyricInkNames.lift.aliases),
             ("lyrics.shadow", "文字柔影", "阴影"),
             ("lyrics.lightShadow", "浅色模式减弱文字阴影", "阴影 柔影"),
@@ -1535,7 +1535,7 @@ struct SettingsView: View {
                                style: effects.wordGlowStyle, caption: LyricInkNames.glow.label(in: editingMode),
                                tooltip: { [day = !editingMode.dark] style in
                                    if day {
-                                       if style == .codex { return "光透过水面，在已唱文字下方汇成流动的柔影" }
+                                       if style == .codex { return "日光穿过水面，贴着已唱笔画交织成流动的波纹" }
                                        return "专辑主色随歌词向前晕开，与背景流光交融"
                                    }
                                    return style == .codex ? "逐字辉光从前一个字平缓过渡到下一个字" : "柔白辉光带一线横向微光"
@@ -1545,18 +1545,18 @@ struct SettingsView: View {
                                style: effects.dispersionStyle, caption: LyricInkNames.dispersion.label(in: editingMode),
                                tooltip: { [day = !editingMode.dark] style in
                                    if day {
-                                       return style == .codex ? "在已唱文字的右下方留一层淡淡的同形字影" : "两束晶莹的彩光从已唱笔画背后透出"
+                                       return style == .codex ? "微凉的短影落在字脚，暖光从已唱笔画上沿透出" : "两束晶莹的彩光从已唱笔画背后透出"
                                    }
                                    return style == .codex ? "细彩边跟着点亮的笔画向前移动" : "细微的彩光留在笔画内"
                                })
                 .modifier(settingAnchor("lyrics.dispersion"))
             if editExpanded {
-                LyricEffectSetting(title: "歌词虚化", enabled: profile.usesDistanceBlur,
+                LyricEffectSetting(title: LyricInkNames.distanceBlur, enabled: profile.usesDistanceBlur,
                                    style: profile.distanceBlurLevel, selectionLabel: "强度")
                     .modifier(settingAnchor("lyrics.distanceBlur"))
                     .help("跟唱时正唱句清晰，手动翻看时中间的歌词清晰，上下逐渐虚化。")
             } else {
-                LyricEffectSetting(title: "镜头拉焦", enabled: effects.usesFocusPull,
+                LyricEffectSetting(title: LyricInkNames.focusPull, enabled: effects.usesFocusPull,
                                    style: effects.focusPullLevel, selectionLabel: "强度")
                     .modifier(settingAnchor("lyrics.focusPull"))
                     .help("当前行的待唱字稍微柔化，唱到时变清晰。")
@@ -1804,11 +1804,16 @@ private struct LyricInkNames {
     var dayAlias = ""
     var nightAlias = ""
 
-    static let lift = Self(day: ("水波轻漾", "紧致柔连"), night: ("水波轻漾", "紧致柔连"))
-    static let dispersion = Self(day: ("错位字影", "背光棱镜"), night: ("棱镜色散", "流萤色散"),
-                                 dayAlias: "水晶焦散 宝石棱镜", nightAlias: "笔画内色散")
-    static let glow = Self(day: ("落光柔影", "颜料入水"), night: ("月晕柔光", "夜航白光"),
-                           dayAlias: "孔雀墨光 釉面微光 水墨炫光 焦散光带", nightAlias: "逐字辉光")
+    static let focusPull = "显影"
+    static let distanceBlur = "朦胧"
+    static let lift = Self(day: ("潮汐", "失重"), night: ("潮汐", "失重"),
+                           dayAlias: "水波轻漾 紧致柔连", nightAlias: "水波轻漾 紧致柔连")
+    static let dispersion = Self(day: ("夏至正午", "镭射CD"), night: ("星彩", "流萤"),
+                                 dayAlias: "夏日柔影 背光棱镜 错位字影 夏日正午 天顶短影 日光微透 水晶焦散 宝石棱镜",
+                                 nightAlias: "棱镜色散 流萤色散 笔画内色散")
+    static let glow = Self(day: ("无人泳池", "波子汽水"), night: ("热夜梦", "末班车"),
+                           dayAlias: "粼粼水光 颜料入水 落光柔影 波光粼粼 孔雀墨光 釉面微光 水墨炫光 焦散光带",
+                           nightAlias: "月晕柔光 夜航白光 逐字辉光")
 
     var aliases: String {
         [day.codex, day.antigravity, dayAlias, night.codex, night.antigravity, nightAlias, "Codex Antigravity"].joined(separator: " ")
@@ -1822,8 +1827,13 @@ private struct LyricInkNames {
     func mode(matching query: String) -> LyricEditingMode? {
         // Generic searches such as 逐字 should not switch the active profile.
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init).filter { $0.count > 1 && $0 != "逐字" }
-        let days = words.contains { day.codex.contains($0) || day.antigravity.contains($0) || dayAlias.contains($0) }
-        let nights = words.contains { night.codex.contains($0) || night.antigravity.contains($0) || nightAlias.contains($0) }
+        // Use the same matching as the search index, including "镭射cd" and "CD".
+        func matches(_ pair: Pair, _ aliases: String) -> Bool {
+            let names = [pair.codex, pair.antigravity, aliases]
+            return words.contains { word in names.contains { $0.localizedStandardContains(word) } }
+        }
+        let days = matches(day, dayAlias)
+        let nights = matches(night, nightAlias)
         guard days != nights else { return nil }
         return days ? .day : .night
     }

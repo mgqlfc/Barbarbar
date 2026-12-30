@@ -37,6 +37,44 @@ enum LightAEDTuning {
     }
 }
 
+// Antigravity S4 fixed at build 294's maximum. WebKit's canvas shadowOffsetY
+// is measured in backing pixels on the 2x reference display. fillText's rim
+// offset, on the other hand, is already in logical points.
+enum SummerNoon {
+    static let strength = 1.0
+    static let entryEnd = 0.56
+    // The app downsamples cached 4x coverage. Calibrate the mask centres,
+    // never the text baselines, against the two native WebKit foot profiles.
+    static func drop(compact: Bool) -> CGFloat {
+        let offset = (compact ? 1.55 : 2.95) * (0.62 + 0.38 * strength) / 2
+        return offset + (compact ? -0.125 : 0.25)
+    }
+    static func lift(compact: Bool) -> CGFloat {
+        (compact ? 0.62 : 1.18) + 0.125
+    }
+    static func shadowAlpha(compact: Bool, existing: Double) -> Double {
+        let target = (compact ? 0.34 : 0.32) * strength
+        // More of the ordinary shadow falls inside the shorter compact
+        // footprint. Preserve an independent projection at high slider values.
+        let overlap = min(target * 0.70, existing * (compact ? 1.10 : 0.35))
+        return (target - overlap) / (1 - overlap)
+    }
+    static func rimAlpha(compact: Bool) -> Double {
+        (compact ? 0.68 : 0.74) * strength
+    }
+    static func tail(compact: Bool) -> CGFloat { compact ? 56 : 118 }
+
+    // Signed distance behind the sung edge at the reference font size.
+    static func rimWeight(behind d: CGFloat, compact: Bool) -> Double {
+        let peak: CGFloat = compact ? 6 : 12
+        let length = tail(compact: compact), mid = 0.42 * length
+        guard d > -1.5, d < length else { return 0 }
+        if d < peak { return (d + 1.5) / (peak + 1.5) }
+        if d < mid { return 1 - 0.48 * (d - peak) / (mid - peak) }
+        return 0.52 * (length - d) / (length - mid)
+    }
+}
+
 struct LightCrystalPrismPalette: Sendable {
     typealias RGB = SIMD3<Double>
 

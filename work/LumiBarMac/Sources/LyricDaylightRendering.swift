@@ -1,18 +1,16 @@
 import CoreGraphics
 import Foundation
 
-// One-dimensional coverage in baseline coordinates. Vertical ramps start at
-// the top of a Quartz image. A hard clip is only used beyond an already-zero edge.
-private func ramp(_ context: CGContext, _ rect: CGRect, vertical: Bool = false,
-                  _ weight: (CGFloat) -> Double) {
+// Horizontal coverage in baseline coordinates. The light keeps its full height.
+private func ramp(_ context: CGContext, _ rect: CGRect, _ weight: (CGFloat) -> Double) {
     guard !rect.isEmpty else { context.clip(to: .zero); return }
-    let count = min(1024, max(64, Int(ceil((vertical ? rect.height : rect.width) * 3))))
+    let count = min(1024, max(64, Int(ceil(rect.width * 3))))
     let bytes: [UInt8] = (0..<count).map {
         let t = (CGFloat($0) + 0.5) / CGFloat(count)
-        let x = vertical ? rect.maxY - t * rect.height : rect.minX + t * rect.width
+        let x = rect.minX + t * rect.width
         return UInt8((min(1, max(0, weight(x))) * 255).rounded())
     }
-    if let mask = LyricInkTexture.coverageMask(bytes, width: vertical ? 1 : count, height: vertical ? count : 1) {
+    if let mask = LyricInkTexture.coverageMask(bytes, width: count, height: 1) {
         context.clip(to: rect, mask: mask)
     }
 }
@@ -278,8 +276,49 @@ extension LyricInkFrame {
         }
     }
 
+    private func summer(in context: CGContext, start: CGFloat, head: CGFloat, sign: CGFloat,
+                        neutral: Bool, existingShadow: Double, age: Double, over: Double) {
+        let scale = referenceScale
+        // The rim moves only at the reading edge. Across a real rest hold the
+        // edge in place. A line-timed lyric lights up together, with no sweep.
+        let entry = whole ? lyricSmoothStep((age - 0.06) / (SummerNoon.entryEnd - 0.06)) : 1
+        let duration = whole ? 0.58 : LightAEDTuning.postPhraseDriftDuration
+        let fade = pow(1 - min(1, max(0, over) / duration), 1.75)
+        let rim = SummerNoon.rimAlpha(compact: compact) * opacity * entry * fade
+        if rim > 0.004 {
+            context.saveGState()
+            if !whole {
+                let tail = SummerNoon.tail(compact: compact) * scale
+                ramp(context, xRange(head - sign * tail, head + sign * 1.5 * scale)) { x in
+                    SummerNoon.rimWeight(behind: (head - x) * sign / scale, compact: compact)
+                }
+            }
+            let sun = neutral ? Pigment(242, 206, 114) : Pigment(255, 206, 82)
+            let lift = SummerNoon.lift(compact: compact) * scale
+            silhouettes(in: context, plane: .sunRim, offset: CGSize(width: 0, height: lift),
+                        color: paint(sun / 255, rim))
+            context.restoreGState()
+        }
+
+        // The short, vertical shadow belongs to all the sung ink, including
+        // the last word while its warm rim disperses. Leave descenders free.
+        let alpha = SummerNoon.shadowAlpha(compact: compact, existing: existingShadow)
+        let drop = SummerNoon.drop(compact: compact) * scale
+        context.saveGState()
+        if !whole {
+            let em = line.pointSize
+            ramp(context, xRange(start - sign * em, head)) { x in
+                lyricSmoothStep((head - x) * sign / (0.105 * em))
+            }
+        }
+        silhouettes(in: context, plane: .zenithShadow, offset: CGSize(width: 0, height: -drop),
+                    color: paint(Pigment(18, 36, 68) / 255, alpha * opacity))
+        context.restoreGState()
+    }
+
     func drawDaylight(in context: CGContext, light: LyricDaylight, ink: CGColor,
-                      retiring: Bool = false, caustic: CompactPigment.Pass = .standard) {
+                      retiring: Bool = false, caustic: CompactPigment.Pass = .standard,
+                      existingShadow: Double = 0) {
         guard options.glow != nil || options.dispersion != nil, let span else { return }
         let em = line.pointSize, sign = direction
         let palette = LightCrystalPrismPalette(primary: light.primary, secondary: light.secondary, compact: compact)
@@ -320,25 +359,16 @@ extension LyricInkFrame {
             let enter = whole ? lyricSmoothStep((reading - part.start)/0.36) : 1
             let after = part.final ? lyricSmoothStep((clock-min(part.end,release))/drift) : 0
             let gain = opacity * enter * (1-after)
-            if gain > 0, (head - start) * sign > 0 {
-                if options.glow == .codex {
+            if (head - start) * sign > 0 {
+                if options.glow == .codex, gain > 0 {
                     let projected = line.projectedInk(compact: compact)
                     projected.draw(in: context, from: start, to: head, sign: sign, tint: cast,
                                    palette: palette, time: options.motion ? clock : 0, opacity: (compact ? 0.195 : 0.177) * gain)
                 }
                 if options.dispersion == .codex {
-                    context.saveGState()
-                    let rect = xRange(start, head)
-                    ramp(context, rect) { lyricSmoothStep((head - $0) * sign / (0.105 * em)) }
-                    let stop = -(compact ? 6.0 : 14.0) * referenceScale
-                    ramp(context, CGRect(x: rect.minX, y: stop, width: rect.width, height: 2 * em - stop), vertical: true) {
-                        lyricSmoothStep(($0 - stop) / (0.22 * em))
-                    }
-                    let shift = CGSize(width: (compact ? 1.05 : 1.95) * referenceScale,
-                                       height: -(compact ? 1.20 : 2.20) * referenceScale)
-                    silhouettes(in: context, plane: .offset, offset: shift,
-                                color: paint(rgb * 0.78, (compact ? 0.25 : 0.20) * gain))
-                    context.restoreGState()
+                    summer(in: context, start: start, head: head, sign: sign,
+                           neutral: palette.isNeutral, existingShadow: existingShadow,
+                           age: reading - part.start, over: part.final ? clock - min(part.end, release) : 0)
                 }
             }
         }
