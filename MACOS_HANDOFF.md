@@ -1,8 +1,8 @@
 # Barbarbar(Universal Serial Bars) · Mac 安装指南
 
-**[下载 Mac 通用安装包（Universal DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.292/Barbarbar-0.2.4-292-macOS-Universal.dmg)** · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.4-preview.292) · [SHA-256 校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.292/Barbarbar-0.2.4-292-macOS-Universal.dmg.sha256)
+**[下载 Mac 通用安装包（Universal DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.296/Barbarbar-0.2.4-296-macOS-Universal.dmg)** · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.4-preview.296) · [SHA-256 校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.296/Barbarbar-0.2.4-296-macOS-Universal.dmg.sha256)
 
-0.2.4 · Build 292 适用于 macOS 26.0 及以上版本。一个安装包同时支持 Apple 芯片（arm64）和 Intel（x86_64）。安装后的应用名为 **Barbarbar**。尚未在 Intel Mac 或运行 macOS 26 的实体设备上验证。
+0.2.4 · Build 296 适用于 macOS 26.0 及以上版本。一个安装包同时支持 Apple 芯片（arm64）和 Intel（x86_64）。安装后的应用名为 **Barbarbar**。尚未在 Intel Mac 或运行 macOS 26 的实体设备上验证。
 
 ## 安装与升级
 
@@ -10,10 +10,10 @@ LumiBar 已更名为 **Barbarbar**，设置和歌词库沿用原来的存储位�
 
 1. 右键点击旧版的天气或音乐胶囊，选择退出。首次安装可以跳过这一步。
 2. 如果「应用程序」里还有 `LumiBar.app`，先把它移出并保留备份。两个版本的文件名不同，拖入新应用时系统不会自动替换旧名。无需删除设置或歌词库。
-3. 打开下载的 `Barbarbar-0.2.4-292-macOS-Universal.dmg`，把 **Barbarbar** 拖到「应用程序」。升级 Barbarbar 时选择替换。推出磁盘映像，再从「应用程序」启动。
+3. 打开下载的 `Barbarbar-0.2.4-296-macOS-Universal.dmg`，把 **Barbarbar** 拖到「应用程序」。升级 Barbarbar 时选择替换。推出磁盘映像，再从「应用程序」启动。
 4. 升级后如果登录时启动了旧版，请在「系统设置 → 通用 → 登录项与扩展」检查是否还列着旧的 LumiBar，保留新版 Barbarbar。
 
-用过 **265 独立测试版** 的用户请先退出 `Barbarbar Universal.app`。它和主线应用可以同时存在。打开「应用程序」里的 `Barbarbar.app`，在「设置 → 关于」确认版本为 **0.2.4（292）**。
+用过 **265 独立测试版** 的用户请先退出 `Barbarbar Universal.app`。它和主线应用可以同时存在。打开「应用程序」里的 `Barbarbar.app`，在「设置 → 关于」确认版本为 **0.2.4（296）**。
 
 此预发布版使用临时签名，未经 Apple 公证。首次启动可能受系统拦截，更新后也可能需要重新授权。遇到拦截请保留系统安全设置，并在 [Issues](https://github.com/mgqlfc/Barbarbar/issues) 附上系统版本与提示内容。
 
@@ -77,15 +77,17 @@ Barbarbar 启动时默认不弹窗。右键点击菜单栏里的天气或音乐�
 
 | 效果 | 浅色配置 | 深色配置 |
 | --- | --- | --- |
-| 光学炫光 | 落光柔影、颜料入水 | 月晕柔光、夜航白光 |
-| 边缘色散 | 错位字影、背光棱镜 | 棱镜色散、流萤色散 |
-| 逐字轻抬 | 水波轻漾、紧致柔连 | 水波轻漾、紧致柔连 |
+| 光学炫光 | 无人泳池、波子汽水 | 热夜梦、末班车 |
+| 边缘色散 | 夏至正午、镭射CD | 星彩、流萤 |
+| 逐字轻抬 | 潮汐、失重 | 潮汐、失重 |
 
-- **颜料入水** 随歌声把专辑主色晕进背景流光。按 ⌘F 搜索原名「焦散光带」也能找到它。
-- **落光柔影** 在已唱文字下沿投下轻透的水底光纹，保留字色和行距。
-- **流萤色散** 在深色歌词正在点亮的笔画里显出冷暖彩光。
-- **镜头拉焦** 用于收起状态，待唱字轻微虚化，唱到时变清晰。可选高档、低档或关闭。
-- **歌词虚化** 用于展开状态。跟唱时正唱句清晰，手动翻看时视野中央清晰，上下逐渐虚化。可选高档、低档或关闭。
+- **浅色**　「无人泳池」让流动的水纹贴着字底交织。「波子汽水」让专辑主色随歌声晕进背景。「夏至正午」在字脚投下微凉的短影，笔画上沿透出暖光，收起和展开都固定为 100% 强度。「镭射CD」让两束彩光从已唱笔画背后透出来。
+- **深色**　「热夜梦」的辉光从一个字平缓过渡到下一个字。「末班车」在柔白光晕里带出一线横向微光。「星彩」的细彩边跟着点亮的笔画移动。「流萤」把冷暖彩光留在笔画内。
+- **逐字轻抬**　「潮汐」让前一个字缓缓落下，后一个字提前抬起。「失重」让相邻的字一起轻抬，略微倾斜。
+- **收起时用「显影」**　待唱字稍微虚化，唱到时变清晰。可选高档、低档或关闭。
+- **展开时用「朦胧」**　跟唱时正唱句清晰，手动翻看时视野中央清晰，上下逐渐虚化。可选高档、低档或关闭。
+
+升级后保留原有选择。在设置里按 ⌘F，输入「落光柔影」「颜料入水」「错位字影」「镜头拉焦」等旧名也能找到对应选项。悬停在选项上可查看效果说明。
 
 有逐字时间的歌词会随进度点亮。只有逐句时间时，当前行整句出现，文字原位显示。译文不加逐字光效。
 
