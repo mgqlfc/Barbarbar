@@ -516,7 +516,7 @@ private struct CompactLyricGlowClock {
         return current.phase
     }
 
-    private func sample(at uptime: TimeInterval) -> (phase: TimeInterval, speed: Double) {
+    fileprivate func sample(at uptime: TimeInterval) -> (phase: TimeInterval, speed: Double) {
         let elapsed = max(0, uptime - anchorUptime)
         guard initialSpeed != targetSpeed else { return (anchorPhase + elapsed * targetSpeed, targetSpeed) }
         let duration = Self.rampDuration
@@ -887,6 +887,17 @@ final class MusicModel {
             return standalonePreviewHalo.centers(for: profile, at: phase, height: height)
         }
         return compactHalo.centers(for: profile, at: phase, height: height)
+    }
+
+    // Take a value snapshot after compactHaloCenters resolves the current cover.
+    // The display link can evaluate it without changing the model or polling a player.
+    func pigmentMotion(height: CGFloat, preview: Bool = false) -> (TimeInterval) -> LyricHalo.Flow {
+        let clock = preview ? previewGlowClock : compactGlowClock
+        let path = preview ? standalonePreviewHalo : compactHalo
+        return { uptime in
+            let sample = clock.sample(at: uptime)
+            return path.flow(at: sample.phase, speed: sample.speed, height: height)
+        }
     }
 
     func previewLyricGlowPhase(animated: Bool, speed: Double) -> TimeInterval? {

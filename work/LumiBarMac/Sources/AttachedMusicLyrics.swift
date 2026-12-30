@@ -275,7 +275,18 @@ struct AttachedLyricsStyle {
     @MainActor
     init(music: MusicModel, appearance: AppearanceModel, dark: Bool) {
         options = music.notchLyrics.styled(dark: dark)
-        daylight = LyricDaylight(music: music, dark: dark)
+        var light = LyricDaylight(music: music, dark: dark)
+        if !dark, options.usesWordGlow, options.wordGlowStyle == .antigravity {
+            let settings = music.lyricLighting.styled(dark: false)
+            let moving = settings.tint && settings.animates && appearance.animation
+                && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            let rate = moving ? settings.speed / max(music.track?.playbackRate ?? 1, 0.1) : 0
+            let phase = moving ? music.expandedLyricGlowTime(dark: false) : 0
+            let position = music.track?.presentationPosition(at: .now) ?? 0
+            light?.mist = LyricMist(phaseAtZero: phase - position * rate, rate: rate,
+                                    saturation: settings.saturation)
+        }
+        daylight = light
         let neutral: CGFloat = dark ? 1 : 0.03
         hdr = dark && options.usesHDRLyricHighlights
         let ink = NSColor(srgbRed: neutral, green: neutral, blue: neutral, alpha: 1)
@@ -353,8 +364,12 @@ struct LyricTypography: Equatable {
 
 struct ExpandedLyricFocus: Sendable {
     static let contentSpace = "lyrics-content"
+    static let viewportSpace = "lyrics-viewport"
+    static let rowsSpace = "lyrics-rows"
     let centerY: CGFloat?
     let animated: Bool
+    var browsing = false
+    var gap: CGFloat = 0
 
     // Medium at 26 pt. These samples are 76 points apart in the reference
     // layout. Keep that distance fixed when translations or wrapping change.
@@ -362,7 +377,21 @@ struct ExpandedLyricFocus: Sendable {
 
     func radius(at y: CGFloat?, fontSize: CGFloat) -> CGFloat {
         guard let centerY, let y, centerY.isFinite, y.isFinite else { return 0 }
-        let position = min(abs(y - centerY) / 76, CGFloat(Self.samples.count - 1))
+        return Self.radius(distance: abs(y - centerY), fontSize: fontSize)
+    }
+
+    // During manual browsing the viewport moves over a stationary stack.
+    // Keep the complete original + translation clear while it straddles the
+    // middle. The adjacent row is already back on the usual blur curve.
+    static func readingRadius(center: CGFloat, height: CGFloat, gap: CGFloat, fontSize: CGFloat) -> CGFloat {
+        let half = max(1, (height + gap) / 2)
+        let distance = abs(center - height / 2)
+        let gain = lyricSmoothStep((distance - half) / half)
+        return gain * radius(distance: distance, fontSize: fontSize)
+    }
+
+    private static func radius(distance: CGFloat, fontSize: CGFloat) -> CGFloat {
+        let position = min(distance / 76, CGFloat(Self.samples.count - 1))
         let lower = min(Int(position), Self.samples.count - 2)
         let base = Self.samples[lower]
         let radius = base + (Self.samples[lower + 1] - base) * (position - CGFloat(lower))
@@ -415,6 +444,8 @@ struct AttachedLyricRow: View {
             return timed ? now < original.effectEnd : lighting.animatesLine(at: now - lightStart)
         }()
 
+        let browsingScale = lyricFocus.browsing ? style.options.distanceBlurScale : 0
+        let typeSize = style.font.pointSize, gap = lyricFocus.gap
         // Keep the Canvas and its layout alive when the singing row changes.
         return TimelineView(.animation(paused: !moving)) { tick in
             let playhead = samplesPosition ? track.lyricPosition(at: moving ? tick.date : .now,
@@ -440,8 +471,19 @@ struct AttachedLyricRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Both inks share the center of the laid-out group. Scrolling the clip
-        // moves neither center in content coordinates.
+        // Reading follows the clip directly, without relaying every wheel
+        // delta through the playback timeline or animating an old radius.
+        .visualEffect { display, proxy in
+            let center = browsingScale > 0 ? proxy.bounds(of: .named(ExpandedLyricFocus.viewportSpace))?.midY : nil
+            let rows = center == nil ? nil : proxy.bounds(of: .named(ExpandedLyricFocus.rowsSpace))
+            let radius = center.map { y in
+                let focus = min(rows?.maxY ?? y, max(rows?.minY ?? y, y))
+                return ExpandedLyricFocus.readingRadius(center: focus, height: proxy.size.height,
+                                                        gap: gap, fontSize: typeSize)
+            } ?? 0
+            return display.blur(radius: radius * browsingScale)
+        }
+        // Automatic follow uses a stable position in content coordinates.
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.frame(in: .named(ExpandedLyricFocus.contentSpace)).midY
         } action: { centerY = $0 }
@@ -462,7 +504,7 @@ struct AttachedLyricRow: View {
     private func row(_ drawing: AttachedLyricDrawing, color: NSColor, unsung: NSColor? = nil,
                      focus: Double? = nil, fullLineHighlight: Bool = false,
                      highlightOpacity: Double = 1, cue: LyricLightCue? = nil) -> some View {
-        let radius = active ? 0
+        let radius = active || lyricFocus.browsing ? 0
             : lyricFocus.radius(at: centerY, fontSize: style.font.pointSize) * style.options.distanceBlurScale
         var effects = (fullLineHighlight || focus != nil || cue != nil)
             ? LyricInkOptions(style.options, motion: lyricFocus.animated, playing: track.playing && !frozen,
@@ -471,7 +513,7 @@ struct AttachedLyricRow: View {
         let transition = Animation.timingCurve(1.0 / 3, 0, 2.0 / 3, 1, duration: active ? 0.15 : 0.68)
         return LyricInkCanvas(drawing: drawing, color: color, unsung: unsung, position: focus,
                               shadow: style.shadow, highlightOpacity: highlightOpacity, effects: effects)
-        .animation(lyricFocus.animated ? transition : nil) { canvas in
+        .animation(lyricFocus.animated && !lyricFocus.browsing ? transition : nil) { canvas in
             canvas.blur(radius: radius)
         }
         .overlay {

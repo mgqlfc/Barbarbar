@@ -1535,7 +1535,8 @@ struct SettingsView: View {
                                style: effects.wordGlowStyle, caption: LyricInkNames.glow.label(in: editingMode),
                                tooltip: { [day = !editingMode.dark] style in
                                    if day {
-                                       return style == .codex ? "已唱文字下方浮起一层柔和的投影" : "专辑色光带沿字背滑过，句尾轻轻散开"
+                                       if style == .codex { return "光透过水面，在已唱文字下方汇成流动的柔影" }
+                                       return "专辑主色随歌词向前晕开，与背景流光交融"
                                    }
                                    return style == .codex ? "逐字辉光从前一个字平缓过渡到下一个字" : "柔白辉光带一线横向微光"
                                })
@@ -1553,7 +1554,7 @@ struct SettingsView: View {
                 LyricEffectSetting(title: "歌词虚化", enabled: profile.usesDistanceBlur,
                                    style: profile.distanceBlurLevel, selectionLabel: "强度")
                     .modifier(settingAnchor("lyrics.distanceBlur"))
-                    .help("离正唱句越远的歌词越模糊。")
+                    .help("跟唱时正唱句清晰，手动翻看时中间的歌词清晰，上下逐渐虚化。")
             } else {
                 LyricEffectSetting(title: "镜头拉焦", enabled: effects.usesFocusPull,
                                    style: effects.focusPullLevel, selectionLabel: "强度")
@@ -1806,8 +1807,8 @@ private struct LyricInkNames {
     static let lift = Self(day: ("水波轻漾", "紧致柔连"), night: ("水波轻漾", "紧致柔连"))
     static let dispersion = Self(day: ("错位字影", "背光棱镜"), night: ("棱镜色散", "流萤色散"),
                                  dayAlias: "水晶焦散 宝石棱镜", nightAlias: "笔画内色散")
-    static let glow = Self(day: ("落光柔影", "焦散光带"), night: ("月晕柔光", "夜航白光"),
-                           dayAlias: "孔雀墨光 釉面微光 水墨炫光", nightAlias: "逐字辉光")
+    static let glow = Self(day: ("落光柔影", "颜料入水"), night: ("月晕柔光", "夜航白光"),
+                           dayAlias: "孔雀墨光 釉面微光 水墨炫光 焦散光带", nightAlias: "逐字辉光")
 
     var aliases: String {
         [day.codex, day.antigravity, dayAlias, night.codex, night.antigravity, nightAlias, "Codex Antigravity"].joined(separator: " ")

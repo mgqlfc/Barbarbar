@@ -157,8 +157,21 @@ struct LyricHalo {
         return sample(path, at: time, height: height)
     }
 
+    // Sample the existing path without advancing a handoff or re-reading artwork.
+    // Velocity is per second, independent of model refreshes and lyric timestamps.
+    struct Flow {
+        let centers, velocity: Centers
+    }
+
+    func flow(at phase: Double, speed: Double, height: Double) -> Flow {
+        guard let path else { return Flow(centers: Self.stationary, velocity: .zero) }
+        let centers = sample(path, at: phase, height: height)
+        let ahead = sample(path, at: phase + speed / 120, height: height)
+        return Flow(centers: centers, velocity: (ahead - centers) * 120)
+    }
+
     private func sample(_ path: Path, at time: Double, height: Double) -> Centers {
-        guard let handoff else { return path.sample(at: time, height: height) }
+        guard let handoff, time - path.start < handoff.duration else { return path.sample(at: time, height: height) }
         let q = min(1, max(0, (time - path.start) / handoff.duration))
         let points = handoff.sample(q)
         guard height != handoff.height else { return points }

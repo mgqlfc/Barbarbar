@@ -41,7 +41,7 @@ struct LyricTextEffectConfig: Sendable {
     /// Setting 2: Stroke-locked chromatic dispersion at the sung/unsung boundary.
     struct EdgeDispersionConfig: Sendable {
         let enabled: Bool
-        /// Normalized strength (0.48 = quiet glint).
+        /// Peak in-stroke colour strength before compact and line attenuation.
         let strength: Double
         /// Base chromatic RGB split distance in points at 26 pt expanded size.
         let baseSplitPoints: Double
@@ -56,7 +56,7 @@ struct LyricTextEffectConfig: Sendable {
 
         static let quietGlint = Self(
             enabled: true,
-            strength: 0.48,
+            strength: 0.88,
             baseSplitPoints: 1.6,
             bandHalfWidth: 28.7,
             lineFallbackStrength: 0.35

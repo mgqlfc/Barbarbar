@@ -236,8 +236,50 @@ extension LyricInkFrame {
         }
     }
 
+    // Use the same 13 pt water grid as the compact view. Backing coordinates
+    // stay fixed for the life of a fragment, even as the head changes width.
+    private func water(in context: CGContext, light: LyricDaylight, span: ClosedRange<CGFloat>,
+                       center: CGPoint, radius: CGFloat, intensity: Double, time: Double,
+                       start: Double, ribbon: (CGContext) -> Void) -> Bool {
+        let unit = line.pointSize / 13
+        guard unit > 0 else { return false }
+        let margin = LightAEDTuning.recommendedHorizontalOutset(pointSize: line.pointSize, compact: false)
+        let left = floor((span.lowerBound - margin) / unit)
+        let width = ceil((span.upperBound + margin) / unit) - left
+        let size = CGSize(width: width, height: 44)
+        guard width > 0, width <= 2048 else { return false }
+        return line.withExpandedPigment(size: size, phrase: start) { layer in
+            // Project the two album motions onto this row without painting
+            // a second copy of the background, which lives behind the Canvas.
+            let speed = options.motion ? (light.mist?.rate ?? 1) : 0
+            let phase = (light.mist?.phaseAtZero ?? 0) + time * speed
+            let content = max(1, (span.upperBound - span.lowerBound) / unit)
+            let x0 = span.lowerBound / unit - left
+            func centers(_ t: Double) -> LyricHalo.Centers {
+                let v = LyricMist.centers(at: t)
+                return SIMD4((x0 + v.x * content) / width, (1 - v.y) * size.height,
+                             (x0 + v.z * content) / width, (1 - v.w) * size.height)
+            }
+            let now = centers(phase)
+            layer.begin(halo: now, dye: light.pigment, velocity: (centers(phase + speed / 120) - now) * 120)
+            let paper = layer.paper
+            paper.saveGState()
+            paper.translateBy(x: -left, y: 18)
+            paper.scaleBy(x: 1 / unit, y: 1 / unit)
+            layer.deposit(in: paper, center: center, radius: radius, intensity: intensity,
+                          time: time, cue: options.cue?.start, start: start, line: line,
+                          visibility: 1, ribbon: ribbon, protectInk: nil)
+            paper.restoreGState()
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.scaleBy(x: unit, y: unit)
+            context.translateBy(x: left, y: -18)
+            return layer.present(in: context)
+        }
+    }
+
     func drawDaylight(in context: CGContext, light: LyricDaylight, ink: CGColor,
-                      retiring: Bool = false) {
+                      retiring: Bool = false, caustic: CompactPigment.Pass = .standard) {
         guard options.glow != nil || options.dispersion != nil, let span else { return }
         let em = line.pointSize, sign = direction
         let palette = LightCrystalPrismPalette(primary: light.primary, secondary: light.secondary, compact: compact)
@@ -253,14 +295,15 @@ extension LyricInkFrame {
         let current = parts.last { $0.start <= reading }
         let cast = light.projection(ink: rgb, compact: compact, neutral: palette.isNeutral)
         let drift = LightAEDTuning.postPhraseDriftDuration
+        let inkPass = !caustic.collecting
         // A whole-line cue can use translucent ink. Punch out its native
         // silhouette so no backlight shows through the face of the letters.
-        if whole {
+        if whole && inkPass {
             context.saveGState()
             context.beginTransparencyLayer(auxiliaryInfo: nil)
         }
         defer {
-            if whole {
+            if whole && inkPass {
                 context.setBlendMode(.destinationOut)
                 context.setFillColor(gray: 0, alpha: 1)
                 text(in: context)
@@ -271,7 +314,7 @@ extension LyricInkFrame {
 
         // Both projections accumulate in one continuous, stable footprint.
         // A rest holds the existing shadow and never opens a seam inside it.
-        if !retiring, opacity > 0, let part = current {
+        if inkPass, !retiring, opacity > 0, let part = current {
             let head = whole ? last : part.front(reading)
             let start = parts.first?.origin ?? first
             let enter = whole ? lyricSmoothStep((reading - part.start)/0.36) : 1
@@ -281,7 +324,7 @@ extension LyricInkFrame {
                 if options.glow == .codex {
                     let projected = line.projectedInk(compact: compact)
                     projected.draw(in: context, from: start, to: head, sign: sign, tint: cast,
-                                   opacity: (compact ? 0.195 : 0.177) * gain)
+                                   palette: palette, time: options.motion ? clock : 0, opacity: (compact ? 0.195 : 0.177) * gain)
                 }
                 if options.dispersion == .codex {
                     context.saveGState()
@@ -320,7 +363,7 @@ extension LyricInkFrame {
             let sweep = cue == nil ? 0.5 : lyricSmoothStep((age-0.06)/max(0.01,elapsed-0.08))
             let ribbon = whole ? first + (last-first)*sweep : part.ribbonFront(reading)
             let motion = whole ? (x: ribbon, speed: 0.0) : part.smoothFront(reading)
-            if options.glow == .antigravity, entry * fade > 0.008 {
+            if options.glow == .antigravity, caustic.drawsRibbon, entry * fade > 0.008 {
                 let travel = part.final ? easeOut(tail) : 0
                 let shift = ((compact ? 17.0 : 34.0) * travel) * scale
                 let center: CGFloat
@@ -342,14 +385,26 @@ extension LyricInkFrame {
                 // than from the beginning of the first text run.
                 let phaseX = compact ? 101 + (center - (first + last)/2)/scale : 28 + center/scale
                 let strength = compact ? LightAEDTuning.compactCausticStrength : LightAEDTuning.expandedCausticStrength
-                CausticRibbonDrawer.draw(in: context, center: CGPoint(x: center, y: em * 0.34),
-                                         radiusX: radiusX, radiusY: radiusY, palette: palette,
-                                         intensity: strength * entry * fade,
-                                         compact: compact, scale: scale, clockSeconds: cue?.time ?? reading,
-                                         phaseX: phaseX, lineMode: whole)
+                let point = CGPoint(x: center, y: em * 0.34)
+                let intensity = strength * entry * fade
+                func ribbon(in target: CGContext) {
+                    CausticRibbonDrawer.draw(in: target, center: point, radiusX: radiusX, radiusY: radiusY,
+                                             palette: palette, intensity: intensity, compact: compact, scale: scale,
+                                             clockSeconds: cue?.time ?? reading, phaseX: phaseX, lineMode: whole)
+                }
+                if case let .background(pigment, visibility) = caustic {
+                    pigment.deposit(in: context, center: point, radius: radiusX, intensity: intensity,
+                                    time: clock, cue: options.cue?.start, start: part.start,
+                                    line: line, visibility: visibility, ribbon: ribbon,
+                                    protectInk: whole ? { text(in: $0) } : nil)
+                } else if compact || !water(in: context, light: light, span: span, center: point,
+                                             radius: radiusX, intensity: intensity, time: clock,
+                                             start: part.start, ribbon: ribbon) {
+                    ribbon(in: context)
+                }
             }
             let drawsPrism = sustain ? holdsInk : entry * fade > 0.008
-            if options.dispersion == .antigravity, drawsPrism {
+            if inkPass, options.dispersion == .antigravity, drawsPrism {
                 // Only a change of focus releases ink already reached. A rest
                 // within this line just settles the moving crest into the field.
                 let exposure: Double

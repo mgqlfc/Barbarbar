@@ -8,6 +8,7 @@ struct LyricDaylight: Equatable, Sendable {
     private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
     let primary: RGB
     let secondary: RGB
+    var mist: LyricMist?
 
     static func rgb(_ color: CGColor) -> RGB? {
         guard let c = color.converted(to: space, intent: .relativeColorimetric, options: nil)?.components,
@@ -20,12 +21,35 @@ struct LyricDaylight: Equatable, Sendable {
         self.secondary = secondary.flatMap(Self.rgb) ?? primary
     }
 
+    // Same hue and saturation boost as CoverPalette.vividColor.
+    private var vivid: RGB {
+        let hi = primary.max(), delta = hi - primary.min()
+        return hi - (hi - primary) * min(1.33, hi / max(delta, 0.0001))
+    }
+
+    var pigment: RGB {
+        let color = vivid
+        let gray = color.x * 0.2126 + color.y * 0.7152 + color.z * 0.0722
+        return gray + (color - gray) * (mist?.saturation ?? 1)
+    }
+
     func projection(ink: RGB, compact: Bool, neutral: Bool) -> RGB {
         if neutral { return RGB(repeating: 82.0 / 255) }
-        let hi = primary.max(), delta = hi - primary.min()
-        let vivid = hi - (hi - primary) * min(1.33, hi / max(delta, 0.0001))
         let base = compact ? ink : RGB(repeating: 98.0 / 255)
         return base + (vivid - base) * (compact ? 0.48 : 0.255)
+    }
+}
+
+/// Unit coordinates of the two existing mist layers in the expanded window.
+/// The lyric playhead advances a snapshot of their clock, also on pause/seek.
+struct LyricMist: Equatable, Sendable {
+    let phaseAtZero, rate, saturation: Double
+
+    static func centers(at time: Double) -> SIMD4<Double> {
+        let broad = time * 2 * .pi / 12
+        let slow = time * 2 * .pi / 17
+        return SIMD4(0.22 + sin(broad) * 0.29, 0.73 + cos(slow) * 0.06,
+                     0.74 + sin(slow) * 0.23, 0.88 + sin(broad) * 0.05)
     }
 }
 
@@ -194,6 +218,31 @@ final class LyricInkLine {
     private var cached: (slices: [LyricWordSlice], groups: [Group])?
     private var phrases: [LyricLightSpan] = []
     private var projection: LyricProjection?
+
+    // A long song may keep hundreds of shaped lines alive. Bound the fluid
+    // storage independently. Each live phrase owns its own history, including
+    // a previous phrase still fading under the new one.
+    private final class Pigments: @unchecked Sendable {
+        let layers = NSCache<NSObject, CompactPigment>()
+        init() {
+            layers.countLimit = 4
+            layers.totalCostLimit = 16 * 1024 * 1024
+        }
+    }
+    private static let pigments = Pigments()
+    private var pigmentKeys: [Double: NSObject] = [:]
+
+    func withExpandedPigment(size: CGSize, phrase: Double, draw: (CompactPigment) -> Bool) -> Bool {
+        lock.withLock {
+            let key = pigmentKeys[phrase] ?? NSObject()
+            pigmentKeys[phrase] = key
+            let cache = Self.pigments.layers
+            if let layer = cache.object(forKey: key), layer.size == size { return draw(layer) }
+            guard let layer = CompactPigment(size: size, expanded: true) else { return false }
+            cache.setObject(layer, forKey: key, cost: layer.paper.width * layer.paper.height * 52)
+            return draw(layer)
+        }
+    }
 
     func projectedInk(compact: Bool) -> LyricProjection {
         lock.withLock {
@@ -366,6 +415,7 @@ final class LyricInkLine {
         }
         physics = metrics.isEmpty ? nil : LyricWavePhysics(metrics: metrics)
         previousTime = nil
+        pigmentKeys.removeAll(keepingCapacity: true)
         phrases = LyricLightSpan.split(slices)
         cached = (slices, groups)
         return groups
@@ -613,7 +663,7 @@ extension LyricInkFrame {
     static func paint(in context: CGContext, line: CTLine?, frame: Self?, base: CGColor?, ink: CGColor,
                       clips: [CGRect]?, shadow: CGFloat = 0, compact: Bool = false, dots: [CGRect] = [],
                       textViewport: CGRect? = nil, lightCeiling: CGFloat? = nil,
-                      focusAllowed: Bool = true) {
+                      focusAllowed: Bool = true, caustic: CompactPigment.Pass = .standard) {
         context.saveGState()
         defer { context.restoreGState() }
         context.textMatrix = .identity
@@ -631,12 +681,13 @@ extension LyricInkFrame {
             context.saveGState()
             if let lightCeiling { clipLight(in: context, ceiling: lightCeiling) }
             if let light = frame.options.daylight {
-                frame.drawDaylight(in: context, light: light, ink: ink)
+                frame.drawDaylight(in: context, light: light, ink: ink, caustic: caustic)
             } else {
                 frame.glow(in: context, color: ink)
             }
             context.restoreGState()
         }
+        if caustic.collecting { return }
         if let textViewport { context.clip(to: textViewport) }
         if let base {
             context.saveGState()

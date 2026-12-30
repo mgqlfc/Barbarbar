@@ -403,13 +403,12 @@ struct MusicView: View {
     }
 
     private func lyricMist(size: CGSize, colors: [Color], strength: Double, time: TimeInterval) -> some View {
-        let broad = time * 2 * .pi / 12
-        let slow = time * 2 * .pi / 17
+        let centers = LyricMist.centers(at: time)
         return ZStack {
             mistLayer(colors[0], opacity: strength * 0.37, size: size,
-                      center: UnitPoint(x: 0.22 + sin(broad) * 0.29, y: 0.73 + cos(slow) * 0.06), angle: -12)
+                      center: UnitPoint(x: centers.x, y: centers.y), angle: -12)
             mistLayer(colors[1], opacity: strength * 0.31, size: size,
-                      center: UnitPoint(x: 0.74 + sin(slow) * 0.23, y: 0.88 + sin(broad) * 0.05), angle: 9)
+                      center: UnitPoint(x: centers.z, y: centers.w), angle: 9)
         }
     }
 
@@ -649,6 +648,11 @@ private struct LyricsPane: View {
     let attachedStyle: AttachedLyricsStyle?
     @ViewState private var focusedFrame: CGRect?
     @ViewState private var attachedFocusY: CGFloat?
+    @ViewState private var reading = Reading.follow
+
+    private enum Reading {
+        case follow, scrolling, resting
+    }
     @ViewState private var followScroll = FollowScroll()
     @ViewState private var cueCache = LyricCueIndex.Cache()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -684,7 +688,7 @@ private struct LyricsPane: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let name = "lyrics-viewport"
+            let name = ExpandedLyricFocus.viewportSpace
             let lightMargin = attachedStyle.map { style in
                 LyricInkTexture.lightOutset(size: style.font.pointSize,
                                             style: style.options.usesWordGlow ? style.options.wordGlowStyle : nil,
@@ -769,6 +773,7 @@ private struct LyricsPane: View {
                                     .id(RowID.lyric(index))
                             }
                         }
+                        .coordinateSpace(name: ExpandedLyricFocus.rowsSpace)
                         // Use the natural scroll limit at the start of the song.
                         // Once there are earlier lines, follow the usual singing position.
                         .padding(.top, (flatHeader ? min(12, gap) : min(scrollFocusTop, originalHeight * 0.54)) + fadeExtension)
@@ -780,6 +785,26 @@ private struct LyricsPane: View {
                     }
                     .coordinateSpace(name: name)
                     .scrollClipDisabled(lightMargin > 0)
+                    .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, _ in
+                        // Discrete mouse wheels and some scroll bars can move
+                        // the AppKit clip without an interacting SwiftUI phase.
+                        if attachedStyle != nil, reading == .follow, followScroll.isDisplaced {
+                            reading = .resting
+                        }
+                    }
+                    .onScrollPhaseChange { _, phase in
+                        guard attachedStyle != nil else { return }
+                        switch phase {
+                        case .interacting, .decelerating:
+                            followScroll.interrupt()
+                            reading = .scrolling
+                        case .idle where reading == .scrolling:
+                            // Preserve the reading position after the gesture.
+                            // The next automatic follow restores the normal lens.
+                            reading = .resting
+                        default: break
+                        }
+                    }
                     .scrollIndicators(.never, axes: .vertical)
                     .onChange(of: focus, initial: true) { old, new in
                         guard attachedStyle == nil else { return }
@@ -803,7 +828,10 @@ private struct LyricsPane: View {
                     }
                 }
             }
-            .onDisappear { followScroll.reset() }
+            .onDisappear {
+                reading = .follow
+                followScroll.reset()
+            }
             // The top and bottom fade belongs to the viewport. Do not turn its
             // horizontal sides into hard stops at the lyric or countdown origin.
             .padding(.horizontal, lightMargin)
@@ -829,6 +857,8 @@ private struct LyricsPane: View {
     private func follow(_ layout: FollowLayout?, top: CGFloat) {
         guard let layout else { return }
         attachedFocusY = layout.frame.midY
+        guard reading != .scrolling else { return }
+        reading = .follow
         followScroll.request(layout, top: top, motion: motion)
     }
 
@@ -840,6 +870,13 @@ private struct LyricsPane: View {
         private var pending: Task<Void, Never>?
         private var link: CADisplayLink?
         private var advanceStep: ((CADisplayLink) -> Void)?
+        private var followedY: CGFloat?
+
+        var isDisplaced: Bool {
+            guard pending == nil, let followedY,
+                  let clip = content?.enclosingScrollView?.contentView else { return false }
+            return abs(clip.bounds.minY - followedY) > 1
+        }
 
         func connect(_ view: NSView) {
             content = view
@@ -868,14 +905,17 @@ private struct LyricsPane: View {
             scroll.layoutSubtreeIfNeeded()
             let clip = scroll.contentView
             let from = clip.bounds.origin
+            followedY = from.y
             let bounds = clip.convert(content.bounds, from: content)
             let rawY = clip.isFlipped ? bounds.minY + offset : bounds.maxY - offset - clip.bounds.height
             let target = clip.constrainBoundsRect(NSRect(origin: NSPoint(x: from.x, y: rawY),
                                                          size: clip.bounds.size)).origin
             guard abs(target.y - from.y) > 0.5 else { return }
             guard animate, let screen = scroll.window?.screen else {
+                followedY = target.y
                 clip.scroll(to: target)
                 scroll.reflectScrolledClipView(clip)
+                followedY = clip.bounds.minY
                 return
             }
             let start = CACurrentMediaTime()
@@ -889,9 +929,12 @@ private struct LyricsPane: View {
                 let time = min(1, max(0, (link.targetTimestamp - start) / 0.68))
                 let fraction = time * time * (3 - 2 * time)
                 let clip = scroll.contentView
-                clip.scroll(to: NSPoint(x: from.x, y: from.y + (target.y - from.y) * fraction))
+                let y = from.y + (target.y - from.y) * fraction
+                self.followedY = y
+                clip.scroll(to: NSPoint(x: from.x, y: y))
                 scroll.reflectScrolledClipView(clip)
                 lastY = clip.bounds.minY
+                self.followedY = lastY
                 if time == 1 { self.stop() }
             }
             let link = screen.displayLink(target: self, selector: #selector(advance(_:)))
@@ -900,11 +943,16 @@ private struct LyricsPane: View {
             link.add(to: .main, forMode: .common)
         }
 
-        func reset() {
+        func interrupt() {
             pending?.cancel()
             pending = nil
-            layout = nil
             stop()
+        }
+
+        func reset() {
+            interrupt()
+            layout = nil
+            followedY = nil
         }
 
         private func stop() {
@@ -1003,7 +1051,8 @@ private struct LyricsPane: View {
         if let attachedStyle {
             AttachedLyricRow(line: line, track: track, offset: offset, calibration: calibration,
                              width: max(1, width), style: attachedStyle,
-                             lyricFocus: ExpandedLyricFocus(centerY: attachedFocusY, animated: motion),
+                             lyricFocus: ExpandedLyricFocus(centerY: attachedFocusY, animated: motion,
+                                                            browsing: reading != .follow, gap: gap),
                              active: active, releaseStart: releaseStart, frozen: frozen,
                              lightStart: lightStart, lightRelease: lightRelease)
         } else {

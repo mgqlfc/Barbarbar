@@ -142,7 +142,8 @@ enum LyricCountdownDots {
     static func draw(in context: CGContext, origin: CGPoint = .zero, scale: CGFloat = 1,
                      progress: Double, ink: CGColor, highlightOnly: Bool = false,
                      duration: Double = 3, layout: LyricInkLine? = nil, options: LyricInkOptions? = nil,
-                     compact: Bool = false, lightCeiling: CGFloat? = nil) {
+                     compact: Bool = false, lightCeiling: CGFloat? = nil,
+                     caustic: CompactPigment.Pass = .standard) {
         guard scale > 0, progress.isFinite, duration > 0, duration.isFinite else { return }
         let time = min(1, max(0, progress)) * duration
         let part = duration / 3
@@ -161,7 +162,8 @@ enum LyricCountdownDots {
         context.scaleBy(x: scale, y: scale)
         let base = highlightOnly ? nil : ink.copy(alpha: ink.alpha * 0.22) ?? ink
         LyricInkFrame.paint(in: context, line: nil, frame: layer, base: base, ink: ink, clips: clips,
-                            compact: compact, dots: dotRects, lightCeiling: lightCeiling.map { ($0 - origin.y) / scale })
+                            compact: compact, dots: dotRects, lightCeiling: lightCeiling.map { ($0 - origin.y) / scale },
+                            caustic: caustic)
         context.restoreGState()
     }
 }
