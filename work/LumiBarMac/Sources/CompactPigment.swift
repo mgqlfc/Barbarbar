@@ -197,20 +197,26 @@ final class CompactPigment {
                 }
             }
             current = sample
-            let dt = max(1.0 / 120, min(1.0 / 30, previous.map { sample.time - $0.time } ?? 1.0 / 60))
+            // Keep the time step in Double through both scalar and SIMD math.
+            let elapsed: Double = previous.map { sample.time - $0.time } ?? (1.0 / 60)
+            let dt: Double = max(1.0 / 120, min(1.0 / 30, elapsed))
             let front = sample.front, coverA = sample.a, coverB = sample.b
             let old = previous ?? sample
             // A slow model refresh can span several display frames. Never treat
             // all of that travel as a single frame's impulse on the pigment.
-            let va = velocity?.lowHalf ?? (coverA - old.a) / dt
-            let vb = velocity?.highHalf ?? (coverB - old.b) / dt
-            speed = previousSpeed + (min(94, max(0, (front.x - old.front.x) / dt)) - previousSpeed) * (1 - exp(-dt * 12))
+            let va: SIMD2<Double> = velocity?.lowHalf ?? (coverA - old.a) / dt
+            let vb: SIMD2<Double> = velocity?.highHalf ?? (coverB - old.b) / dt
+            let frontSpeed: Double = min(94, max(0, (front.x - old.front.x) / dt))
+            let response: Double = 1 - exp(-dt * 12)
+            speed = previousSpeed + (frontSpeed - previousSpeed) * response
             let power = min(1, intensity * 2), tide = (0.34 + speed * 0.012) * power
             let d = (front - coverB) / SIMD2(75, 40)
             let meeting = exp(-simd_dot(d, d))
             let phase = (front.x - coverB.x) * 0.068 + (coverA.y - front.y) * 0.05
             let mixing = sin(phase), tilt = cos(phase * 0.72)
-            let decay = exp(-dt * 2.74), fresh = 1 - exp(-dt * 4.65), damping = exp(-3.95 * dt)
+            let decay: Double = exp(-dt * 2.74)
+            let fresh: Double = 1 - exp(-dt * 4.65)
+            let damping: Double = exp(-3.95 * dt)
             let limitX = Double(columns - 1), limitY = Double(rows - 1)
             let tint = SIMD4(dye.x, dye.y, dye.z, 1) * 255
 
@@ -302,15 +308,15 @@ final class CompactPigment {
                     let k = j * columns + i, x0 = Double(i)
                     let col = horizontal[i]
                     let aa = col.a * aY, ab = col.b * bY
-                    let advection = (va * aa + vb * ab) / (0.78 + aa + ab)
+                    let advection: SIMD2<Double> = (va * aa + vb * ab) / (0.78 + aa + ab)
                     let kick = tide * col.nose * noseY, back = col.back * backY
                     let waves = col.s * c + col.c * s
                     let swirl = waves.x, curl = waves.y, wave = waves.z, roll = waves.w
                     let transfer = col.impact * impactY * power * (0.75 + 0.3 * ab)
                     let jet = (4.95 * uy + mixing * 6) * kick + back * (swirl * 21.5 - uy * 1.4)
-                    let vx = advection.x + (19 - 0.15 * uy * uy) * kick + (9 * curl - 5.3) * back
-                        + abs(jet) * (1 - turn) * 0.92 - transfer * wave * 12 + uy * roll * back * 2
-                    let vy = (advection.y + jet + transfer * (9 * roll - 4 * wave)) * turn
+                    let driftX: Double = advection.x + (19 - 0.15 * uy * uy) * kick + (9 * curl - 5.3) * back
+                    let vx: Double = driftX + abs(jet) * (1 - turn) * 0.92 - transfer * wave * 12 + uy * roll * back * 2
+                    let vy: Double = (advection.y + jet + transfer * (9 * roll - 4 * wave)) * turn
                     let sx = x0 - 2 * dt * vx, sy = y0 - 2 * dt * vy
                     let carried = at(sx, sy)
                     let diffusion = at(sx + 1.3, sy).x + at(sx - 1.3, sy).x
@@ -318,12 +324,14 @@ final class CompactPigment {
                     let residue = (0.74 * carried.x + 0.065 * diffusion) * decay
                     let lift = carried.y * damping + dt * jet * turn * 0.87
                     let eddy = back * (0.82 + meeting * 0.5)
-                    let dy = turn * (0.5 * lift + eddy * (2.32 * swirl + 0.87 * tilt) * power + 1.6 * transfer * wave)
+                    let crossflow: Double = eddy * (2.32 * swirl + 0.87 * tilt) * power
+                    let dy: Double = turn * (0.5 * lift + crossflow + 1.6 * transfer * wave)
                     let dx = 3 * kick - back * uy * curl * 0.72 + (1 - turn) * abs(jet) * 0.29
                     let warped = dx + transfer * (uy * 1.42 * roll - 6 * wave) + 1.65 * back * swirl * uy
                     let shaped = source(x0 - 2 * warped, y0 - 2 * dy)
                     let swash = 0.16 * seed[k] + 0.84 * shaped
-                    let pigment = swash * (1 + transfer * (0.32 * wave - 0.51 * roll) + 0.21 * eddy * swirl)
+                    let ripple: Double = transfer * (0.32 * wave - 0.51 * roll)
+                    let pigment: Double = swash * (1 + ripple + 0.21 * eddy * swirl)
                     let cloud = residue + fresh * pigment * (1 - residue)
                     next[k] = SIMD2(cloud, lift)
                     if cloud > 1e-8 { wake.include(i, j) }
@@ -341,16 +349,18 @@ final class CompactPigment {
                         for m in 0..<4 { result[4*k+m] = UInt8(clamping: Int(rgba[m])) }
                         continue
                     }
-                    let bendX = 14.5 * kick + 5 * lift * eddy + 1.85 * back * advection.x * power
-                        + transfer * (10 * roll + 9 * wave + 14 * (ab - aa))
-                    let bendY = (1.5 * uy + tilt * 2) * kick + 1.65 * lift - swirl * eddy * 7 * power - 8 * transfer * wave
+                    let refractedX: Double = transfer * (10 * roll + 9 * wave + 14 * (ab - aa))
+                    let bendX: Double = 14.5 * kick + 5 * lift * eddy + 1.85 * back * advection.x * power + refractedX
+                    let raisedY: Double = (1.5 * uy + tilt * 2) * kick + 1.65 * lift
+                    let bendY: Double = raisedY - swirl * eddy * 7 * power - 8 * transfer * wave
                     // Interpolate premultiplied RGBA, including the glass opacity.
                     let dst = 4 * k, base = pixel(dst)
                     let displaced = glass(x0 - 2 * bendX, y0 - 2 * bendY)
                     let mixed = base + contact * (displaced - base)
                     let painted = mixed + (tint - mixed) * (alpha * concentration)
                     let amount = visibility * (1 - Double(ink?[dst + 3] ?? 0) / 255)
-                    let rgba = (base + (painted - base) * amount).rounded(.toNearestOrAwayFromZero)
+                    let blended: SIMD4<Double> = base + (painted - base) * amount
+                    let rgba = blended.rounded(.toNearestOrAwayFromZero)
                     for m in 0..<4 { result[dst + m] = UInt8(min(255, max(0, rgba[m]))) }
                 }
             }
