@@ -1,8 +1,8 @@
 # Barbarbar for Mac
 
-**[下载 Barbarbar 296 预发布版 Universal DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.296/Barbarbar-0.2.4-296-macOS-Universal.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.4-preview.296)
+**[下载 Barbarbar 298 预发布版 Universal DMG](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.298/Barbarbar-0.2.4-298-macOS-Universal.dmg)** · [安装与使用指南](../../MACOS_HANDOFF.md) · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.4-preview.298)
 
-0.2.4 · Build 296 的通用安装包面向 macOS 26.0 及以上系统，包含 Apple 芯片（arm64）和 Intel（x86_64）版本。安装包使用临时签名，未经 Apple 公证。
+0.2.4 · Build 298 的通用安装包面向 macOS 26.0 及以上系统，包含 Apple 芯片（arm64）和 Intel（x86_64）版本。安装包使用临时签名，未经 Apple 公证。
 
 Barbarbar 的 macOS 客户端。音乐和天气在系统菜单栏用一组相邻的紧凑圆角胶囊。音乐显示小封面，右侧在播放时显示频谱，暂停时显示播放键。悬停时，胶囊下方的小卡显示曲目信息。天气显示彩色天气图标和温度。天气详情沿用原版彩色天气图标、局部柔光、逐时温度曲线和逐日温差条。天气与歌词浮窗采用 SwiftUI 的 Liquid Glass。原版图集和 Geist 从仓库内复用，中文默认跟随 macOS 系统字体。天气保留三列速览和完整预报，歌词页保留上下渐隐、封面柔光、底部频谱和播放进度。
 
@@ -30,7 +30,7 @@ bash work/LumiBarMac/package.sh
 
 ### Universal 安装包
 
-296 的[公开源码](https://github.com/mgqlfc/Barbarbar/commit/b6984f94a01867f7dcc467602fe2e0b9da230b41)和[预发布工作流](https://github.com/mgqlfc/Barbarbar/blob/bf9ebef9752baed9a0aad1085afb4a67f90b41d2/.github/workflows/macos-preview-296.yml)均已固定。[GitHub Actions](https://github.com/mgqlfc/Barbarbar/actions/runs/52755518086) 长时间排队后已取消。本次通用包由本机使用相同的公开源码构建，已从公开下载地址回下载并校验 SHA-256。主程序和媒体组件最低支持 macOS 26.0。构建通用版时先编译 media-control v0.7.6 的 arm64 和 x86_64 版本，再将安装目录设为 `LUMIBAR_MEDIA_CONTROL_ROOT`。仅含一种架构的媒体组件会被拒绝。请使用独立的输出目录。
+298 的 Universal 安装包在本机从[公开源码 115b186](https://github.com/mgqlfc/Barbarbar/commit/115b186dd63a25958fbd2ea414ca001e6d58678b)构建。[预发布安装包](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.4-preview.298)已从公开入口回下载，SHA-256 与[校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.298/Barbarbar-0.2.4-298-macOS-Universal.dmg.sha256)一致。主程序和媒体组件最低支持 macOS 26.0。构建通用版时先编译 media-control v0.7.6 的 arm64 和 x86_64 版本，再将安装目录设为 `LUMIBAR_MEDIA_CONTROL_ROOT`。仅含一种架构的媒体组件会被拒绝。请使用独立的输出目录。
 
 ```sh
 LUMIBAR_UNIVERSAL=1 LUMIBAR_SIGN_IDENTITY=- bash work/LumiBarMac/build.sh "$PWD/build-universal"

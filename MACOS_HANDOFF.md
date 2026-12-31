@@ -1,8 +1,8 @@
 # Barbarbar(Universal Serial Bars) · Mac 安装指南
 
-**[下载 Mac 通用安装包（Universal DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.296/Barbarbar-0.2.4-296-macOS-Universal.dmg)** · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.4-preview.296) · [SHA-256 校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.296/Barbarbar-0.2.4-296-macOS-Universal.dmg.sha256)
+**[下载 Mac 通用安装包（Universal DMG）](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.298/Barbarbar-0.2.4-298-macOS-Universal.dmg)** · [预发布说明](https://github.com/mgqlfc/Barbarbar/releases/tag/macos-v0.2.4-preview.298) · [SHA-256 校验文件](https://github.com/mgqlfc/Barbarbar/releases/download/macos-v0.2.4-preview.298/Barbarbar-0.2.4-298-macOS-Universal.dmg.sha256)
 
-0.2.4 · Build 296 适用于 macOS 26.0 及以上版本。一个安装包同时支持 Apple 芯片（arm64）和 Intel（x86_64）。安装后的应用名为 **Barbarbar**。尚未在 Intel Mac 或运行 macOS 26 的实体设备上验证。
+0.2.4 · Build 298 适用于 macOS 26.0 及以上版本。一个安装包同时支持 Apple 芯片（arm64）和 Intel（x86_64）。安装后的应用名为 **Barbarbar**。尚未在 Intel Mac 或运行 macOS 26 的实体设备上验证。
 
 ## 安装与升级
 
@@ -10,10 +10,10 @@ LumiBar 已更名为 **Barbarbar**，设置和歌词库沿用原来的存储位�
 
 1. 右键点击旧版的天气或音乐胶囊，选择退出。首次安装可以跳过这一步。
 2. 如果「应用程序」里还有 `LumiBar.app`，先把它移出并保留备份。两个版本的文件名不同，拖入新应用时系统不会自动替换旧名。无需删除设置或歌词库。
-3. 打开下载的 `Barbarbar-0.2.4-296-macOS-Universal.dmg`，把 **Barbarbar** 拖到「应用程序」。升级 Barbarbar 时选择替换。推出磁盘映像，再从「应用程序」启动。
+3. 打开下载的 `Barbarbar-0.2.4-298-macOS-Universal.dmg`，把 **Barbarbar** 拖到「应用程序」。升级 Barbarbar 时选择替换。推出磁盘映像，再从「应用程序」启动。
 4. 升级后如果登录时启动了旧版，请在「系统设置 → 通用 → 登录项与扩展」检查是否还列着旧的 LumiBar，保留新版 Barbarbar。
 
-用过 **265 独立测试版** 的用户请先退出 `Barbarbar Universal.app`。它和主线应用可以同时存在。打开「应用程序」里的 `Barbarbar.app`，在「设置 → 关于」确认版本为 **0.2.4（296）**。
+用过 **265 独立测试版** 的用户请先退出 `Barbarbar Universal.app`。它和主线应用可以同时存在。打开「应用程序」里的 `Barbarbar.app`，在「设置 → 关于」确认版本为 **0.2.4（298）**。
 
 此预发布版使用临时签名，未经 Apple 公证。首次启动可能受系统拦截，更新后也可能需要重新授权。遇到拦截请保留系统安全设置，并在 [Issues](https://github.com/mgqlfc/Barbarbar/issues) 附上系统版本与提示内容。
 
@@ -110,7 +110,7 @@ Barbarbar 启动时默认不弹窗。右键点击菜单栏里的天气或音乐�
 ## 开始使用
 
 - 点天气胶囊查看详情。第一次使用，搜索常看的城市或选择「定位当前位置」。
-- 点音乐胶囊的专辑封面打开播控。播放器支持时，可以暂停、恢复或切歌。
+- 点音乐胶囊的专辑封面打开播控。播放器支持时，可以暂停、恢复或切歌。播控条和曲目信息卡共用「音乐Bar → 胶囊与频谱」中的封面着色设置。
 - 播放音乐时，歌词 Bar 贴顶显示，带刘海的屏幕自动避开摄像头。无刘海时默认宽 196 pt，两行歌词在 48 pt 基础高度上额外下移 12 pt。点击左侧箭头能展开歌词和播放进度。
 
 [查看 Windows 与 Mac 的共同功能](README.md) · [从源码构建 Mac 版](https://github.com/mgqlfc/Barbarbar/blob/codex/macos-port/work/LumiBarMac/README.md#构建) · [Mac 更新记录](https://github.com/mgqlfc/Barbarbar/blob/codex/macos-port/work/LumiBarMac/CHANGELOG.md)
