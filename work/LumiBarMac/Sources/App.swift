@@ -490,6 +490,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
     private var menuBarCommandSession: Track?
     private var menuBarCommands: [SystemMedia.Command] = []
     private let musicFlyoutPanel = SurfacePanel(menuBar: true)
+    private var musicGlassFrame: NSRect { MusicFlyoutGeometry.glassFrame(in: musicFlyoutPanel.frame) }
     private var musicFlyoutHasContent: Bool { musicFlyoutPanel.contentView is MusicFlyoutHost }
     private var musicFlyoutIsPresented: Bool { musicFlyoutPanel.isPresented && musicFlyoutHasContent }
     private let musicFlyoutLayout = MusicCapsuleFlyoutLayout()
@@ -1629,10 +1630,10 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         if musicFlyoutPanel.isPresented, !capsuleContains(pointer, in: musicFrame) {
             if musicTransportTrack != nil {
                 let controls = musicFrame.flatMap { musicFlyoutFrame(anchor: $0, size: MusicTransportStrip.size) }
-                if timestamp >= musicTransportOpenedAt, !(controls ?? musicFlyoutPanel.frame).contains(pointer) {
+                if timestamp >= musicTransportOpenedAt, !(controls ?? musicGlassFrame).contains(pointer) {
                     dismissMusicTransport()
                 }
-            } else if !musicFlyoutPanel.frame.contains(pointer) {
+            } else if !musicGlassFrame.contains(pointer) {
                 dismissMusic()
             }
         }
@@ -1837,7 +1838,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
             presentMusicFlyout(anchor: anchor, frame: flyoutSeed(at: frame), key: true)
             musicFlyoutTransition += 1
             let transition = musicFlyoutTransition
-            musicGlassMotion.move(to: frame, duration: 0.17) { [weak self] in
+            musicGlassMotion.move(to: MusicFlyoutGeometry.windowFrame(around: frame), duration: 0.17) { [weak self] in
                 self?.revealMusicTransport(transition: transition)
             }
         } else {
@@ -1892,7 +1893,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         musicFlyoutTransition += 1
         let transition = musicFlyoutTransition
         musicFlyoutPanel.ignoresMouseEvents = true
-        let original = musicFlyoutPanel.frame
+        let original = musicGlassFrame
         let hoverFrame = hit.flatMap { hit -> NSRect? in
             guard hit.capsule == .music, let track = menuBarMusicTrack,
                   var frame = musicInformationFrame(for: track, anchor: hit.frame) else { return nil }
@@ -1915,7 +1916,8 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
                 return
             }
             self.musicFlyoutLayout.returnStage = .movingGlass
-            self.musicGlassMotion.move(to: hoverFrame ?? self.flyoutSeed(at: original), duration: 0.17,
+            let target = hoverFrame ?? self.flyoutSeed(at: original)
+            self.musicGlassMotion.move(to: MusicFlyoutGeometry.windowFrame(around: target), duration: 0.17,
                 finalOpacity: hoverFrame == nil ? 0 : 1) { [weak self] in
                 guard let self, self.musicFlyoutTransition == transition else { return }
                 self.revealMusicHover(transition: transition)
@@ -1941,7 +1943,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
             self.musicFlyoutLayout.returnStage = nil
             self.musicTransportTrack = nil
             self.musicDismissedUntilExit = false
-            self.musicFlyoutLayout.anchorX = hit.frame.midX - self.musicFlyoutPanel.frame.minX
+            self.musicFlyoutLayout.anchorX = hit.frame.midX - self.musicGlassFrame.minX
             self.updateStatusAccessibility()
             self.updateCapsuleHover(reposition: true)
         }
@@ -1967,7 +1969,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
 
     private func musicFlyoutFrame(anchor: NSRect, size: CGSize) -> NSRect? {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) }) else { return nil }
-        let visible = screen.visibleFrame
+        let visible = MusicFlyoutGeometry.glassFrame(in: screen.visibleFrame)
         let x = max(visible.minX, min(anchor.midX - size.width / 2, visible.maxX - size.width))
         return NSRect(x: x, y: menuBarFlyoutTop(on: screen) - size.height, width: size.width, height: size.height)
     }
@@ -2040,7 +2042,8 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
     private func musicInformationFrame(for track: Track, anchor: NSRect) -> NSRect? {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: anchor.midX, y: anchor.midY)) })
         else { return nil }
-        let width = min(MusicView.hoverWidth(for: track, appearance: appearance), screen.visibleFrame.width)
+        let width = min(MusicView.hoverWidth(for: track, appearance: appearance),
+                        MusicFlyoutGeometry.glassFrame(in: screen.visibleFrame).width)
         return musicFlyoutFrame(anchor: anchor, size: CGSize(width: width, height: MusicView.hoverHeight))
     }
 
@@ -2057,7 +2060,7 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         if musicFlyoutPanel.appearance != appearance.windowAppearance {
             musicFlyoutPanel.appearance = appearance.windowAppearance
         }
-        musicFlyoutPanel.present(frame, key: key)
+        musicFlyoutPanel.present(MusicFlyoutGeometry.windowFrame(around: frame), key: key)
     }
 
     @objc private func screensChanged() {

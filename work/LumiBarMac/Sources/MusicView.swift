@@ -2,6 +2,8 @@ import AppKit
 import SwiftUI
 
 struct MusicView: View {
+    fileprivate static let panelSideInset: CGFloat = 22
+    fileprivate static let lyricLeadingInset: CGFloat = 12
     static let entryWidth: CGFloat = 50
     static let hoverHeight: CGFloat = 47
     nonisolated static let detailsSize = CGSize(width: 452, height: 682)
@@ -216,7 +218,7 @@ struct MusicView: View {
                             .zIndex(attached ? 0 : 1)
                         lyricView(track, attached: attached, fadeExtension: fadeExtension)
                             .frame(height: lyricHeight + fadeExtension, alignment: .top)
-                            .padding(.leading, 12).padding(.top, lyricTop - fadeExtension)
+                            .padding(.leading, Self.lyricLeadingInset).padding(.top, lyricTop - fadeExtension)
                     }
                 }
                 if !attached {
@@ -261,7 +263,7 @@ struct MusicView: View {
                 }
             }.padding(.bottom, 8)
         }
-        .padding(.horizontal, 22).padding(.top, attached ? 8 : 14).padding(.bottom, 16)
+        .padding(.horizontal, Self.panelSideInset).padding(.top, attached ? 8 : 14).padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .bottom) {
             if showsTrackSummary && model.lyricsLoading {
@@ -689,12 +691,10 @@ private struct LyricsPane: View {
     var body: some View {
         GeometryReader { geometry in
             let name = ExpandedLyricFocus.viewportSpace
-            let lightMargin = attachedStyle.map { style in
-                LyricInkTexture.lightOutset(size: style.font.pointSize,
-                                            style: style.options.usesWordGlow ? style.options.wordGlowStyle : nil,
-                                            ink: style.options.usesWordLift || style.options.usesLyricDispersion,
-                                            daylight: style.daylight != nil).width
-            } ?? 0
+            // The scroll surface spans the panel. Keep its insets inside the
+            // document so each row still gets the original text column width.
+            let leading = attachedStyle == nil ? 0 : MusicView.panelSideInset + MusicView.lyricLeadingInset
+            let trailing = attachedStyle == nil ? 0 : MusicView.panelSideInset
             let height = max(1, geometry.size.height)
             let originalHeight = max(1, height - fadeExtension)
             let attachedFocusTop = min(max(1, originalHeight - appearance.lyricsSize * 1.3) * 0.67,
@@ -774,6 +774,8 @@ private struct LyricsPane: View {
                             }
                         }
                         .coordinateSpace(name: ExpandedLyricFocus.rowsSpace)
+                        .padding(.leading, leading)
+                        .padding(.trailing, trailing)
                         // Use the natural scroll limit at the start of the song.
                         // Once there are earlier lines, follow the usual singing position.
                         .padding(.top, (flatHeader ? min(12, gap) : min(scrollFocusTop, originalHeight * 0.54)) + fadeExtension)
@@ -784,7 +786,6 @@ private struct LyricsPane: View {
                         }
                     }
                     .coordinateSpace(name: name)
-                    .scrollClipDisabled(lightMargin > 0)
                     .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, _ in
                         // Discrete mouse wheels and some scroll bars can move
                         // the AppKit clip without an interacting SwiftUI phase.
@@ -832,9 +833,7 @@ private struct LyricsPane: View {
                 reading = .follow
                 followScroll.reset()
             }
-            // The top and bottom fade belongs to the viewport. Do not turn its
-            // horizontal sides into hard stops at the lyric or countdown origin.
-            .padding(.horizontal, lightMargin)
+            // Fade vertically over the full panel, including both side margins.
             .mask {
                 let top = focusedFrame?.minY ?? focusTop
                 let lineHeight = focusedFrame?.height ?? appearance.lyricsSize * 1.3
@@ -850,7 +849,8 @@ private struct LyricsPane: View {
                                        .init(color: .black.opacity(0.42), location: lower + (1 - lower) * 0.53),
                                        .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
             }
-            .padding(.horizontal, -lightMargin)
+            .padding(.leading, -leading)
+            .padding(.trailing, -trailing)
         }
     }
 
