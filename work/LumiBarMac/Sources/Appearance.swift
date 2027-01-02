@@ -589,8 +589,8 @@ struct SettingsView: View {
             ("lyrics.expandedProfile", "展开配置", "展开歌词 文字光效"),
             ("lyrics.wordGlow", "光学炫光", "发光 高亮 " + LyricInkNames.glow.aliases),
             ("lyrics.dispersion", "边缘色散", "彩虹 逐字 逐行 " + LyricInkNames.dispersion.aliases),
-            ("lyrics.focusPull", LyricInkNames.focusPull, "镜头拉焦 收起歌词 待唱柔化 柔焦 磨砂显影 跟焦 景深 清晰度 高档 低档"),
-            ("lyrics.distanceBlur", LyricInkNames.distanceBlur, "歌词虚化 距离虚化 展开歌词 上下文 模糊 高档 低档"),
+            ("lyrics.focusPull", "待唱柔化", LyricInkNames.blurAliases(LyricInkNames.focusPull) + " 镜头拉焦 收起歌词 柔焦 磨砂显影 跟焦 景深 清晰度"),
+            ("lyrics.distanceBlur", "行间虚化", LyricInkNames.blurAliases(LyricInkNames.distanceBlur) + " 歌词虚化 距离虚化 展开歌词 上下文 模糊"),
             ("lyrics.wordLift", "逐字轻抬", "逐字联动轻抬 相邻字衔接 上浮 放大 弹性 " + LyricInkNames.lift.aliases),
             ("lyrics.shadow", "文字柔影", "阴影"),
             ("lyrics.lightShadow", "浅色模式减弱文字阴影", "阴影 柔影"),
@@ -1535,31 +1535,39 @@ struct SettingsView: View {
                                style: effects.wordGlowStyle, caption: LyricInkNames.glow.label(in: editingMode),
                                tooltip: { [day = !editingMode.dark] style in
                                    if day {
-                                       if style == .codex { return "日光穿过水面，贴着已唱笔画交织成流动的波纹" }
-                                       return "专辑主色随歌词向前晕开，与背景流光交融"
+                                       if style == .codex { return "水面光纹沿已唱笔画流动" }
+                                       return "专辑主色随歌词晕开，融入背景流光"
                                    }
-                                   return style == .codex ? "逐字辉光从前一个字平缓过渡到下一个字" : "柔白辉光带一线横向微光"
+                                   return style == .codex ? "辉光平缓地从一个字移向下一个字" : "柔白辉光带一线横向微光"
                                })
                 .modifier(settingAnchor("lyrics.wordGlow"))
             LyricEffectSetting(title: "边缘色散", enabled: effects.usesLyricDispersion,
                                style: effects.dispersionStyle, caption: LyricInkNames.dispersion.label(in: editingMode),
                                tooltip: { [day = !editingMode.dark] style in
                                    if day {
-                                       return style == .codex ? "微凉的短影落在字脚，暖光从已唱笔画上沿透出" : "两束晶莹的彩光从已唱笔画背后透出"
+                                       return style == .codex ? "字脚落下凉影，笔画上沿透出暖光" : "两束晶莹的彩光从已唱笔画背后透出"
                                    }
                                    return style == .codex ? "细彩边跟着点亮的笔画向前移动" : "细微的彩光留在笔画内"
                                })
                 .modifier(settingAnchor("lyrics.dispersion"))
             if editExpanded {
-                LyricEffectSetting(title: LyricInkNames.distanceBlur, enabled: profile.usesDistanceBlur,
-                                   style: profile.distanceBlurLevel, selectionLabel: "强度")
+                LyricEffectSetting(title: "行间虚化", enabled: profile.usesDistanceBlur,
+                                   style: profile.distanceBlurLevel, selectionLabel: "强度",
+                                   caption: { LyricInkNames.distanceBlur + $0.rawValue },
+                                   tooltip: { level in
+                                       level == .high ? "正唱句上下渐虚，翻看时聚焦中间"
+                                           : "上下虚化更轻，翻看时聚焦中间"
+                                   })
                     .modifier(settingAnchor("lyrics.distanceBlur"))
-                    .help("跟唱时正唱句清晰，手动翻看时中间的歌词清晰，上下逐渐虚化。")
             } else {
-                LyricEffectSetting(title: LyricInkNames.focusPull, enabled: effects.usesFocusPull,
-                                   style: effects.focusPullLevel, selectionLabel: "强度")
+                LyricEffectSetting(title: "待唱柔化", enabled: effects.usesFocusPull,
+                                   style: effects.focusPullLevel, selectionLabel: "强度",
+                                   caption: { LyricInkNames.focusPull + $0.rawValue },
+                                   tooltip: { level in
+                                       level == .high ? "待唱字柔化，唱到时变清晰"
+                                           : "待唱字略微柔化，唱到时变清晰"
+                                   })
                     .modifier(settingAnchor("lyrics.focusPull"))
-                    .help("当前行的待唱字稍微柔化，唱到时变清晰。")
             }
             LyricEffectSetting(title: "逐字轻抬", enabled: effects.usesWordLift,
                                style: effects.wordLiftStyle, caption: LyricInkNames.lift.label(in: editingMode),
@@ -1806,6 +1814,10 @@ private struct LyricInkNames {
 
     static let focusPull = "显影"
     static let distanceBlur = "朦胧"
+    static func blurAliases(_ name: String) -> String {
+        NotchLyricsOptions.BlurLevel.allCases.map { name + $0.rawValue }.joined(separator: " ")
+    }
+
     static let lift = Self(day: ("潮汐", "失重"), night: ("潮汐", "失重"),
                            dayAlias: "水波轻漾 紧致柔连", nightAlias: "水波轻漾 紧致柔连")
     static let dispersion = Self(day: ("夏至正午", "镭射CD"), night: ("星彩", "流萤"),
@@ -1839,27 +1851,73 @@ private struct LyricInkNames {
     }
 }
 
-private struct LyricEffectSetting<Choice: CaseIterable & Hashable & RawRepresentable>: View where Choice.RawValue == String {
+private struct LyricEffectSetting<Choice: CaseIterable & Sendable & Hashable>: View {
     let title: String
     @Binding var enabled: Bool
     @Binding var style: Choice
     var selectionLabel = "风格"
-    var caption: (Choice) -> String = { $0.rawValue }
-    var tooltip: ((Choice) -> String)? = nil
+    let caption: (Choice) -> String
+    let tooltip: (Choice) -> String
+    @Namespace private var rowSpace
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.appearsActive) private var active
+    @ViewState private var choicesFrame = CGRect.zero
+    @ViewState private var hovered: Choice?
+    @ViewState private var showingTip = false
+
+    private var tipText: String? {
+        guard active, showingTip, let hovered else { return nil }
+        return caption(hovered) + " · " + tooltip(hovered)
+    }
 
     var body: some View {
+        let choices = Array(Choice.allCases)
+        let space = rowSpace
         HStack(spacing: 12) {
             Text(title).font(.system(size: 13)).accessibilityHidden(true)
                 .onTapGesture { enabled.toggle() }
+            // Use just the existing gap. The hint never moves a switch, covers
+            // the following row or becomes a new target under the pointer.
             Spacer(minLength: 4)
+                .overlay(alignment: .trailing) {
+                    if let tipText {
+                        Text(tipText)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
+                            .shadow(color: .black.opacity(0.11), radius: 4, y: 1)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
             if enabled {
-                LibraryGlassSegments(selection: $style, choices: Array(Choice.allCases), stretches: true, tooltip: tooltip, title: caption)
+                LibraryGlassSegments(selection: $style, choices: choices, stretches: true,
+                                     tooltip: tooltip, usesSystemHelp: false, title: caption)
                     .frame(width: 136)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { choicesFrame = $0 }
                     .accessibilityElement(children: .contain).accessibilityLabel(title + selectionLabel)
             }
             SettingsSwitch(title, isOn: $enabled, showsLabel: false)
+                .accessibilityHint(Text(tooltip(style)))
         }
         .frame(minHeight: 29)
+        .contentShape(Rectangle())
+        .coordinateSpace(name: space)
+        .onContinuousHover { phase in
+            guard case .active(let point) = phase else { hovered = nil; return }
+            // The complete halves of the selector own their tips, including
+            // their clear padding and the seam. The rest explains the selection.
+            let inside = enabled && choicesFrame.minX <= point.x && point.x < choicesFrame.maxX
+            let first = (point.x < choicesFrame.midX) == (direction == .leftToRight)
+            let target = inside ? (first ? choices.first : choices.last) : style
+            if hovered != target { hovered = target }
+        }
+        .task(id: active && hovered != nil) {
+            guard active, hovered != nil else { showingTip = false; return }
+            do { try await Task.sleep(for: .milliseconds(380)) } catch { return }
+            showingTip = true
+        }
     }
 }
 

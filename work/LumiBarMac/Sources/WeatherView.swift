@@ -116,6 +116,22 @@ struct WeatherIcon: View {
 @MainActor @Observable
 final class WeatherFlyoutLayout {
     enum Phase { case quick, fadingQuick, expanding, revealingDetails, details }
+    static let quickRadius: CGFloat = 16.5
+    static let detailRadius: CGFloat = 21
+
+    // The display link already interpolates the panel's frame in both directions.
+    // Use that same progress for the rim, including an interrupted expansion.
+    func cornerRadius(for size: CGSize) -> CGFloat {
+        if returnStage == .revealingHover { return Self.quickRadius }
+        if phase == .expanding || returnStage == .movingGlass {
+            let quick = WeatherView.hoverSize
+            let progress = detailSize.width > quick.width
+                ? (size.width - quick.width) / (detailSize.width - quick.width)
+                : (size.height - quick.height) / max(1, detailSize.height - quick.height)
+            return Self.quickRadius + (Self.detailRadius - Self.quickRadius) * min(1, max(0, progress))
+        }
+        return phase == .quick || phase == .fadingQuick ? Self.quickRadius : Self.detailRadius
+    }
 
     private struct WeakPlotPointer {
         weak var view: WeatherPlotPointer.TrackingView?
@@ -241,7 +257,9 @@ struct WeatherView: View {
                 }
             }
             .frame(width: innerSize.width, height: innerSize.height)
-            .modifier(FlyoutChrome(appearance: appearance, hasShadow: false, topInset: topInset))
+            .modifier(FlyoutChrome(appearance: appearance, hasShadow: false, topInset: topInset,
+                                   cornerRadius: flyout?.cornerRadius(for: size)
+                                       ?? (compact ? WeatherFlyoutLayout.quickRadius : WeatherFlyoutLayout.detailRadius)))
         }
         .frame(width: width, height: height, alignment: .top)
         .onChange(of: flyout?.isDismissing == true) { _, dismissing in

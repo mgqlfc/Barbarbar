@@ -44,14 +44,14 @@ private struct NativeOverlayScrollIndicator: NSViewRepresentable {
 
 struct FlyoutChrome: ViewModifier {
     nonisolated static let inset: CGFloat = 16
-    nonisolated static let cornerRadius: CGFloat = 12
     let appearance: AppearanceModel
     var hasShadow = true
     var topInset = FlyoutChrome.inset
+    var cornerRadius: CGFloat = 12
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let surface = content
             .background(shape.fill(appearance.tint(scheme)))
             .clipShape(shape)

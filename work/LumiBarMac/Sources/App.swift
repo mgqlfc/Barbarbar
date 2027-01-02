@@ -1650,8 +1650,8 @@ final class LumiBarController: NSObject, NSApplicationDelegate {
         // Weather glass reaches the top of its panel. Only the sides and foot have clear padding.
         let glass = frame.insetBy(dx: inset, dy: 0)
             .divided(atDistance: inset, from: .minYEdge).remainder
-        let radius = FlyoutChrome.cornerRadius
-        return NSBezierPath(roundedRect: glass, xRadius: radius, yRadius: radius).contains(point)
+        let radius = weatherFlyoutLayout.cornerRadius(for: frame.size)
+        return RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: glass).contains(point)
     }
 
     @objc private func menuBeganTracking() {

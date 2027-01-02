@@ -165,6 +165,7 @@ struct LibraryGlassSegments<Choice: Hashable>: View {
     var stretches = false
     var segmentHeight: CGFloat = 23
     var tooltip: ((Choice) -> String)? = nil
+    var usesSystemHelp = true
     let title: (Choice) -> String
     @Namespace private var motion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -189,7 +190,7 @@ struct LibraryGlassSegments<Choice: Hashable>: View {
                 }
                 .buttonStyle(LibrarySegmentStyle())
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .modifier(SegmentHelp(text: tooltip?(value)))
+                .modifier(SegmentHelp(text: tooltip?(value), usesSystemHelp: usesSystemHelp))
             }
         }
         .padding(3)
@@ -200,10 +201,13 @@ struct LibraryGlassSegments<Choice: Hashable>: View {
 
 private struct SegmentHelp: ViewModifier {
     let text: String?
+    let usesSystemHelp: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
-        if let text {
+        if let text, usesSystemHelp {
             content.help(text).accessibilityHint(Text(text))
+        } else if let text {
+            content.accessibilityHint(Text(text))
         } else {
             content
         }
